@@ -3,6 +3,8 @@ import type { DisplaySettings, Slide, SlideLayout } from '../types';
 import { DISPLAY_PRESETS, FONT_FAMILIES, THEME_PRESETS, defaultSettings } from '../lib/defaults';
 import { downloadTextFile, exportBackup, importBackup, readFileAsText } from '../lib/importExport';
 import { clearMediaUrlCache } from '../lib/media';
+import { isValidRelayUrl, normalizeRelayUrl } from '../lib/live/relayUrl';
+import { isLoopbackObsAddress } from '../lib/obs/controller';
 import { formatBytes } from '../lib/mediaLibrary';
 import { getRepository } from '../lib/storage/repository';
 import { flushPersist, useAppStore } from '../store/appStore';
@@ -72,6 +74,12 @@ export function SettingsPage() {
 
   const theme = settings.theme;
   const images = useMemo(() => data.media.filter((m) => m.mime.startsWith('image/')), [data.media]);
+  const relayEndpoint = normalizeRelayUrl(settings.relayUrl);
+  const relayUrlError = isValidRelayUrl(settings.relayUrl)
+    ? undefined
+    : 'Enter a valid ws://, wss://, http:// or https:// relay URL.';
+  const isHttpsPage = typeof window !== 'undefined' && window.location.protocol === 'https:';
+  const obsUsesLoopback = isLoopbackObsAddress(settings.obs.address);
 
   const previewState = useMemo(
     () => ({
@@ -91,7 +99,7 @@ export function SettingsPage() {
 
   const copyOutputUrl = async () => {
     try {
-      await navigator.clipboard.writeText(getOutputUrl());
+      await navigator.clipboard.writeText(getOutputUrl(settings.relayUrl));
       toast('Output URL copied.');
     } catch {
       toast('Could not copy automatically — select and copy the URL manually.', 'error');
@@ -661,7 +669,10 @@ export function SettingsPage() {
               >
                 <div className="col col-gap-lg">
                   <div className="form-grid">
-                    <Field label="Address" hint="Usually 127.0.0.1 (localhost)">
+                    <Field
+                      label="Address"
+                      hint="Usually 127.0.0.1 (localhost). On an HTTPS deployment, Chromium-based browsers only allow loopback addresses."
+                    >
                       <Input
                         value={settings.obs.address}
                         onChange={(e) =>
@@ -713,6 +724,19 @@ export function SettingsPage() {
                       />
                     </div>
                   </div>
+
+                  {isHttpsPage && !obsUsesLoopback && (
+                    <Notice tone="warning">
+                      <strong>HTTPS browser restriction:</strong> this deployment is served over
+                      HTTPS, and browsers block insecure <code className="mono">ws://</code>{' '}
+                      connections to non-loopback hosts. Connect to OBS on this computer using{' '}
+                      <code className="mono">127.0.0.1</code> or{' '}
+                      <code className="mono">localhost</code> (supported in Chromium-based
+                      browsers), or run SHILOH locally over <code className="mono">http://</code>{' '}
+                      with <code className="mono">npm start</code> to control OBS on another
+                      computer.
+                    </Notice>
+                  )}
 
                   <div className="obs-status-row">
                     <span
@@ -787,6 +811,43 @@ export function SettingsPage() {
               </Card>
 
               <Card
+                title="Live relay for static hosting (Vercel)"
+                description="The operator and audience output share live state through BroadcastChannel in the same browser. To sync an OBS Browser Source (separate browser storage) or another browser on a static deployment, point both at the existing local relay server."
+              >
+                <div className="col col-gap-lg">
+                  <Field
+                    label="Live relay URL (optional)"
+                    error={relayUrlError}
+                    hint="Leave blank to use the relay included with npm run dev (port 5173), npm run preview / npm start (port 4173) on the same origin. For Vercel, run the existing local relay with npm start on the OBS computer and enter ws://127.0.0.1:4173 here (use ws://127.0.0.1:5173 for npm run dev). The output URL below then includes ?relay=… automatically."
+                  >
+                    <Input
+                      value={settings.relayUrl}
+                      onChange={(e) =>
+                        useAppStore.getState().updateSettings({ relayUrl: e.target.value })
+                      }
+                      placeholder="ws://127.0.0.1:4173"
+                      spellCheck={false}
+                    />
+                  </Field>
+                  {relayEndpoint ? (
+                    <Notice tone="info" icon="radio">
+                      Custom relay: WebSocket <code className="mono">{relayEndpoint.wsUrl}</code>,
+                      media cache{' '}
+                      <code className="mono">{relayEndpoint.httpBase}/live/media/…</code>. Output
+                      links opened from SHILOH include this relay automatically.
+                    </Notice>
+                  ) : !relayUrlError ? (
+                    <Notice tone="info" icon="radio">
+                      Using the same-origin relay when available. On static hosting without a relay
+                      (such as Vercel), operator and output tabs in the same browser still sync
+                      automatically through BroadcastChannel and local storage; an OBS Browser
+                      Source requires the local relay URL above.
+                    </Notice>
+                  ) : null}
+                </div>
+              </Card>
+
+              <Card
                 title="Audience output URL"
                 description="Use this URL as an OBS Browser Source (or open it in any browser window)."
               >
@@ -804,14 +865,14 @@ export function SettingsPage() {
                         wordBreak: 'break-all',
                       }}
                     >
-                      {getOutputUrl()}
+                      {getOutputUrl(settings.relayUrl)}
                     </code>
                     <Button icon="copy" onClick={() => void copyOutputUrl()}>
                       Copy URL
                     </Button>
                     <Button
                       icon="external"
-                      onClick={() => window.open(getOutputUrl(), 'shiloh-output')}
+                      onClick={() => window.open(getOutputUrl(settings.relayUrl), 'shiloh-output')}
                     >
                       Open output
                     </Button>
@@ -831,9 +892,14 @@ export function SettingsPage() {
                   style={{ margin: 0, paddingLeft: 20, lineHeight: 1.75 }}
                 >
                   <li>
-                    Run SHILOH with the local server (<code className="mono">npm start</code>) and
-                    open the operator page in your browser. Over the same origin, the live relay
-                    syncs slides to OBS instantly.
+                    Open the operator page. For an OBS Browser Source on a static deployment (e.g.
+                    Vercel), run the existing local relay (<code className="mono">npm start</code>,
+                    default port 4173; or <code className="mono">npm run dev</code>, port 5173) on
+                    the OBS computer and enter its address as the Live relay URL above — for example{' '}
+                    <code className="mono">ws://127.0.0.1:4173</code>. The operator and the OBS
+                    output URL then share live state. Locally,{' '}
+                    <code className="mono">npm start</code> serves both the app and relay on the
+                    same origin.
                   </li>
                   <li>
                     In OBS Studio open <strong>Tools → WebSocket Server Settings</strong>, enable

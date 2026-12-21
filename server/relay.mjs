@@ -115,6 +115,18 @@ export function attachLiveRelay(httpServer, options = {}) {
       res.end('Bad media id');
       return;
     }
+    // Allow a deployed HTTPS operator/output page (e.g. Vercel) to use this
+    // loopback-only relay for media when configured with its relay URL.
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Max-Age', '600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (req.method === 'OPTIONS') {
+      res.statusCode = 204;
+      res.end();
+      return;
+    }
     if (req.method === 'PUT') {
       const contentType = String(req.headers['content-type'] || 'application/octet-stream');
       const chunks = [];

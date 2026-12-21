@@ -106,10 +106,16 @@ export function DashboardPage() {
         subtitle="Run the live presentation, follow the service programme and send content to the audience output."
         actions={
           <>
-            <Button icon="external" onClick={() => openOutputWindow(false)}>
+            <Button
+              icon="external"
+              onClick={() => openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)}
+            >
               Open output
             </Button>
-            <Button icon="maximize" onClick={() => openOutputWindow(true)}>
+            <Button
+              icon="maximize"
+              onClick={() => openOutputWindow(true, useAppStore.getState().data.settings.relayUrl)}
+            >
               Full-screen output
             </Button>
           </>

@@ -218,12 +218,29 @@ export const useLiveStore = create<LiveStore>((set, get) => {
 
 let unsubscribed: (() => void) | null = null;
 let statusUnsubscribed: (() => void) | null = null;
+let relayUrlApplied: string | null = null;
+
+function attachOperatorSync(): void {
+  const relayUrl = useAppStore.getState().data.settings.relayUrl || null;
+  relayUrlApplied = relayUrl;
+  if (statusUnsubscribed) statusUnsubscribed();
+  const client = getLiveSync('operator', relayUrl);
+  statusUnsubscribed = client.onStatus((status: SyncStatus) => {
+    if (status === 'connected') {
+      // The relay may have restarted (clearing its media cache); push the
+      // media referenced by the current live state again.
+      resetMediaRelayState();
+      useLiveStore.getState().refresh();
+    }
+  });
+}
 
 /**
- * Wire the live store to application settings so theme, ticker, lower-third
- * and urgent announcement changes propagate to output immediately.
+ * Wire the live store to application settings so theme, ticker, lower-third,
+ * urgent announcement and live relay changes propagate to output immediately.
  */
 export function initLive(): void {
+  attachOperatorSync();
   useLiveStore.getState().refresh();
   if (unsubscribed) unsubscribed();
   unsubscribed = useAppStore.subscribe((state, prev) => {
@@ -231,15 +248,8 @@ export function initLive(): void {
       state.data.settings !== prev.data.settings ||
       state.data.announcements !== prev.data.announcements
     ) {
-      useLiveStore.getState().refresh();
-    }
-  });
-  if (statusUnsubscribed) statusUnsubscribed();
-  statusUnsubscribed = getLiveSync('operator').onStatus((status: SyncStatus) => {
-    if (status === 'connected') {
-      // The relay may have restarted (clearing its media cache); push the
-      // media referenced by the current live state again.
-      resetMediaRelayState();
+      const nextRelay = state.data.settings.relayUrl || null;
+      if (nextRelay !== relayUrlApplied) attachOperatorSync();
       useLiveStore.getState().refresh();
     }
   });
@@ -250,4 +260,5 @@ export function teardownLive(): void {
   unsubscribed = null;
   if (statusUnsubscribed) statusUnsubscribed();
   statusUnsubscribed = null;
+  relayUrlApplied = null;
 }

@@ -180,6 +180,7 @@ export function defaultSettings(): AppSettings {
     theme: makeTheme(),
     display: { aspectRatio: '16:9', width: 1920, height: 1080 },
     defaultSlideLayout: 'content',
+    relayUrl: '',
     obs: {
       address: '127.0.0.1',
       port: 4455,

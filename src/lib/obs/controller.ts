@@ -37,6 +37,14 @@ export interface ObsControllerOptions {
 
 const BROWSER_SOURCE_KIND = 'browser_source';
 
+/** True when the OBS address is on the local loopback interface. */
+export function isLoopbackObsAddress(address: string): boolean {
+  const trimmed = address.trim().toLowerCase();
+  if (!trimmed) return true;
+  if (trimmed === 'localhost' || trimmed === '::1' || trimmed === '[::1]') return true;
+  return /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(trimmed);
+}
+
 /** Build a ws:// URL from the operator's address and port settings. */
 export function buildObsUrl(address: string, port: number): string {
   const trimmed = address.trim().replace(/\/+$/, '');

@@ -134,12 +134,35 @@ resolves media from IndexedDB first and falls back to the relay.
 | Images missing in OBS output                      | Ensure the media was uploaded in this session and the relay server is still the same process; large files may exceed the relay cache. |
 | Output is blank when hiding                       | That's intended: hidden mode is transparent for OBS compositing. Use **Blank** for black.                                             |
 
-## Static hosting note
+## Static hosting (Vercel)
 
-If you host SHILOH's built `dist/` on a static file host (no Node server), the `/live` and
-`/live/media` endpoints do not exist. In that case:
+Vercel serves the built `dist/` as a static site; it does not run the Node relay (`/live`,
+`/live/media`). SHILOH detects this automatically (a one-time health probe) and falls back to
+BroadcastChannel + localStorage for an output window in the **same browser** without WebSocket
+retries.
 
-- SHILOH still works fully in a browser: the operator tabs and an output tab open in the **same
-  browser** sync via BroadcastChannel + localStorage.
-- OBS Browser Source in a separate embedded browser will **not** receive updates via the relay.
-  Use the bundled local server (`npm start`) for OBS integration.
+Because an OBS Browser Source is a separate embedded browser with its own storage, on Vercel it
+needs a reachable relay:
+
+1. Run the existing relay on the OBS computer: `npm run build && npm start` (relay
+   `ws://127.0.0.1:4173`; `npm run dev` uses `ws://127.0.0.1:5173`).
+2. In the deployed operator page open **Settings → OBS Studio → Live relay for static hosting**
+   and enter `ws://127.0.0.1:4173`.
+3. Use the **Audience output URL** shown there — it becomes
+   `https://YOUR-VERCEL-DOMAIN/#/output?relay=ws%3A%2F%2F127.0.0.1%3A4173` — as the OBS Browser
+   Source URL (or let **Add / update browser source** create it).
+
+### OBS WebSocket from an HTTPS deployment
+
+- OBS WebSocket stays on the local computer: use address `127.0.0.1` (or `localhost`) and port
+  `4455`. Never port-forward OBS WebSocket or put its password in public environment variables.
+- **Verified in Chromium:** an HTTPS page can connect to `ws://127.0.0.1:<port>` and
+  `http://127.0.0.1:<port>` (loopback is treated as potentially trustworthy), so the deployed
+  operator page can control local OBS and load relay media. This was tested against a
+  protocol-faithful fake OBS v5 server, not a real OBS Studio install.
+- **Limitation:** browsers block `ws://` from HTTPS pages to non-loopback hosts as mixed content;
+  the Settings page warns when the OBS address is not loopback on an HTTPS deployment. For OBS on
+  another computer, run SHILOH locally over `http://` (`npm start`). Other browsers may also block
+  loopback mixed content; use local `http://` mode if the connection fails.
+
+Full details and verification notes: [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md).

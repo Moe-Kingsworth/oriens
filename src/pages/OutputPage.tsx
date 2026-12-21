@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LiveState } from '../types';
 import { getLiveSync } from '../lib/live/sync';
+import { getRouteQuery } from '../lib/router';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 
 /**
@@ -8,10 +9,18 @@ import { PresentationStage } from '../components/presentation/PresentationStage'
  * no operator controls and can be opened as a normal browser window/tab or as
  * an OBS Studio Browser Source (custom size = display resolution).
  *
+ * On static deployments (e.g. Vercel) the output can be given a relay URL via
+ * the hash query, e.g. #/output?relay=ws://127.0.0.1:4173, so it syncs through
+ * an existing local relay server.
+ *
  * Keys: F toggles fullscreen; double-click toggles fullscreen.
  */
 export function OutputPage() {
-  const client = useMemo(() => getLiveSync('output'), []);
+  const [relayParam] = useState<string | null>(() => {
+    const raw = getRouteQuery().get('relay');
+    return raw && raw.trim() ? raw.trim() : null;
+  });
+  const client = useMemo(() => getLiveSync('output', relayParam), [relayParam]);
   const [state, setState] = useState<LiveState | null>(() => client.getCachedState());
   // OBS Browser Sources identify themselves in the user agent; never draw the
   // fullscreen hint over the audience feed inside OBS.
