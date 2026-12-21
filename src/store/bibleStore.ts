@@ -1,0 +1,133 @@
+import { create } from 'zustand';
+import type { BibleTranslation } from '../types';
+import {
+  DEFAULT_TRANSLATION_ID,
+  isBundledTranslationId,
+  loadBundledTranslation,
+} from '../lib/bible/bundled';
+import { getRepository } from '../lib/storage/repository';
+import { useAppStore } from './appStore';
+
+const STORAGE_KEY = 'shiloh-active-translation';
+const cache = new Map<string, BibleTranslation>();
+
+export async function loadTranslationCached(id: string): Promise<BibleTranslation | null> {
+  if (cache.has(id)) return cache.get(id) ?? null;
+  const loaded = isBundledTranslationId(id)
+    ? await loadBundledTranslation(id)
+    : await getRepository().loadTranslation(id);
+  if (loaded) cache.set(id, loaded);
+  return loaded;
+}
+
+export function clearTranslationCache(id?: string): void {
+  if (id) cache.delete(id);
+  else cache.clear();
+}
+
+interface BibleStore {
+  translationId: string | null;
+  translation: BibleTranslation | null;
+  loading: boolean;
+  error: string | null;
+  init: () => Promise<void>;
+  setTranslationId: (id: string | null) => Promise<void>;
+}
+
+export const useBibleStore = create<BibleStore>((set, get) => ({
+  translationId: null,
+  translation: null,
+  loading: false,
+  error: null,
+
+  init: async () => {
+    const metas = useAppStore.getState().data.translations;
+    let stored: string | null = null;
+    try {
+      stored = localStorage.getItem(STORAGE_KEY);
+    } catch {
+      stored = null;
+    }
+    // KJV is the default when no valid previous choice exists.
+    const preferred =
+      (stored && metas.some((m) => m.id === stored) ? stored : null) ??
+      (metas.some((m) => m.id === DEFAULT_TRANSLATION_ID) ? DEFAULT_TRANSLATION_ID : null) ??
+      metas[0]?.id ??
+      null;
+    if (preferred) {
+      await get().setTranslationId(preferred);
+    } else {
+      set({ translationId: null, translation: null });
+    }
+  },
+
+  setTranslationId: async (id) => {
+    if (!id) {
+      set({ translationId: DEFAULT_TRANSLATION_ID, loading: true, error: null });
+      try {
+        const loaded = await loadTranslationCached(DEFAULT_TRANSLATION_ID);
+        if (get().translationId !== DEFAULT_TRANSLATION_ID) return;
+        if (!loaded) {
+          set({
+            translation: null,
+            loading: false,
+            error: 'Default translation data could not be loaded.',
+          });
+          return;
+        }
+        try {
+          localStorage.setItem(STORAGE_KEY, DEFAULT_TRANSLATION_ID);
+        } catch {
+          /* ignore */
+        }
+        set({ translation: loaded, loading: false, error: null });
+      } catch (err) {
+        set({
+          translation: null,
+          loading: false,
+          error: err instanceof Error ? err.message : 'Could not load translation.',
+        });
+      }
+      return;
+    }
+    set({ translationId: id, loading: true, error: null });
+    try {
+      const loaded = await loadTranslationCached(id);
+      if (get().translationId !== id) return;
+      if (!loaded) {
+        set({ translation: null, loading: false, error: 'Translation data could not be loaded.' });
+        return;
+      }
+      try {
+        localStorage.setItem(STORAGE_KEY, id);
+      } catch {
+        /* ignore */
+      }
+      set({ translation: loaded, loading: false, error: null });
+    } catch (err) {
+      set({
+        translation: null,
+        loading: false,
+        error: err instanceof Error ? err.message : 'Could not load translation.',
+      });
+    }
+  },
+}));
+
+/** Keep the active Bible translation consistent with the stored library. */
+export function initBibleStore(): () => void {
+  void useBibleStore.getState().init();
+  return useAppStore.subscribe((state, prev) => {
+    if (state.data.translations === prev.data.translations) return;
+    const { translationId } = useBibleStore.getState();
+    const metas = state.data.translations;
+    const fallback = metas.some((m) => m.id === DEFAULT_TRANSLATION_ID)
+      ? DEFAULT_TRANSLATION_ID
+      : (metas[0]?.id ?? null);
+    if (translationId && !metas.some((m) => m.id === translationId)) {
+      void useBibleStore.getState().setTranslationId(fallback);
+    } else if (!translationId && fallback) {
+      void useBibleStore.getState().setTranslationId(fallback);
+    }
+  });
+}

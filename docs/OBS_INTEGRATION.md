@@ -1,0 +1,145 @@
+# OBS Studio integration
+
+OBS integration is **optional**. SHILOH presents fully in a normal browser window without OBS.
+When you do use OBS, there are two layers:
+
+1. **Browser Source output** — the audience output URL rendered in OBS.
+2. **OBS WebSocket control** — SHILOH talks to OBS to create/update the Browser Source, show or
+   hide it in the current scene, and refresh it.
+
+## 1. Run SHILOH with the local relay
+
+OBS's Browser Source runs in its own embedded browser with its own storage. The relay server
+syncs live slides, ticker, lower thirds and media to it.
+
+```bash
+npm run build
+npm start          # http://127.0.0.1:4173/ (operator)
+```
+
+- Operator dashboard: `http://127.0.0.1:4173/`
+- Audience output: `http://127.0.0.1:4173/#/output`
+
+`PORT` and `HOST` environment variables can override the defaults (`4173`, `127.0.0.1`). The
+relay has no authentication, so keep the default loopback binding unless you understand the risk.
+
+During development, `npm run dev` (port 5173) and `npm run preview` (port 4173) attach the same
+relay automatically.
+
+## 2. Enable OBS WebSocket
+
+1. Open OBS Studio (version 28 or newer includes WebSocket Server 5.x).
+2. Go to **Tools → WebSocket Server Settings**.
+3. Tick **Enable WebSocket server**.
+4. Note the **Server Port** (default `4455`) and set/copy a **Server Password**.
+5. Click **Apply** / **OK**.
+
+## 3. Connect SHILOH to OBS
+
+1. In SHILOH open **Settings → OBS Studio**.
+2. Enter:
+   - **Address**: `127.0.0.1` for OBS on the same computer (or the OBS machine's address).
+   - **Port**: default `4455`.
+   - **Password**: the password from OBS.
+   - **Browser source name**: defaults to `SHILOH Presentation`.
+   - **Reconnect automatically**: recommended.
+3. Click **Connect to OBS**.
+
+The status indicator (Settings, topbar, sidebar and Dashboard) shows connection state:
+
+- **Not connected** — idle or manual disconnect.
+- **Connecting…** — attempting to connect.
+- **Connected** — connected to OBS; OBS version and current program scene are displayed.
+- **Reconnecting…** — connection dropped/failed and SHILOH is retrying with exponential back-off
+  (2 s, 4 s, 8 s, capped at 15 s) when auto-reconnect is enabled.
+- Errors (wrong password, wrong port, OBS closed) are shown as clear messages. Click
+  **Disconnect** to stop retries.
+
+## 4. Create or update the Browser Source
+
+With OBS connected, click **Add / update browser source** (Settings or Dashboard **Send to OBS**).
+
+SHILOH:
+
+- uses the **current program scene** in OBS,
+- creates a Browser Source named as configured (default `SHILOH Presentation`) if it does not
+  exist, using the output URL and your configured display resolution (default 1920 × 1080),
+- if the source already exists, updates its URL/size with `SetInputSettings` and ensures it is
+  present in the current scene,
+- shows the source (or hides it, depending on the action).
+
+Available controls:
+
+| Control                                           | Effect                                                                                                 |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| **Send to OBS** / **Add / update browser source** | Create/update the source and show it in the current scene                                              |
+| **Show in OBS** / **Hide in OBS**                 | Toggle the scene item enabled state (or create it if missing)                                          |
+| **Refresh**                                       | Presses OBS's browser-source refresh button without restarting OBS; falls back to re-applying settings |
+| **Disconnect**                                    | Closes the WebSocket connection and stops reconnecting                                                 |
+
+The Dashboard `LiveControls` row also shows a quick show/hide button next to the live status when
+OBS is connected.
+
+## 5. Present
+
+Use the Dashboard controls or keyboard shortcuts (`→`, `←`, `B` blank, `H` hide/show, `F` full
+screen output). Every change publishes a new `LiveState` snapshot through the relay; the OBS
+Browser Source updates immediately.
+
+### Output modes in OBS
+
+- **Live** — current slide with the theme background, ticker and lower third.
+- **Blank (`B`)** — solid black screen covering everything.
+- **Hidden (`H`)** — slide and theme background are removed and the canvas becomes transparent, so
+  the OBS scene underneath shows through. The ticker and lower third can still be shown if enabled
+  (useful for a camera shot with a lower third and ticker). In a normal browser window the page
+  background is black, so use **Blank** there if you want black.
+
+> Tip: in OBS Browser Source properties, keep **Shutdown source when not visible** disabled if you
+> want the source to keep its connection while hidden by the scene, though the relay also sends the
+> latest state whenever a source (re)connects.
+
+## Manual Browser Source (no WebSocket)
+
+You can skip the WebSocket connection entirely:
+
+1. Add a **Browser** source in OBS.
+2. Set **URL** to `http://127.0.0.1:4173/#/output` (adjust port if needed).
+3. Set **Width** / **Height** to your SHILOH display resolution (Settings → Display & layouts).
+4. Present from the operator dashboard in your normal browser.
+
+## Media in OBS (images, backgrounds, speaker photos)
+
+Because the OBS Browser Source cannot access the operator browser's IndexedDB, SHILOH pushes
+media blobs referenced by the live presentation (slide image/video, per-slide background, theme
+background image, lower-third speaker photo) to the relay cache at `/live/media/<id>`. The output
+resolves media from IndexedDB first and falls back to the relay.
+
+- The relay cache is **in memory for the life of the server process**.
+- Files up to ~140 MB are pushed; very large videos may exceed the cache limit
+  (512 MB total, 150 MB per file by default) and are reported in the Media Library upload
+  messages.
+- If the server restarts, refresh the operator page or present the content again; media is
+  re-pushed automatically after the relay reconnects.
+
+## Troubleshooting
+
+| Symptom                                           | Things to check                                                                                                                       |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Connection refused / timed out                    | Is OBS running? Is the WebSocket server enabled? Correct port and address?                                                            |
+| Authentication failed                             | Re-enter the password from OBS → Tools → WebSocket Server Settings.                                                                   |
+| `Connected` but no source appears                 | Click **Add / update browser source** while the desired scene is the current program scene in OBS.                                    |
+| Output shows "Waiting for the live presentation…" | Is the operator dashboard open? Was SHILOH started with `npm start` (or `npm run dev`/`preview`)? Is the correct URL/port used?       |
+| Output stops updating after OBS restarts          | SHILOH reconnects automatically when **Reconnect automatically** is on; check the status indicator.                                   |
+| Images missing in OBS output                      | Ensure the media was uploaded in this session and the relay server is still the same process; large files may exceed the relay cache. |
+| Output is blank when hiding                       | That's intended: hidden mode is transparent for OBS compositing. Use **Blank** for black.                                             |
+
+## Static hosting note
+
+If you host SHILOH's built `dist/` on a static file host (no Node server), the `/live` and
+`/live/media` endpoints do not exist. In that case:
+
+- SHILOH still works fully in a browser: the operator tabs and an output tab open in the **same
+  browser** sync via BroadcastChannel + localStorage.
+- OBS Browser Source in a separate embedded browser will **not** receive updates via the relay.
+  Use the bundled local server (`npm start`) for OBS integration.

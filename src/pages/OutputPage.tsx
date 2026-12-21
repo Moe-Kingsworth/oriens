@@ -1,0 +1,79 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { LiveState } from '../types';
+import { getLiveSync } from '../lib/live/sync';
+import { PresentationStage } from '../components/presentation/PresentationStage';
+
+/**
+ * Audience-facing output. This page is a pure renderer of LiveState: it has
+ * no operator controls and can be opened as a normal browser window/tab or as
+ * an OBS Studio Browser Source (custom size = display resolution).
+ *
+ * Keys: F toggles fullscreen; double-click toggles fullscreen.
+ */
+export function OutputPage() {
+  const client = useMemo(() => getLiveSync('output'), []);
+  const [state, setState] = useState<LiveState | null>(() => client.getCachedState());
+  // OBS Browser Sources identify themselves in the user agent; never draw the
+  // fullscreen hint over the audience feed inside OBS.
+  const isObsBrowser = typeof navigator !== 'undefined' && /OBS\//i.test(navigator.userAgent ?? '');
+  const [showHint, setShowHint] = useState(!isObsBrowser);
+
+  const toggleFullscreen = useCallback(async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      /* fullscreen may be blocked by browser policy */
+    }
+  }, []);
+
+  useEffect(() => {
+    const previousTitle = document.title;
+    document.title = 'SHILOH Output';
+    const unsubscribe = client.subscribe((next) => setState(next));
+    client.requestState();
+    // Fallback polling of the stored snapshot in case BroadcastChannel is unavailable.
+    const poll = window.setInterval(() => {
+      const cached = client.getCachedState();
+      if (cached)
+        setState((current) => (current && current.revision >= cached.revision ? current : cached));
+    }, 1500);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'f' || event.key === 'F') void toggleFullscreen();
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.data && event.data.type === 'shiloh:request-output-state') client.requestState();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('message', onMessage);
+    const hintTimer = isObsBrowser ? null : window.setTimeout(() => setShowHint(false), 3500);
+    return () => {
+      unsubscribe();
+      window.clearInterval(poll);
+      if (hintTimer !== null) window.clearTimeout(hintTimer);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('message', onMessage);
+      document.title = previousTitle;
+    };
+  }, [client, toggleFullscreen, isObsBrowser]);
+
+  if (!state) {
+    return (
+      <div className="output-waiting">
+        <strong>SHILOH</strong>
+        <span>Waiting for the live presentation…</span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className="output-root"
+      data-mode={state.mode}
+      onDoubleClick={() => void toggleFullscreen()}
+    >
+      <PresentationStage state={state} variant="output" />
+      {showHint && <div className="output-hint">Double-click or press F for full screen</div>}
+    </div>
+  );
+}

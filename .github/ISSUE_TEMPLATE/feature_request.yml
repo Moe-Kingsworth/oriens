@@ -1,0 +1,52 @@
+name: Feature request
+description: Suggest an improvement or new capability for SHILOH
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: Describe the church or operator need.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How would you like it to work? Keep live-service operation simple and reliable.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Dashboard / live controls
+        - Service programme
+        - Presentations / slides
+        - Bible
+        - Hymns
+        - Prayer points
+        - Announcements / ticker
+        - Speakers / lower thirds
+        - Sermon notes
+        - Testimonies
+        - Media library
+        - Settings / themes
+        - OBS integration
+        - Import / export
+        - Accessibility
+        - Other
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Project principles
+      options:
+        - label: This does not require paid services, subscriptions or a mandatory cloud backend
+        - label: This respects copyright and licensing (e.g. Bible translations and hymn lyrics)

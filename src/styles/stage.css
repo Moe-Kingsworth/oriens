@@ -1,0 +1,486 @@
+/* ==========================================================================
+   SHILOH presentation stage — audience output & previews
+   All sizes are design-resolution pixels (base 1920×1080), scaled by Stage.
+   ========================================================================== */
+
+.stage-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage-viewport-preview {
+  background: #04070c;
+}
+
+.stage-viewport-output {
+  background: transparent;
+}
+
+.stage-fit {
+  position: relative;
+  flex: none;
+}
+
+.stage-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  background: #000;
+}
+
+.stage-canvas.stage-mode-hidden {
+  background: transparent;
+}
+
+.stage-blank {
+  position: absolute;
+  inset: 0;
+  background: #000;
+}
+
+/* ---------------------------------- Slide --------------------------------- */
+
+.slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.slide-blank {
+  background: #000;
+}
+
+.slide-background {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.slide-background-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.slide-background-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.5));
+}
+
+.slide-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.34em;
+  width: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.slide-content.has-inline-media {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 0.85em;
+  align-items: center;
+}
+
+.slide-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32em;
+  min-width: 0;
+}
+
+.slide-inline-media {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.slide-inline-media img {
+  width: 100%;
+  max-height: 19em;
+  object-fit: contain;
+  border-radius: 0.22em;
+  display: block;
+  box-shadow: 0 1em 2.4em rgba(0, 0, 0, 0.3);
+}
+
+.slide-kicker {
+  font-size: 0.36em;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  line-height: 1.35;
+}
+
+.slide-title {
+  font-size: 1.16em;
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.005em;
+}
+
+.slide-layout-title .slide-title {
+  font-size: 1.46em;
+  line-height: 1.15;
+}
+
+.slide-layout-title .slide-kicker {
+  font-size: 0.44em;
+}
+
+.slide-layout-title .slide-body {
+  font-size: 0.54em;
+  opacity: 0.85;
+  line-height: 1.5;
+}
+
+.slide-layout-title .slide-footer {
+  font-size: 0.38em;
+}
+
+.slide-reference {
+  font-size: 0.58em;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0.015em;
+}
+
+.slide-layout-scripture .slide-reference {
+  margin-bottom: 0.08em;
+}
+
+.slide-layout-scripture:not(:has(.slide-body)) .slide-reference {
+  font-size: 1.05em;
+}
+
+.slide-body {
+  font-size: 1em;
+  min-width: 0;
+}
+
+.slide-footer {
+  font-size: 0.36em;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.72;
+  margin-top: 0.3em;
+  line-height: 1.4;
+}
+
+/* Markdown body blocks */
+.md-line {
+  display: block;
+}
+
+.md-spacer {
+  height: 0.48em;
+}
+
+.md-heading {
+  font-weight: 700;
+  font-size: 1.08em;
+  line-height: 1.25;
+}
+
+.md-heading[data-level='2'] {
+  font-size: 1.02em;
+}
+
+.md-heading[data-level='3'] {
+  font-size: 0.94em;
+}
+
+.md-bullet {
+  display: flex;
+  gap: 0.42em;
+  padding-left: 0.15em;
+}
+
+.md-bullet-mark {
+  flex: none;
+  opacity: 0.85;
+}
+
+.scripture-ref {
+  font-weight: 600;
+}
+
+/* Media slide layout */
+.slide-media-layout {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #05070c;
+  overflow: hidden;
+}
+
+.slide-media-stage {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.slide-media-full {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.slide-media-caption {
+  position: absolute;
+  left: 4%;
+  bottom: 5%;
+  max-width: 82%;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5em;
+  padding: 0.42em 0.85em;
+  background: rgba(5, 7, 12, 0.8);
+  border-left: 0.14em solid #f0b429;
+  border-radius: 0.12em;
+  line-height: 1.3;
+  z-index: 2;
+}
+
+.slide-media-kicker {
+  font-size: 0.52em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* --------------------------------- Ticker --------------------------------- */
+
+.ticker {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1.35;
+}
+
+.ticker-bottom {
+  bottom: 0;
+}
+
+.ticker-top {
+  top: 0;
+}
+
+.ticker-track {
+  display: flex;
+  width: max-content;
+  animation-name: ticker-scroll;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+.ticker-item {
+  display: inline-block;
+  padding: 0.44em 4em 0.44em 0;
+  white-space: nowrap;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+@keyframes ticker-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* ------------------------------- Lower third ------------------------------ */
+
+.lower-third {
+  position: absolute;
+  z-index: 15;
+  left: 56px;
+  right: 56px;
+  bottom: 76px;
+  display: flex;
+  pointer-events: none;
+}
+
+.lower-third.lt-pos-left {
+  justify-content: flex-start;
+}
+
+.lower-third.lt-pos-center {
+  justify-content: center;
+}
+
+.lower-third.lt-pos-right {
+  justify-content: flex-end;
+}
+
+.lt-panel {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  color: var(--lt-color);
+  font-size: var(--lt-font-size);
+  max-width: 82%;
+  padding: 0.45em 0.95em 0.45em 0.55em;
+  border-radius: var(--lt-radius);
+  background: var(--lt-bg);
+  border-left: 0.14em solid var(--lt-accent);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.38);
+  animation: lt-in 0.45s ease-out;
+  box-sizing: border-box;
+}
+
+@keyframes lt-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.lt-photo {
+  width: 2.25em;
+  height: 2.25em;
+  border-radius: calc(var(--lt-radius) * 0.7);
+  overflow: hidden;
+  flex: none;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.lt-photo img,
+.lt-photo video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.lt-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.02em;
+  min-width: 0;
+}
+
+.lt-name {
+  font-size: 1em;
+  font-weight: 700;
+  line-height: 1.16;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 13em;
+}
+
+.lt-title {
+  font-size: 0.58em;
+  font-weight: 600;
+  color: var(--lt-title-color);
+  line-height: 1.28;
+}
+
+.lt-desc {
+  font-size: 0.48em;
+  opacity: 0.86;
+  line-height: 1.32;
+  margin-top: 0.15em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 24em;
+}
+
+/* Card layout */
+.lower-third.lt-card .lt-panel {
+  flex-direction: column;
+  text-align: center;
+  padding: 0.7em 1.05em 0.62em;
+  border-left: none;
+  border-top: 0.12em solid var(--lt-accent);
+  gap: 0.38em;
+}
+
+.lower-third.lt-card .lt-photo {
+  width: 2.5em;
+  height: 2.5em;
+  border-radius: 50%;
+  border: 0.08em solid var(--lt-accent);
+}
+
+.lower-third.lt-card .lt-body {
+  align-items: center;
+}
+
+.lower-third.lt-card .lt-name {
+  white-space: normal;
+  max-width: 12em;
+}
+
+/* Minimal layout */
+.lower-third.lt-minimal .lt-panel {
+  background: transparent;
+  border-left: none;
+  box-shadow: none;
+  padding: 0.15em 0.1em;
+  border-radius: 0;
+}
+
+.lower-third.lt-minimal .lt-photo {
+  width: 2.35em;
+  height: 2.35em;
+  border-radius: 50%;
+  border: 0.06em solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
+}
+
+.lower-third.lt-minimal .lt-body {
+  border-bottom: 0.1em solid var(--lt-accent);
+  padding-bottom: 0.14em;
+}
+
+.lower-third.lt-minimal .lt-name,
+.lower-third.lt-minimal .lt-title,
+.lower-third.lt-minimal .lt-desc {
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.82);
+}
+
+/* --------------------------------- Output --------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .lower-third .lt-panel {
+    animation: none;
+  }
+}

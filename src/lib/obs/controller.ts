@@ -1,0 +1,440 @@
+import type { ObsSettings } from '../../types';
+
+export type ObsStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnecting';
+
+export interface ObsSnapshot {
+  status: ObsStatus;
+  error: string | null;
+  sceneName: string | null;
+  obsVersion: string | null;
+  sourceReady: boolean;
+  sourceVisible: boolean | null;
+  lastMessage: string | null;
+}
+
+export interface ObsSocketLike {
+  connect(url: string, password?: string): Promise<unknown>;
+  disconnect(): Promise<void>;
+  call(requestType: string, requestData?: Record<string, unknown>): Promise<unknown>;
+  on(event: string, listener: (...args: unknown[]) => void): void;
+}
+
+export interface ObsOutputInfo {
+  outputUrl: string;
+  width: number;
+  height: number;
+}
+
+export interface ObsControllerConfig extends ObsSettings, ObsOutputInfo {}
+
+export interface ObsControllerOptions {
+  createSocket: () => ObsSocketLike;
+  onChange?: (snapshot: ObsSnapshot) => void;
+  connectTimeoutMs?: number;
+  reconnectBaseMs?: number;
+  reconnectMaxMs?: number;
+}
+
+const BROWSER_SOURCE_KIND = 'browser_source';
+
+/** Build a ws:// URL from the operator's address and port settings. */
+export function buildObsUrl(address: string, port: number): string {
+  const trimmed = address.trim().replace(/\/+$/, '');
+  if (!trimmed) throw new Error('OBS WebSocket address is required.');
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('OBS WebSocket port must be between 1 and 65535.');
+  }
+  if (/^wss?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (!parsed.port) parsed.port = String(port);
+      return parsed.toString().replace(/\/$/, '');
+    } catch {
+      return trimmed;
+    }
+  }
+  return `ws://${trimmed}:${port}`;
+}
+
+function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (typeof err === 'string') return err;
+  return 'Unknown OBS error';
+}
+
+/**
+ * Manages the OBS Studio WebSocket connection: connect/disconnect, automatic
+ * reconnection with backoff, browser-source provisioning, visibility and
+ * refresh. All transport access goes through ObsSocketLike for testability.
+ */
+export class ObsController {
+  private socket: ObsSocketLike | null = null;
+  private generation = 0;
+  private config: ObsControllerConfig | null = null;
+  private manualDisconnect = false;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private snapshot: ObsSnapshot = {
+    status: 'disconnected',
+    error: null,
+    sceneName: null,
+    obsVersion: null,
+    sourceReady: false,
+    sourceVisible: null,
+    lastMessage: null,
+  };
+  private readonly opts: ObsControllerOptions;
+
+  constructor(options: ObsControllerOptions) {
+    this.opts = options;
+  }
+
+  getSnapshot(): ObsSnapshot {
+    return this.snapshot;
+  }
+
+  private update(patch: Partial<ObsSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch };
+    this.opts.onChange?.(this.snapshot);
+  }
+
+  setOutputInfo(info: ObsOutputInfo): void {
+    if (this.config) this.config = { ...this.config, ...info };
+  }
+
+  private async connectInternal(isReconnect: boolean): Promise<void> {
+    if (!this.config) return;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const generation = ++this.generation;
+    let url: string;
+    try {
+      url = buildObsUrl(this.config.address, this.config.port);
+    } catch (err) {
+      this.update({ status: 'disconnected', error: errorMessage(err) });
+      return;
+    }
+    // Clean up any previous socket.
+    if (this.socket) {
+      try {
+        await this.socket.disconnect();
+      } catch {
+        /* ignore */
+      }
+      this.socket = null;
+    }
+    const socket = this.opts.createSocket();
+    this.socket = socket;
+    this.update({
+      status: isReconnect ? 'reconnecting' : 'connecting',
+      error: null,
+      lastMessage: null,
+    });
+
+    const handleDrop = (err?: unknown) => {
+      if (generation !== this.generation) return;
+      this.socket = null;
+      if (this.manualDisconnect) {
+        this.update({ status: 'disconnected', sourceReady: false, sourceVisible: null });
+        return;
+      }
+      this.update({
+        status: this.config?.autoReconnect ? 'reconnecting' : 'disconnected',
+        error: err ? errorMessage(err) : 'Connection to OBS was closed.',
+        sourceReady: false,
+        sourceVisible: null,
+      });
+      this.scheduleReconnect();
+    };
+    socket.on('ConnectionClosed', (data) => handleDrop(data));
+    socket.on('ConnectionError', (data) => handleDrop(data));
+
+    const timeoutMs = this.opts.connectTimeoutMs ?? 6000;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    try {
+      await Promise.race([
+        socket.connect(url, this.config.password || undefined),
+        new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  'Connection to OBS timed out. Is OBS Studio running with WebSocket Server enabled?',
+                ),
+              ),
+            timeoutMs,
+          );
+        }),
+      ]);
+    } catch (err) {
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      if (generation !== this.generation) return;
+      try {
+        await socket.disconnect();
+      } catch {
+        /* ignore */
+      }
+      this.socket = null;
+      if (this.manualDisconnect) {
+        this.update({ status: 'disconnected' });
+        return;
+      }
+      this.update({
+        status: this.config.autoReconnect ? 'reconnecting' : 'disconnected',
+        error: errorMessage(err),
+        sourceReady: false,
+        sourceVisible: null,
+      });
+      this.scheduleReconnect();
+      return;
+    }
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+    if (generation !== this.generation || this.manualDisconnect) return;
+    this.reconnectAttempts = 0;
+    this.update({ status: 'connected', error: null });
+    await this.refreshObsInfo();
+  }
+
+  /** Fetch OBS version and current program scene, and inspect the source. */
+  private async refreshObsInfo(): Promise<void> {
+    const socket = this.socket;
+    if (!socket) return;
+    try {
+      const version = (await socket.call('GetVersion')) as { obsVersion?: string };
+      this.update({ obsVersion: version?.obsVersion ?? null });
+    } catch {
+      /* non-fatal */
+    }
+    try {
+      const scene = (await socket.call('GetCurrentProgramScene')) as { sceneName?: string };
+      this.update({ sceneName: scene?.sceneName ?? null });
+    } catch {
+      /* non-fatal */
+    }
+    try {
+      const settings = (await socket.call('GetInputSettings', {
+        inputName: this.config?.sourceName,
+      })) as { inputKind?: string };
+      const isBrowser = settings?.inputKind === BROWSER_SOURCE_KIND;
+      this.update({ sourceReady: isBrowser });
+    } catch {
+      this.update({ sourceReady: false });
+    }
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.config || this.manualDisconnect || !this.config.autoReconnect) return;
+    if (this.reconnectTimer) return;
+    const base = this.opts.reconnectBaseMs ?? 2000;
+    const max = this.opts.reconnectMaxMs ?? 15000;
+    const delay = Math.min(base * 2 ** this.reconnectAttempts, max);
+    this.reconnectAttempts += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (!this.manualDisconnect) void this.connectInternal(true);
+    }, delay);
+  }
+
+  async connect(config: ObsControllerConfig): Promise<void> {
+    this.config = { ...config };
+    this.manualDisconnect = false;
+    this.reconnectAttempts = 0;
+    await this.connectInternal(false);
+  }
+
+  async disconnect(): Promise<void> {
+    this.manualDisconnect = true;
+    this.generation += 1;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
+    const socket = this.socket;
+    this.socket = null;
+    if (socket) {
+      try {
+        await socket.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.update({
+      status: 'disconnected',
+      error: null,
+      sourceReady: false,
+      sourceVisible: null,
+      sceneName: null,
+      lastMessage: null,
+    });
+  }
+
+  private browserSourceSettings(): Record<string, unknown> {
+    return {
+      url: this.config?.outputUrl ?? '',
+      width: this.config?.width ?? 1920,
+      height: this.config?.height ?? 1080,
+      shutdown: false,
+      reroute_audio: false,
+      local_file: false,
+    };
+  }
+
+  private async getCurrentScene(): Promise<string> {
+    const socket = this.socket;
+    if (!socket) throw new Error('Not connected to OBS.');
+    const scene = (await socket.call('GetCurrentProgramScene')) as { sceneName?: string };
+    if (!scene?.sceneName) throw new Error('Could not determine the current OBS scene.');
+    return scene.sceneName;
+  }
+
+  /**
+   * Ensure the SHILOH browser source exists in the current program scene and
+   * points at the audience output URL. Creates it when missing, updates it
+   * when present, and optionally shows/hides it.
+   */
+  async ensureSource(visible = true): Promise<boolean> {
+    const socket = this.socket;
+    if (!socket || this.snapshot.status !== 'connected' || !this.config) {
+      this.update({ error: 'Connect to OBS first.' });
+      return false;
+    }
+    const sourceName = this.config.sourceName || 'SHILOH Presentation';
+    const settings = this.browserSourceSettings();
+    try {
+      const sceneName = await this.getCurrentScene();
+      let inputExists = false;
+      try {
+        await socket.call('GetInputSettings', { inputName: sourceName });
+        inputExists = true;
+      } catch {
+        inputExists = false;
+      }
+      if (!inputExists) {
+        await socket.call('CreateInput', {
+          sceneName,
+          inputName: sourceName,
+          inputKind: BROWSER_SOURCE_KIND,
+          inputSettings: settings,
+          sceneItemEnabled: visible,
+        });
+      } else {
+        await socket.call('SetInputSettings', {
+          inputName: sourceName,
+          inputSettings: settings,
+          overlay: true,
+        });
+        let sceneItemId: number | null = null;
+        try {
+          const found = (await socket.call('GetSceneItemId', { sceneName, sourceName })) as {
+            sceneItemId?: number;
+          };
+          sceneItemId = found?.sceneItemId ?? null;
+        } catch {
+          sceneItemId = null;
+        }
+        if (sceneItemId === null) {
+          const created = (await socket.call('CreateSceneItem', {
+            sceneName,
+            sourceName,
+            sceneItemEnabled: visible,
+          })) as { sceneItemId?: number };
+          sceneItemId = created?.sceneItemId ?? null;
+        } else {
+          await socket.call('SetSceneItemEnabled', {
+            sceneName,
+            sceneItemId,
+            sceneItemEnabled: visible,
+          });
+        }
+      }
+      this.update({
+        sceneName,
+        sourceReady: true,
+        sourceVisible: visible,
+        error: null,
+        lastMessage: inputExists
+          ? `Browser source "${sourceName}" updated in scene "${sceneName}".`
+          : `Browser source "${sourceName}" created in scene "${sceneName}".`,
+      });
+      return true;
+    } catch (err) {
+      this.update({ error: errorMessage(err) });
+      return false;
+    }
+  }
+
+  /** Show or hide the SHILOH browser source in OBS. */
+  async setSourceVisible(visible: boolean): Promise<boolean> {
+    const socket = this.socket;
+    if (!socket || this.snapshot.status !== 'connected') {
+      this.update({ error: 'Connect to OBS first.' });
+      return false;
+    }
+    const sourceName = this.config?.sourceName || 'SHILOH Presentation';
+    try {
+      const sceneName = await this.getCurrentScene();
+      let sceneItemId: number | null = null;
+      try {
+        const found = (await socket.call('GetSceneItemId', { sceneName, sourceName })) as {
+          sceneItemId?: number;
+        };
+        sceneItemId = found?.sceneItemId ?? null;
+      } catch {
+        sceneItemId = null;
+      }
+      if (sceneItemId === null) {
+        return this.ensureSource(visible);
+      }
+      await socket.call('SetSceneItemEnabled', {
+        sceneName,
+        sceneItemId,
+        sceneItemEnabled: visible,
+      });
+      this.update({
+        sceneName,
+        sourceReady: true,
+        sourceVisible: visible,
+        error: null,
+        lastMessage: visible ? 'Presentation shown in OBS.' : 'Presentation hidden in OBS.',
+      });
+      return true;
+    } catch (err) {
+      this.update({ error: errorMessage(err) });
+      return false;
+    }
+  }
+
+  /** Reload the browser source contents without restarting OBS. */
+  async refreshSource(): Promise<boolean> {
+    const socket = this.socket;
+    if (!socket || this.snapshot.status !== 'connected') {
+      this.update({ error: 'Connect to OBS first.' });
+      return false;
+    }
+    const sourceName = this.config?.sourceName || 'SHILOH Presentation';
+    try {
+      await socket.call('PressInputPropertiesButton', {
+        inputName: sourceName,
+        propertyName: 'refreshnocache',
+      });
+      this.update({ error: null, lastMessage: 'Browser source refreshed.' });
+      return true;
+    } catch (err) {
+      // Older OBS versions may lack the refresh button; fall back to re-applying settings.
+      try {
+        await socket.call('SetInputSettings', {
+          inputName: sourceName,
+          inputSettings: this.browserSourceSettings(),
+          overlay: true,
+        });
+        this.update({ error: null, lastMessage: 'Browser source settings re-applied.' });
+        return true;
+      } catch {
+        this.update({ error: errorMessage(err) });
+        return false;
+      }
+    }
+  }
+}
