@@ -106,6 +106,18 @@ export function validateTranslation(input: unknown): BibleTranslation {
     sourceUrl: typeof input.sourceUrl === 'string' ? input.sourceUrl.trim() : '',
     verseCount: countVerses(books),
     importedAt: nowIso(),
+    availability: 'imported',
+    copyrightNotice:
+      typeof input.copyrightNotice === 'string' ? input.copyrightNotice.trim() : undefined,
+    territorialRestrictions:
+      typeof input.territorialRestrictions === 'string'
+        ? input.territorialRestrictions.trim()
+        : undefined,
+    trademarkNotice:
+      typeof input.trademarkNotice === 'string' ? input.trademarkNotice.trim() : undefined,
+    licenceUrl: typeof input.licenceUrl === 'string' ? input.licenceUrl.trim() : undefined,
+    notes: typeof input.notes === 'string' ? input.notes.trim() : undefined,
+    sourceName: typeof input.sourceName === 'string' ? input.sourceName.trim() : undefined,
   };
   return { meta, books };
 }
@@ -215,6 +227,42 @@ export function getChapterVerses(
 ): string[] {
   if (!translation) return [];
   return translation.books[bookId]?.[String(chapter)] ?? [];
+}
+
+/** 1-based verse numbers that actually contain text in this chapter. */
+export function getAvailableVerseNumbers(
+  translation: BibleTranslation | null,
+  bookId: string,
+  chapter: number,
+): number[] {
+  const verses = getChapterVerses(translation, bookId, chapter);
+  const numbers: number[] = [];
+  for (let index = 0; index < verses.length; index++) {
+    if ((verses[index] ?? '').trim()) numbers.push(index + 1);
+  }
+  return numbers;
+}
+
+/** Retrieve a single verse's text, or null when absent/blank. */
+export function getVerse(
+  translation: BibleTranslation | null,
+  bookId: string,
+  chapter: number,
+  verse: number,
+): string | null {
+  const text = getChapterVerses(translation, bookId, chapter)[verse - 1];
+  if (typeof text !== 'string' || !text.trim()) return null;
+  return text.trim();
+}
+
+/** Human-readable translation attribution used on projected slides and UI. */
+export function formatTranslationLabel(
+  meta: Pick<TranslationMeta, 'abbreviation' | 'name'>,
+): string {
+  const abbreviation = meta.abbreviation.trim();
+  const name = meta.name.trim();
+  if (abbreviation && name) return `${abbreviation} · ${name}`;
+  return abbreviation || name;
 }
 
 /**

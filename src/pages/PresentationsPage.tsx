@@ -14,7 +14,11 @@ import {
   getVerseCount,
   parseReference,
 } from '../lib/bible/books';
-import { getChapterVerses, getPassage } from '../lib/bible/translations';
+import {
+  formatTranslationLabel,
+  getAvailableVerseNumbers,
+  getPassage,
+} from '../lib/bible/translations';
 import { FONT_FAMILIES } from '../lib/defaults';
 import {
   announcementToSlides,
@@ -853,9 +857,21 @@ function AddFromLibraryModal({
   }, [open, source]);
 
   const chapterCount = getChapterCount(bookId);
-  const chapterVerseCount = translation
-    ? getChapterVerses(translation, bookId, chapter).length
-    : getVerseCount(bookId, chapter);
+  const verseOptions = useMemo(() => {
+    if (translation) {
+      const available = getAvailableVerseNumbers(translation, bookId, chapter);
+      if (available.length > 0) return available;
+    }
+    return Array.from({ length: Math.max(getVerseCount(bookId, chapter), 1) }, (_, i) => i + 1);
+  }, [translation, bookId, chapter]);
+  const safeVerseStart = verseOptions.includes(verseStart)
+    ? verseStart
+    : (verseOptions.find((v) => v >= verseStart) ?? verseOptions[0] ?? 1);
+  const endOptions = verseOptions.filter((v) => v >= safeVerseStart);
+  const safeVerseEnd =
+    verseEnd >= safeVerseStart && verseOptions.includes(verseEnd)
+      ? verseEnd
+      : (endOptions.filter((v) => v <= verseEnd).pop() ?? endOptions[0] ?? safeVerseStart);
 
   const applyJumpReference = () => {
     const parsed = parseReference(jumpRef);
@@ -866,10 +882,15 @@ function AddFromLibraryModal({
     setError(null);
     setBookId(parsed.bookId);
     setChapter(parsed.chapter);
+    const available = translation
+      ? getAvailableVerseNumbers(translation, parsed.bookId, parsed.chapter)
+      : [];
+    const maxVerse =
+      available.length > 0
+        ? available[available.length - 1]
+        : getVerseCount(parsed.bookId, parsed.chapter);
     setVerseStart(parsed.verseStart ?? 1);
-    setVerseEnd(
-      parsed.verseEnd ?? parsed.verseStart ?? getVerseCount(parsed.bookId, parsed.chapter),
-    );
+    setVerseEnd(parsed.verseEnd ?? parsed.verseStart ?? maxVerse);
   };
 
   const generate = (): Slide[] => {
@@ -885,24 +906,24 @@ function AddFromLibraryModal({
       case 'bible': {
         const book = BOOKS_BY_ID[bookId];
         if (!book) return [];
-        const reference = formatReference(bookId, chapter, verseStart, verseEnd);
+        const reference = formatReference(bookId, chapter, safeVerseStart, safeVerseEnd);
         if (pastedText.trim()) {
           return biblePassageToSlides({
             bookId,
             chapter,
             reference,
-            verses: [{ number: verseStart, text: pastedText.trim() }],
+            verses: [{ number: safeVerseStart, text: pastedText.trim() }],
             translationLabel: 'Pasted text',
           });
         }
-        const passage = getPassage(translation, bookId, chapter, verseStart, verseEnd);
+        const passage = getPassage(translation, bookId, chapter, safeVerseStart, safeVerseEnd);
         if (passage) {
           return biblePassageToSlides({
             bookId,
             chapter,
             reference: passage.reference,
             verses: passage.verses,
-            translationLabel: translation?.meta.abbreviation,
+            translationLabel: translation ? formatTranslationLabel(translation.meta) : undefined,
           });
         }
         return biblePassageToSlides({ reference, verses: [] });
@@ -1121,26 +1142,24 @@ function AddFromLibraryModal({
             </Field>
             <Field label="From verse">
               <Select
-                value={verseStart}
+                value={safeVerseStart}
                 onChange={(e) => {
                   const n = Number(e.target.value);
                   setVerseStart(n);
-                  if (verseEnd < n) setVerseEnd(n);
+                  if (safeVerseEnd < n) setVerseEnd(n);
                 }}
               >
-                {Array.from({ length: Math.max(chapterVerseCount, 1) }, (_, i) => i + 1).map(
-                  (n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ),
-                )}
+                {verseOptions.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
               </Select>
             </Field>
             <Field label="To verse">
-              <Select value={verseEnd} onChange={(e) => setVerseEnd(Number(e.target.value))}>
-                {Array.from({ length: Math.max(chapterVerseCount, 1) }, (_, i) => i + 1)
-                  .filter((n) => n >= verseStart)
+              <Select value={safeVerseEnd} onChange={(e) => setVerseEnd(Number(e.target.value))}>
+                {verseOptions
+                  .filter((n) => n >= safeVerseStart)
                   .map((n) => (
                     <option key={n} value={n}>
                       {n}
@@ -1151,8 +1170,8 @@ function AddFromLibraryModal({
           </div>
           {!translation && !pastedText.trim() && (
             <Notice tone="warning">
-              No Bible translation is loaded. Paste the passage text below, or import a translation
-              in the Bible library.
+              No Bible translation is loaded yet. Paste the passage text below, or choose a
+              translation in the Bible library.
             </Notice>
           )}
           {translation && (
@@ -1165,7 +1184,7 @@ function AddFromLibraryModal({
             <Textarea rows={3} value={pastedText} onChange={(e) => setPastedText(e.target.value)} />
           </Field>
           <p className="tiny dim">
-            Reference: {formatReference(bookId, chapter, verseStart, verseEnd)}
+            Reference: {formatReference(bookId, chapter, safeVerseStart, safeVerseEnd)}
           </p>
         </div>
       )}

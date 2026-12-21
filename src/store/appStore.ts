@@ -24,6 +24,7 @@ import type {
   TickerAppearance,
   TickerSettings,
 } from '../types';
+import { isBundledTranslationId } from '../lib/bible/bundled';
 import { defaultData, makeTheme, THEME_PRESETS } from '../lib/defaults';
 import { newId, nowIso } from '../lib/id';
 import { invalidateMediaUrl } from '../lib/media';
@@ -585,17 +586,19 @@ export const useAppStore = create<AppStore>((set) => ({
     mutate((d) => ({ ...d, manualPassages: d.manualPassages.filter((p) => p.id !== id) })),
 
   addTranslation: async (translation) => {
-    await getRepository().saveTranslation(translation);
+    const imported: BibleTranslation = {
+      ...translation,
+      meta: { ...translation.meta, availability: 'imported' },
+    };
+    await getRepository().saveTranslation(imported);
     mutate((d) => ({
       ...d,
-      translations: [
-        translation.meta,
-        ...d.translations.filter((t) => t.id !== translation.meta.id),
-      ],
+      translations: [imported.meta, ...d.translations.filter((t) => t.id !== imported.meta.id)],
     }));
   },
 
   removeTranslation: async (id) => {
+    if (isBundledTranslationId(id)) return;
     await getRepository().deleteTranslation(id);
     mutate((d) => ({ ...d, translations: d.translations.filter((t) => t.id !== id) }));
   },

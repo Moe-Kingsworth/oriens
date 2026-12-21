@@ -40,15 +40,31 @@ Dashboard and add-to-programme buttons use it.
 
 ## Bible
 
-- Pick a book from the Old or New Testament grid, or type its name / first three letters in the
-  search box (press Enter to select the first match).
-- Use **Reference jump** for references like `John 3:16-18` or `Psalm 23`.
-- Select chapter, **From verse** and **To verse**, then **Project passage**.
+- SHILOH opens with the **King James Version (KJV)** as the default translation. Thirteen
+  public-domain translations are bundled and work offline: KJV, WEB, ASV, WEBSTER, YLT, DARBY,
+  DRA, BBE, GNV, RV, BSB, MSB and WMB. See [BIBLE_TRANSLATIONS.md](BIBLE_TRANSLATIONS.md) for
+  sources and licensing conditions.
+- Switch translations at any time with the **Active translation** dropdown or the abbreviation
+  chips. The translation details panel shows its name, abbreviation, language, verse count,
+  licence, copyright notice, source links and any territorial or trademark notices (for example
+  the KJV UK Crown letters patent restriction).
+- **Browse**: pick a book from the Old or New Testament grid, or type its name / first three
+  letters in the search box (press Enter to select the first match). Use **Reference jump** for
+  references like `John 3:16-18` or `Psalm 23`. Select chapter, **From verse** and **To verse**,
+  then **Project passage**. Verse selectors list the verses that actually exist in the active
+  translation (omitted verses such as Matthew 17:21 in some translations are hidden).
+- **Search text**: switch to the **Search text** tab to search the full text of the active
+  translation. All words must match (case-insensitive); wrap a phrase in double quotes for exact
+  wording (e.g. `"still waters"`). Each result shows its reference and text with **Open** (jumps to
+  the passage) and **Present** (projects that verse immediately).
 - Adjust **Scripture display** (layout, font, size, colours, alignment, position) before
   presenting — it updates the preview.
-- If no translation is loaded, import a licensed translation file (see
-  [BIBLE_IMPORT.md](BIBLE_IMPORT.md)) or use **Manual passage** to paste text and project it.
-- The translation's name, abbreviation, language, licence and source link are always shown.
+- Projected scripture slides carry the Bible reference in the reference colour and the translation
+  name in the footer (e.g. `KJV · King James Version`).
+- Import additional translations you are licensed to use with **Import translation** (see
+  [BIBLE_IMPORT.md](BIBLE_IMPORT.md)), or use **Manual passage** to paste text and project it
+  without importing anything. Imported translations can be exported or removed; bundled ones are
+  read-only.
 
 ## Hymns & choir ministration
 

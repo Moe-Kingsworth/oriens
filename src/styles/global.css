@@ -1739,6 +1739,28 @@ a {
   padding-right: 4px;
 }
 
+.search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.search-result:hover {
+  border-color: var(--border-strong);
+}
+
+.search-result-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .verse-row {
   display: grid;
   grid-template-columns: 26px minmax(0, 1fr);

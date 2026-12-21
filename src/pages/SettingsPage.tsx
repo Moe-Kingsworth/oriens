@@ -897,7 +897,7 @@ export function SettingsPage() {
                     checked={includeTranslations}
                     onChange={setIncludeTranslations}
                     label="Include imported Bible translations"
-                    description="Only translations you have imported yourself are included."
+                    description="Only translations you have imported yourself are included; the 13 bundled public-domain translations are built into the app."
                   />
                   <div className="toolbar">
                     <Button

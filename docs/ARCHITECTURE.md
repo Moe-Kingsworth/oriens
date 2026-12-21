@@ -77,10 +77,18 @@ unavailable, the app falls back to an in-memory repository and shows a clear not
   Bible passages, announcements, sermon notes and testimonies. Auto-splitting uses blank-line,
   line, sentence and word boundaries; long Bible verses keep the same reference across slides.
 - `lib/slides/fromProgramme.ts`: resolves programme items to slides (Bible items use the active
-  translation).
-- `lib/bible/`: 66-book metadata (factual chapter/verse counts only — no Bible text), quick search
-  by prefix/alias, reference parsing (`John 3:16-18`), free-text reference detection, translation
-  JSON/text import with validation and licence attribution.
+  translation, defaulting to KJV, and label slides with the translation name).
+- `lib/bible/`: 66-book metadata (factual chapter/verse counts), quick search by prefix/alias,
+  reference parsing (`John 3:16-18`), free-text reference detection, translation JSON/text import
+  with validation and licence attribution. Bundled translations are data-driven:
+  `bundledCatalog.ts` (generated metadata: licence, copyright, source, archive SHA-256,
+  territorial/trademark notices, verse count, default flag) + `bundled.ts` (validation and lazy
+  offline loading from local `translations/*.json` assets, with in-memory caching). `search.ts`
+  provides a cached per-translation full-text index (case-insensitive AND plus quoted phrases).
+  `bundledTranslationMetas()` is merged into app data by `normalizeAppData`; bundled metas are
+  never written to IndexedDB and cannot be removed, while imported translations keep the existing
+  IndexedDB path. Adding a bundled translation requires only data/catalogue updates via
+  `scripts/build-bundled-translations.mjs` — no Bible module code changes.
 - `lib/live/buildLiveState.ts`: pure snapshot builder and ticker composition from active urgent
   announcements (expired ones excluded).
 - `lib/obs/controller.ts`: transport-agnostic OBS controller (via `ObsSocketLike`) covering
@@ -136,6 +144,11 @@ live store, so theme/ticker/lower-third edits appear on the output immediately.
 ## Testing strategy
 
 - **Pure logic** (`text`, `markdown`, `bible`, `generate`, `buildLiveState`) — direct unit tests.
+- **Bundled translations** (`bundledTranslations.test.ts`) — catalogue integrity, every bundled
+  JSON file (66 books, key verses, verse counts), KJV default on fresh start, translation
+  switching/caching/error recovery, bundled removal protection, verse availability/omission,
+  full-text search, translation-attributed slide projection (including programme items) and
+  import/export round-trips.
 - **Stores and navigation** (`live.test.ts`) — real Zustand stores with memory repository.
 - **Persistence** (`persistence.test.ts`) — IndexedDB via `fake-indexeddb`, store save/reload,
   normalisation, programme reordering.

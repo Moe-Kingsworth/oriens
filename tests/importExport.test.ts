@@ -45,6 +45,7 @@ describe('backup export / import', () => {
         sourceUrl: '',
         verseCount: 1,
         importedAt: '2026-01-01T00:00:00.000Z',
+        availability: 'imported',
       },
       books: { john: { '3': ['For God so loved the world.'] } },
     });
@@ -69,7 +70,11 @@ describe('backup export / import', () => {
     expect(result.data.presentations[0].title).toBe('Deck');
     expect(result.data.settings.theme.fontSize).toBe(77);
     expect(result.data.media).toHaveLength(1);
-    expect(result.data.translations[0].abbreviation).toBe('DEM');
+    expect(result.data.translations.find((t) => t.id === 'tr_demo')?.abbreviation).toBe('DEM');
+    // Bundled translations are always present after normalisation as well.
+    expect(
+      result.data.translations.some((t) => t.id === 'kjv' && t.availability === 'bundled'),
+    ).toBe(true);
 
     const restoredBlob = await freshRepo.loadMediaBlob('media_1');
     expect(restoredBlob).not.toBeNull();

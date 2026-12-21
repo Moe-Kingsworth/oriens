@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import type { BibleTranslation } from '../types';
+import {
+  DEFAULT_TRANSLATION_ID,
+  isBundledTranslationId,
+  loadBundledTranslation,
+} from '../lib/bible/bundled';
 import { getRepository } from '../lib/storage/repository';
 import { useAppStore } from './appStore';
 
@@ -8,7 +13,9 @@ const cache = new Map<string, BibleTranslation>();
 
 export async function loadTranslationCached(id: string): Promise<BibleTranslation | null> {
   if (cache.has(id)) return cache.get(id) ?? null;
-  const loaded = await getRepository().loadTranslation(id);
+  const loaded = isBundledTranslationId(id)
+    ? await loadBundledTranslation(id)
+    : await getRepository().loadTranslation(id);
   if (loaded) cache.set(id, loaded);
   return loaded;
 }
@@ -41,8 +48,12 @@ export const useBibleStore = create<BibleStore>((set, get) => ({
     } catch {
       stored = null;
     }
+    // KJV is the default when no valid previous choice exists.
     const preferred =
-      (stored && metas.some((m) => m.id === stored) ? stored : null) ?? metas[0]?.id ?? null;
+      (stored && metas.some((m) => m.id === stored) ? stored : null) ??
+      (metas.some((m) => m.id === DEFAULT_TRANSLATION_ID) ? DEFAULT_TRANSLATION_ID : null) ??
+      metas[0]?.id ??
+      null;
     if (preferred) {
       await get().setTranslationId(preferred);
     } else {
@@ -52,12 +63,31 @@ export const useBibleStore = create<BibleStore>((set, get) => ({
 
   setTranslationId: async (id) => {
     if (!id) {
+      set({ translationId: DEFAULT_TRANSLATION_ID, loading: true, error: null });
       try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        /* ignore */
+        const loaded = await loadTranslationCached(DEFAULT_TRANSLATION_ID);
+        if (get().translationId !== DEFAULT_TRANSLATION_ID) return;
+        if (!loaded) {
+          set({
+            translation: null,
+            loading: false,
+            error: 'Default translation data could not be loaded.',
+          });
+          return;
+        }
+        try {
+          localStorage.setItem(STORAGE_KEY, DEFAULT_TRANSLATION_ID);
+        } catch {
+          /* ignore */
+        }
+        set({ translation: loaded, loading: false, error: null });
+      } catch (err) {
+        set({
+          translation: null,
+          loading: false,
+          error: err instanceof Error ? err.message : 'Could not load translation.',
+        });
       }
-      set({ translationId: null, translation: null, error: null, loading: false });
       return;
     }
     set({ translationId: id, loading: true, error: null });
@@ -91,10 +121,13 @@ export function initBibleStore(): () => void {
     if (state.data.translations === prev.data.translations) return;
     const { translationId } = useBibleStore.getState();
     const metas = state.data.translations;
+    const fallback = metas.some((m) => m.id === DEFAULT_TRANSLATION_ID)
+      ? DEFAULT_TRANSLATION_ID
+      : (metas[0]?.id ?? null);
     if (translationId && !metas.some((m) => m.id === translationId)) {
-      void useBibleStore.getState().setTranslationId(metas[0]?.id ?? null);
-    } else if (!translationId && metas.length > 0) {
-      void useBibleStore.getState().setTranslationId(metas[0].id);
+      void useBibleStore.getState().setTranslationId(fallback);
+    } else if (!translationId && fallback) {
+      void useBibleStore.getState().setTranslationId(fallback);
     }
   });
 }

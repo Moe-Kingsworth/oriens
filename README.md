@@ -24,11 +24,16 @@ output in a browser window or an OBS Studio Browser Source.
   _Intercession 5_ (fully renameable, no weekday assumptions), multiple prayer points per category
   with title, description, Bible reference and scripture text, individual projection and automatic
   multi-slide splitting for long points.
-- **Bible & scripture** — all 66 books with accurate chapter/verse metadata, Old/New Testament
-  navigation, quick search by the first three letters, reference jump (`John 3:16-18`), verse
-  ranges, manual passage entry, separate scripture-reference styling, per-passage font size,
-  alignment, colours, font family and layout controls. **No Bible text is bundled** — churches
-  import translations they are licensed to use.
+- **Bible & scripture** — all 66 books with **13 bundled public-domain translations including the
+  King James Version as the default**, working offline. Old/New Testament navigation, quick search
+  by the first three letters, reference jump (`John 3:16-18`), verse ranges, **full-text search**
+  (case-insensitive AND with quoted phrases), chapter navigation, instant translation switching
+  while reading and projecting, manual passage entry, separate scripture-reference styling,
+  per-passage font size, alignment, colours, font family and layout controls. Projected slides
+  always show the Bible reference and translation name (e.g. `KJV · King James Version`). Each
+  translation displays its name, abbreviation, source, copyright/licence and availability
+  (`Bundled · offline` or `Imported`), plus any territorial or trademark notices. Churches can
+  still import additional translations as JSON or text files (existing import/export preserved).
 - **Hymns & choir ministration** — add/edit/delete/search hymns, multiple verses and optional
   refrain, verse selection, slide-by-slide lyrics, title slides with credits, collections/tags,
   import/export of hymn collections and worship/choir sets (present a set or save it as a
@@ -122,13 +127,43 @@ scene underneath shows through; the ticker and lower third remain available inde
 
 ## Bible and hymn licensing
 
-- SHILOH **does not bundle or scrape Bible translations**. The 66-book metadata (names, chapter and
-  verse counts) is factual reference data only. Churches import translations as JSON or plain text
-  files they are legally permitted to use; every translation displays its name, abbreviation,
-  language, licence and source URL. See [docs/BIBLE_IMPORT.md](docs/BIBLE_IMPORT.md).
-- Hymn lyrics are not included except five clearly labelled public-domain hymns (Amazing Grace,
-  Holy Holy Holy, Blessed Assurance, It Is Well with My Soul, To God Be the Glory). Add or import
-  only lyrics you are licensed to use.
+### Bundled Bible translations (offline)
+
+SHILOH bundles **13 complete English translations** from eBible.org's public-domain Verse Per Line
+archives, stored locally in `public/translations/` and available offline:
+
+| Abbr.   | Translation                        | Licence / condition                                                                                        |
+| ------- | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **KJV** | King James Version (default)       | Public domain outside the UK; UK Crown letters patent restrict printing/importing printed copies in the UK |
+| WEB     | World English Bible                | Public Domain; "World English Bible" is a trademark of eBible.org                                          |
+| ASV     | American Standard Version (1901)   | Public Domain                                                                                              |
+| WEBSTER | Noah Webster Bible (1833)          | Public Domain                                                                                              |
+| YLT     | Young's Literal Translation (1898) | Public Domain                                                                                              |
+| DARBY   | Darby Translation (1890)           | Public Domain                                                                                              |
+| DRA     | Douay-Rheims 1899 American Edition | Public Domain; 66 protocanonical books only, Vulgate verse numbering                                       |
+| BBE     | Bible in Basic English (1949/1964) | Public Domain in the United States per eBible.org                                                          |
+| GNV     | Geneva Bible (1599)                | Public Domain (original spelling)                                                                          |
+| RV      | Revised Version (1895)             | Public Domain                                                                                              |
+| BSB     | Berean Standard Bible              | Public Domain (dedicated 30 April 2023 by BSB Publishing, LLC)                                             |
+| MSB     | Majority Standard Bible            | Public Domain                                                                                              |
+| WMB     | World Messianic Bible              | Public Domain; "World Messianic Bible" is a trademark of eBible.org                                        |
+
+- No copyrighted translations are bundled. Copyrighted versions (NIV, ESV, NASB, NKJV, NLT, CSB,
+  etc.) are excluded; churches may import them only with documented permission.
+- Every bundled translation records its name, abbreviation, source URL and archive, archive
+  SHA-256, retrieval date, copyright/licence text, territorial restrictions and trademark notices
+  in `src/lib/bible/bundledCatalog.ts` and in each `public/translations/*.json` file.
+- The KJV is the default translation and is selected on first run.
+- Full licensing conditions, verification method and the future integration path for additional
+  translations are in [docs/BIBLE_TRANSLATIONS.md](docs/BIBLE_TRANSLATIONS.md).
+- Add or import further translations you are licensed to use as JSON or plain-text files — see
+  [docs/BIBLE_IMPORT.md](docs/BIBLE_IMPORT.md).
+
+### Hymn lyrics
+
+Hymn lyrics are not included except five clearly labelled public-domain hymns (Amazing Grace, Holy
+Holy Holy, Blessed Assurance, It Is Well with My Soul, To God Be the Glory). Add or import only
+lyrics you are licensed to use.
 
 ## Data, privacy and external services
 
@@ -163,7 +198,8 @@ scene underneath shows through; the ticker and lower third remain available inde
 ```text
 src/
   lib/                 Framework-free business logic
-    bible/             66-book metadata, reference parsing, translation import/lookup
+    bible/             66-book metadata, reference parsing, bundled catalogue/loader,
+                       full-text search, translation import/lookup
     slides/            Slide generation from every library + programme resolution
     live/              Live-state snapshot builder, relay/BroadcastChannel sync, media relay
     obs/               Testable OBS WebSocket controller + obs-websocket-js adapter
@@ -174,11 +210,13 @@ src/
   components/          Reusable UI, app shell, presentation stage (slide/lower third/ticker)
   pages/               Dashboard, Programme, Presentations, Bible, Hymns, Prayer,
                        Announcements, Speakers, Sermon Notes, Testimonies, Media, Settings, Output
+public/translations/   Bundled offline Bible translation JSON files + SOURCES.md
+scripts/               build-bundled-translations.mjs (verifiable download/extraction pipeline)
 server/
   relay.mjs            Live WebSocket relay + media cache middleware
   index.mjs            Production static server with relay
-tests/                 Vitest tests (business logic, persistence, OBS, relay, rendering)
-docs/                  Architecture, OBS guide, Bible import format, user guide
+tests/                 Vitest tests (business logic, bundled translations, persistence, OBS, relay, rendering)
+docs/                  Architecture, OBS guide, Bible translations and import format, user guide
 ```
 
 ## Testing and quality
@@ -186,11 +224,13 @@ docs/                  Architecture, OBS guide, Bible import format, user guide
 - `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test` and `npm run build`
   are all expected to pass locally and are enforced by GitHub Actions (`.github/workflows/ci.yml`).
 - The test suite covers slide generation and navigation/state transitions, ticker composition,
-  Bible metadata/search/reference parsing, translation import/validation/lookup, persistence
-  (IndexedDB + store reload), backup round-trips, hymn collection import/export, media validation
-  and deduplication, the OBS controller (connection, reconnect/back-off, source creation/update,
-  visibility, refresh) against a fake OBS socket, the live relay WebSocket protocol and media
-  cache, and slide rendering (including testimony privacy).
+  Bible metadata/reference parsing, bundled translation catalogue/files/loading, KJV default and
+  translation switching, verse retrieval, full-text search, translation-labelled slide projection,
+  translation import/validation/lookup, persistence (IndexedDB + store reload), backup round-trips,
+  hymn collection import/export, media validation and deduplication, the OBS controller
+  (connection, reconnect/back-off, source creation/update, visibility, refresh) against a fake OBS
+  socket, the live relay WebSocket protocol and media cache, and slide rendering (including
+  testimony privacy).
 
 ## Known limitations
 
@@ -207,8 +247,18 @@ docs/                  Architecture, OBS guide, Bible import format, user guide
 - In-browser document preview supports PDF, plain text/markdown and images. Other office document
   types (`.docx`, `.pptx`, `.xlsx`) can be uploaded and downloaded for use in an external viewer,
   but are not rendered inline.
-- Bible translations are stored as chapter verse arrays indexed from verse 1. Sparse text imports
-  (e.g. importing only John 3:16) pad earlier verse positions with empty strings.
+- Bible data uses chapter verse arrays indexed from verse 1. Sparse text imports (e.g. importing
+  only John 3:16) pad earlier verse positions with empty strings; bundled modern translations with
+  omitted verses (e.g. Matthew 17:21) keep blank placeholders so numbering stays accurate and hide
+  omitted verse numbers from selectors.
+- The KJV is public domain outside the United Kingdom; UK Crown letters patent restrict printing or
+  importing printed copies in the UK (shown in the app and documented in
+  [docs/BIBLE_TRANSLATIONS.md](docs/BIBLE_TRANSLATIONS.md)). DRA follows Vulgate verse numbering and
+  excludes deuterocanonical books/chapters, and BBE's public-domain status is documented as
+  United States public domain per eBible.org.
+- Bundled translation files total roughly 52 MB in `public/translations/` (copied to `dist/` on
+  build) and are loaded lazily on first selection; the active translation is fetched locally and
+  cached in memory.
 - No service worker / installable PWA; SHILOH is served locally or from any static host (relay
   features require the local server).
 - Backup export inline media is capped at 20 MB per file; very large media files must be kept
@@ -221,6 +271,7 @@ docs/                  Architecture, OBS guide, Bible import format, user guide
 - [User guide](docs/USER_GUIDE.md)
 - [Architecture decisions](docs/ARCHITECTURE.md)
 - [OBS integration](docs/OBS_INTEGRATION.md)
+- [Bundled Bible translations and licensing](docs/BIBLE_TRANSLATIONS.md)
 - [Bible translation import format](docs/BIBLE_IMPORT.md)
 - [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)
 

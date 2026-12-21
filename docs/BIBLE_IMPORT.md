@@ -1,14 +1,19 @@
 # Importing Bible translations
 
-SHILOH does not bundle, scrape or ship any Bible translation text. It ships only factual
-book/chapter/verse metadata for all 66 books. Churches import translations they are legally
-permitted to use, and SHILOH displays each translation's name, abbreviation, language, licence and
-source URL wherever it is used.
+SHILOH already bundles **13 public-domain translations** (King James Version by default, plus WEB,
+ASV, YLT, Darby, Douay-Rheims 1899, BSB and more) that work offline. See
+[BIBLE_TRANSLATIONS.md](BIBLE_TRANSLATIONS.md) for the full list, sources and licensing
+conditions.
 
-> **Licensing responsibility:** Only import translations whose licence permits your use (for
-> example public-domain translations, or translations your church has licensed). Keep the
+This document explains how to add **additional** translations that you are legally permitted to
+use — for example a public-domain translation not in the bundled list, or a copyrighted
+translation (NIV, ESV, NASB, NKJV, etc.) for which your church has documented permission. Imported
+translations are stored locally in IndexedDB on this device; SHILOH displays each translation's
+name, abbreviation, language, licence and source URL wherever it is used.
+
+> **Licensing responsibility:** Only import translations whose licence permits your use. Keep the
 > `licence` and `sourceUrl` fields accurate. Consider naming the source in your service credits if
-> the licence requires attribution.
+> the licence requires attribution. Never paste or import text you are not licensed to use.
 
 ## How to import
 
@@ -19,8 +24,9 @@ source URL wherever it is used.
    translation.
 5. Use the **Active translation** selector or abbreviation chips to switch translations.
 
-You can export the active translation back to the JSON format on the Bible page, and remove a
-translation you no longer need.
+You can export the active translation (bundled or imported) back to the JSON format on the Bible
+page, and remove imported translations you no longer need. Bundled translations are built in and
+cannot be removed. Importing never modifies or deletes bundled translations.
 
 ## JSON format
 

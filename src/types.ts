@@ -330,6 +330,8 @@ export interface LiveState {
 
 /* ---------------------------- Bible & storage ----------------------------- */
 
+export type TranslationAvailability = 'bundled' | 'imported';
+
 export interface TranslationMeta {
   id: ID;
   name: string;
@@ -339,6 +341,22 @@ export interface TranslationMeta {
   sourceUrl: string;
   verseCount: number;
   importedAt: string;
+  /** Built-in, offline-bundled translation vs user-imported translation. */
+  availability: TranslationAvailability;
+  /** Attribution / public-domain dedication details. */
+  copyrightNotice?: string;
+  /** Any territorial (e.g. UK Crown letters patent for the KJV) restrictions. */
+  territorialRestrictions?: string;
+  /** Trademark notice where the translation name is a trademark. */
+  trademarkNotice?: string;
+  /** Link to the authoritative licence statement, when available. */
+  licenceUrl?: string;
+  notes?: string;
+  sourceName?: string;
+  sourceArchiveUrl?: string;
+  sourceRetrieved?: string;
+  /** True for the app's default translation (KJV). */
+  isDefault?: boolean;
 }
 
 export interface BibleTranslation {

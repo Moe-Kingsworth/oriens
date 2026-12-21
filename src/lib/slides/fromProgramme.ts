@@ -1,7 +1,8 @@
 import type { AppData, ProgrammeItem, Slide } from '../../types';
 import { loadTranslationCached } from '../../store/bibleStore';
+import { DEFAULT_TRANSLATION_ID } from '../bible/bundled';
 import { parseReference } from '../bible/books';
-import { getPassage } from '../bible/translations';
+import { formatTranslationLabel, getPassage } from '../bible/translations';
 import {
   announcementToSlides,
   biblePassageToSlides,
@@ -45,7 +46,7 @@ export async function slidesForProgrammeItem(
       const referenceText = item.reference?.trim() || item.title.trim();
       const parsed = parseReference(referenceText);
       if (parsed) {
-        const translation = translationId ? await loadTranslationCached(translationId) : null;
+        const translation = await loadTranslationCached(translationId || DEFAULT_TRANSLATION_ID);
         const passage = getPassage(
           translation,
           parsed.bookId,
@@ -59,7 +60,7 @@ export async function slidesForProgrammeItem(
             chapter: parsed.chapter,
             reference: passage.reference,
             verses: passage.verses,
-            translationLabel: translation?.meta.abbreviation,
+            translationLabel: translation ? formatTranslationLabel(translation.meta) : undefined,
           });
         }
         if (item.customText?.trim()) {

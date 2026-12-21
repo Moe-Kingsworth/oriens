@@ -57,6 +57,7 @@ describe('repository persistence', () => {
         sourceUrl: '',
         verseCount: 1,
         importedAt: '',
+        availability: 'imported',
       },
       books: { john: { '3': ['For God so loved the world.'] } },
     });

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  BibleTranslation,
   Slide,
   SlideLayout,
   SlideTextAlign,
   SlideVerticalPosition,
-  BibleTranslation,
+  TranslationMeta,
 } from '../types';
 import {
   BIBLE_BOOKS,
@@ -17,12 +18,15 @@ import {
   searchBooks,
 } from '../lib/bible/books';
 import {
-  getChapterVerses,
+  formatTranslationLabel,
+  getAvailableVerseNumbers,
   getPassage,
   parseTranslationFile,
   serializeTranslation,
   TranslationImportError,
 } from '../lib/bible/translations';
+import { isBundledTranslationId } from '../lib/bible/bundled';
+import { searchTranslation, type BibleSearchResult } from '../lib/bible/search';
 import { FONT_FAMILIES } from '../lib/defaults';
 import { biblePassageToSlides } from '../lib/slides/generate';
 import { downloadTextFile, readFileAsText } from '../lib/importExport';
@@ -49,14 +53,27 @@ import {
 } from '../components/ui';
 import { SlidePreview } from '../components/presentation/SlidePreview';
 
+type PassageView = 'browse' | 'search';
+
+function translationOptionLabel(meta: TranslationMeta): string {
+  return `${meta.abbreviation} — ${meta.name}${meta.isDefault ? ' (Default)' : ''}`;
+}
+
+function fallbackVerseNumbers(bookId: string, chapter: number): number[] {
+  const count = Math.max(getVerseCount(bookId, chapter), 1);
+  return Array.from({ length: count }, (_, i) => i + 1);
+}
+
 export function BiblePage() {
   const translation = useBibleStore((s) => s.translation);
   const translationId = useBibleStore((s) => s.translationId);
   const loadingTranslation = useBibleStore((s) => s.loading);
+  const translationError = useBibleStore((s) => s.error);
   const translations = useAppStore((s) => s.data.translations);
   const settings = useAppStore((s) => s.data.settings);
   const manualPassages = useAppStore((s) => s.data.manualPassages);
 
+  const [view, setView] = useState<PassageView>('browse');
   const [testament, setTestament] = useState<'old' | 'new'>('new');
   const [bookQuery, setBookQuery] = useState('');
   const [bookId, setBookId] = useState('john');
@@ -64,6 +81,7 @@ export function BiblePage() {
   const [verseStart, setVerseStart] = useState(16);
   const [verseEnd, setVerseEnd] = useState(16);
   const [jumpRef, setJumpRef] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [deleteTranslationId, setDeleteTranslationId] = useState<string | null>(null);
@@ -88,21 +106,46 @@ export function BiblePage() {
 
   const book = BOOKS_BY_ID[bookId] ?? BIBLE_BOOKS[0];
   const chapterCount = getChapterCount(bookId);
-  const chapterVerses = translation ? getChapterVerses(translation, bookId, chapter) : [];
-  const maxVerse = translation
-    ? Math.max(chapterVerses.length, 1)
-    : Math.max(getVerseCount(bookId, chapter), 1);
-  const safeStart = Math.min(verseStart, maxVerse);
-  const safeEnd = Math.min(Math.max(verseEnd, safeStart), maxVerse);
+
+  const availableVerses = useMemo(() => {
+    if (translation) {
+      const list = getAvailableVerseNumbers(translation, bookId, chapter);
+      if (list.length > 0) return list;
+    }
+    return fallbackVerseNumbers(bookId, chapter);
+  }, [translation, bookId, chapter]);
+
+  const safeStart = availableVerses.includes(verseStart)
+    ? verseStart
+    : (availableVerses.find((v) => v >= verseStart) ?? availableVerses[0] ?? 1);
+  const endCandidates = availableVerses.filter((v) => v >= safeStart);
+  const safeEnd =
+    verseEnd >= safeStart && availableVerses.includes(verseEnd)
+      ? verseEnd
+      : (endCandidates.filter((v) => v <= verseEnd).pop() ?? endCandidates[0] ?? safeStart);
+
   const reference = formatReference(bookId, chapter, safeStart, safeEnd);
   const passage = getPassage(translation, bookId, chapter, safeStart, safeEnd);
+  const translationLabel = translation ? formatTranslationLabel(translation.meta) : undefined;
 
   const filteredBooks = useMemo(() => {
-    const matches = searchBooks(bookQuery);
     if (!bookQuery.trim()) return booksByTestament(testament);
     // When searching, show matches across both testaments.
-    return matches;
+    return searchBooks(bookQuery);
   }, [bookQuery, testament]);
+
+  const searchResponse = useMemo(() => {
+    if (searchQuery.trim().length < 2) {
+      return {
+        results: [] as BibleSearchResult[],
+        total: 0,
+        limit: 100,
+        truncated: false,
+        query: '',
+      };
+    }
+    return searchTranslation(translation, searchQuery, { limit: 100 });
+  }, [translation, searchQuery]);
 
   useEffect(() => {
     if (chapter > chapterCount) setChapter(1);
@@ -138,7 +181,7 @@ export function BiblePage() {
       },
     }));
 
-  const generatedSlides = useMemo(() => {
+  const buildPassageSlides = (): Slide[] => {
     const referenceOnly = formatReference(bookId, chapter, safeStart, safeEnd);
     const base = passage
       ? biblePassageToSlides({
@@ -146,37 +189,14 @@ export function BiblePage() {
           chapter,
           reference: passage.reference,
           verses: passage.verses,
-          translationLabel: translation?.meta.abbreviation,
+          translationLabel,
         })
       : biblePassageToSlides({ reference: referenceOnly, verses: [] });
-    return base.map((slide) => ({
-      ...slide,
-      layout: layoutMode,
-      textAlign,
-      verticalPosition,
-      style: {
-        ...(slide.style ?? {}),
-        fontSize,
-        fontColor,
-        referenceColor,
-        fontFamily,
-      },
-    }));
-  }, [
-    passage,
-    bookId,
-    chapter,
-    safeStart,
-    safeEnd,
-    translation,
-    layoutMode,
-    textAlign,
-    verticalPosition,
-    fontSize,
-    fontColor,
-    referenceColor,
-    fontFamily,
-  ]);
+    return applyOverrides(base);
+  };
+
+  const generatedSlides = buildPassageSlides();
+  const previewSlide = generatedSlides[0] ?? null;
 
   const projectSlides = (slides: Slide[], title: string) => {
     if (slides.length === 0) {
@@ -184,7 +204,39 @@ export function BiblePage() {
       return;
     }
     useLiveStore.getState().presentSlides(slides, title);
-    toast(`Presenting: ${title}`);
+    toast(`Presenting: ${title}${translation ? ` (${translation.meta.abbreviation})` : ''}`);
+  };
+
+  const jumpToPosition = (
+    targetBookId: string,
+    targetChapter: number,
+    start?: number | null,
+    end?: number | null,
+  ) => {
+    setBookId(targetBookId);
+    const found = BOOKS_BY_ID[targetBookId];
+    if (found) setTestament(found.testament);
+    setChapter(targetChapter);
+    const list = translation
+      ? getAvailableVerseNumbers(translation, targetBookId, targetChapter)
+      : [];
+    const verses = list.length > 0 ? list : fallbackVerseNumbers(targetBookId, targetChapter);
+    const first = verses[0] ?? 1;
+    const last = verses[verses.length - 1] ?? first;
+    const wantedStart = start ?? first;
+    const resolvedStart = verses.includes(wantedStart)
+      ? wantedStart
+      : (verses.find((v) => v >= wantedStart) ?? first);
+    const wantedEnd = end ?? start ?? last;
+    const resolvedEnd =
+      wantedEnd >= resolvedStart && verses.includes(wantedEnd)
+        ? wantedEnd
+        : (verses.filter((v) => v <= wantedEnd && v >= resolvedStart).pop() ??
+          verses.filter((v) => v >= resolvedStart)[0] ??
+          resolvedStart);
+    setVerseStart(resolvedStart);
+    setVerseEnd(resolvedEnd);
+    setView('browse');
   };
 
   const handleJumpReference = () => {
@@ -193,17 +245,25 @@ export function BiblePage() {
       toast('Could not read that reference. Try "John 3:16-18" or "Psalm 23".', 'error');
       return;
     }
-    selectBook(parsed.bookId);
-    setChapter(parsed.chapter);
-    const maxForChapter = translation
-      ? Math.max(getChapterVerses(translation, parsed.bookId, parsed.chapter).length, 1)
-      : Math.max(getVerseCount(parsed.bookId, parsed.chapter), 1);
-    const start = parsed.verseStart ?? 1;
-    setVerseStart(start);
-    setVerseEnd(parsed.verseEnd ?? parsed.verseStart ?? maxForChapter);
+    jumpToPosition(parsed.bookId, parsed.chapter, parsed.verseStart, parsed.verseEnd);
     toast(
       `Selected ${formatReference(parsed.bookId, parsed.chapter, parsed.verseStart, parsed.verseEnd)}`,
     );
+  };
+
+  const projectSearchResult = (result: BibleSearchResult) => {
+    if (!translation) return;
+    const verseRef = formatReference(result.bookId, result.chapter, result.verse, result.verse);
+    const slides = applyOverrides(
+      biblePassageToSlides({
+        bookId: result.bookId,
+        chapter: result.chapter,
+        reference: verseRef,
+        verses: [{ number: result.verse, text: result.text }],
+        translationLabel,
+      }),
+    );
+    projectSlides(slides, verseRef);
   };
 
   const handleImportFile = async (file: File | undefined) => {
@@ -242,8 +302,6 @@ export function BiblePage() {
     );
   };
 
-  const previewSlide = generatedSlides[0] ?? null;
-
   const handleSaveManualPassage = () => {
     if (!manualReference.trim() && !manualText.trim()) {
       toast('Enter a reference and the passage text.', 'error');
@@ -270,11 +328,18 @@ export function BiblePage() {
     projectSlides(applyOverrides(base), manualReference.trim() || 'Scripture');
   };
 
+  const activeMeta = translation?.meta ?? translations.find((m) => m.id === translationId) ?? null;
+  const activeSelectionId = translationId ?? translation?.meta.id ?? '';
+  const activeIsBundled = activeMeta ? activeMeta.availability === 'bundled' : false;
+  const translationSwitch = (id: string) => {
+    void useBibleStore.getState().setTranslationId(id);
+  };
+
   return (
     <div className="page">
       <PageHeader
         title="Bible & Scripture"
-        subtitle="Navigate all 66 books, select chapters and verses, and present clean scripture slides. Import translations you are licensed to use."
+        subtitle="Read, search and project scripture from bundled public-domain translations (King James Version by default) or import translations you are licensed to use."
         actions={
           <>
             <Button
@@ -300,293 +365,480 @@ export function BiblePage() {
 
       <Card
         title="Bible translations"
-        description="SHILOH does not bundle Bible text. Import translations you are legally permitted to use — the source and licence are always shown."
+        description="Bundled public-domain translations work offline. Imported translations stay on this device. Source and licence details are always shown."
         actions={
-          translation && (
+          activeMeta && (
             <>
               <Button
                 size="sm"
                 icon="download"
+                disabled={!translation}
                 onClick={() => handleExportTranslation(translation)}
               >
                 Export
               </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                icon="trash"
-                onClick={() => setDeleteTranslationId(translation.meta.id)}
-              >
-                Remove
-              </Button>
+              {!activeIsBundled && (
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon="trash"
+                  onClick={() => setDeleteTranslationId(activeMeta.id)}
+                >
+                  Remove
+                </Button>
+              )}
             </>
           )
         }
       >
-        {translations.length === 0 ? (
-          <div className="col">
-            <Notice tone="info">
-              No translation loaded yet. Use <strong>Import translation</strong> to load a JSON or
-              text file you are licensed to use (for example a public-domain translation). You can
-              still browse books, chapters and verses and project manually entered passages.
-            </Notice>
-            <details>
-              <summary className="strong small" style={{ cursor: 'pointer' }}>
-                Import file format
-              </summary>
-              <div className="col" style={{ marginTop: 10 }}>
-                <p className="small muted">
-                  JSON:{' '}
-                  <code className="mono">
-                    {
-                      '{ "name", "abbreviation", "language", "licence", "sourceUrl", "books": { "John": { "3": ["verse 1", "verse 2"] } } }'
-                    }
-                  </code>
-                </p>
-                <p className="small muted">
-                  Text: header lines <code className="mono"># Name: …</code>,{' '}
-                  <code className="mono"># Abbreviation: …</code>,{' '}
-                  <code className="mono"># Licence: …</code> followed by one verse per line, e.g.{' '}
-                  <code className="mono">John 3:16 For God so loved…</code>. Book names, slugs and
-                  common abbreviations are accepted.
-                </p>
-                <p className="small muted">
-                  See docs/BIBLE_IMPORT.md in the repository for the full specification and a
-                  minimal example.
-                </p>
-              </div>
-            </details>
-          </div>
-        ) : (
-          <div className="col">
-            <div className="form-grid">
-              <Field label="Active translation">
-                <Select
-                  value={translationId ?? ''}
-                  onChange={(e) =>
-                    void useBibleStore.getState().setTranslationId(e.target.value || null)
-                  }
-                >
-                  {translations.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.abbreviation})
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <div className="row" style={{ alignItems: 'flex-end' }}>
-                <Button
-                  icon="upload"
-                  disabled={importing}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Import another
+        <div className="col col-gap-lg">
+          <div className="form-grid">
+            <Field label="Active translation">
+              <Select
+                aria-label="Active Bible translation"
+                value={activeSelectionId}
+                onChange={(e) => translationSwitch(e.target.value)}
+              >
+                <optgroup label="Bundled (offline)">
+                  {translations
+                    .filter((m) => m.availability === 'bundled')
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {translationOptionLabel(m)}
+                      </option>
+                    ))}
+                </optgroup>
+                {translations.some((m) => m.availability !== 'bundled') && (
+                  <optgroup label="Imported on this device">
+                    {translations
+                      .filter((m) => m.availability !== 'bundled')
+                      .map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {translationOptionLabel(m)}
+                        </option>
+                      ))}
+                  </optgroup>
+                )}
+              </Select>
+            </Field>
+            <div className="row" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <Button
+                icon="upload"
+                disabled={importing}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Import another
+              </Button>
+              {activeSelectionId && translationError && (
+                <Button icon="refresh" onClick={() => translationSwitch(activeSelectionId)}>
+                  Retry loading
                 </Button>
-              </div>
+              )}
             </div>
-            {loadingTranslation && <p className="small muted">Loading translation…</p>}
-            {translation && (
+          </div>
+
+          <div className="row-wrap" role="group" aria-label="Quick translation switch">
+            {translations.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                className={`chip${m.id === activeSelectionId ? ' active' : ''}`}
+                title={`${m.name} — ${m.licence}`}
+                aria-pressed={m.id === activeSelectionId}
+                onClick={() => translationSwitch(m.id)}
+              >
+                {m.abbreviation}
+                {m.isDefault ? ' ★' : ''}
+              </button>
+            ))}
+          </div>
+
+          {loadingTranslation && (
+            <p className="small muted">Loading {activeMeta?.abbreviation ?? 'translation'}…</p>
+          )}
+          {!loadingTranslation && translationError && (
+            <Notice tone="error">
+              {translationError} Check that the translation files are being served with the app,
+              then retry.
+            </Notice>
+          )}
+
+          {activeMeta && translation && (
+            <div className="col col-gap-sm">
               <div className="row-wrap">
-                <Badge tone="gold">{translation.meta.abbreviation}</Badge>
-                <Badge tone="blue">{translation.meta.language}</Badge>
+                <Badge tone="gold">{activeMeta.abbreviation}</Badge>
+                <strong>{activeMeta.name}</strong>
+                <Badge tone="blue">{activeMeta.language}</Badge>
+                <Badge tone={activeIsBundled ? 'green' : 'purple'}>
+                  {activeIsBundled ? 'Bundled · offline' : 'Imported'}
+                </Badge>
+                {activeMeta.isDefault && <Badge tone="gold">Default</Badge>}
                 <span className="small muted">
-                  <strong>{translation.meta.name}</strong> ·{' '}
-                  {translation.meta.verseCount.toLocaleString()} verses · Licence:{' '}
-                  {translation.meta.licence}
-                  {translation.meta.sourceUrl ? (
-                    <>
-                      {' · '}
-                      <a
-                        href={translation.meta.sourceUrl}
-                        target="_blank"
-                        rel="noreferrer noopener"
-                        style={{ color: 'var(--gold)' }}
-                      >
-                        Source
-                      </a>
-                    </>
-                  ) : null}
+                  {activeMeta.verseCount.toLocaleString()} verses · Licence: {activeMeta.licence}
                 </span>
               </div>
-            )}
-            {translations.length > 1 && (
-              <div className="row-wrap">
-                {translations.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    className={`chip${m.id === translationId ? ' active' : ''}`}
-                    onClick={() => void useBibleStore.getState().setTranslationId(m.id)}
+              {activeMeta.copyrightNotice && (
+                <p className="small muted" style={{ margin: 0 }}>
+                  {activeMeta.copyrightNotice}
+                </p>
+              )}
+              {activeMeta.territorialRestrictions && (
+                <Notice tone="warning">
+                  <strong>Territorial restriction:</strong> {activeMeta.territorialRestrictions}
+                </Notice>
+              )}
+              {activeMeta.trademarkNotice && (
+                <Notice tone="info" icon="alert">
+                  <strong>Trademark notice:</strong> {activeMeta.trademarkNotice}
+                </Notice>
+              )}
+              {activeMeta.notes && (
+                <p className="tiny dim" style={{ margin: 0 }}>
+                  {activeMeta.notes}
+                </p>
+              )}
+              <div className="row-wrap tiny">
+                {activeMeta.sourceUrl && (
+                  <a
+                    href={activeMeta.sourceUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    style={{ color: 'var(--gold)' }}
                   >
-                    {m.abbreviation}
-                  </button>
-                ))}
+                    Source{activeMeta.sourceName ? `: ${activeMeta.sourceName}` : ''}
+                  </a>
+                )}
+                {activeMeta.licenceUrl && (
+                  <a
+                    href={activeMeta.licenceUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    style={{ color: 'var(--gold)' }}
+                  >
+                    Licence statement
+                  </a>
+                )}
+                {activeMeta.sourceArchiveUrl && (
+                  <a
+                    href={activeMeta.sourceArchiveUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    style={{ color: 'var(--gold)' }}
+                  >
+                    Source archive
+                  </a>
+                )}
+                {activeMeta.sourceRetrieved && (
+                  <span className="dim">Retrieved {activeMeta.sourceRetrieved}</span>
+                )}
               </div>
-            )}
-          </div>
-        )}
+            </div>
+          )}
+
+          <details>
+            <summary className="strong small" style={{ cursor: 'pointer' }}>
+              Import file format (for licensed or public-domain translations)
+            </summary>
+            <div className="col" style={{ marginTop: 10 }}>
+              <p className="small muted">
+                JSON:{' '}
+                <code className="mono">
+                  {
+                    '{ "name", "abbreviation", "language", "licence", "sourceUrl", "books": { "John": { "3": ["verse 1", "verse 2"] } } }'
+                  }
+                </code>
+              </p>
+              <p className="small muted">
+                Text: header lines <code className="mono"># Name: …</code>,{' '}
+                <code className="mono"># Abbreviation: …</code>,{' '}
+                <code className="mono"># Licence: …</code> followed by one verse per line, e.g.{' '}
+                <code className="mono">John 3:16 For God so loved…</code>. Book names, slugs and
+                common abbreviations are accepted.
+              </p>
+              <p className="small muted">
+                See docs/BIBLE_IMPORT.md for the full specification and legal guidance. Never import
+                text you are not licensed to use.
+              </p>
+            </div>
+          </details>
+        </div>
       </Card>
 
       <div className="bible-layout">
         <Card
-          title="Choose a passage"
-          description="Pick a book, chapter and verse — or type a reference."
+          title="Read & find passages"
+          description="Browse books, chapters and verses or search the full text of the active translation."
         >
           <div className="col col-gap-lg">
-            <div className="row-wrap">
-              <div className="search-box grow" style={{ minWidth: 180 }}>
-                <input
-                  type="search"
-                  className="search-input"
-                  value={bookQuery}
-                  aria-label="Quick book search"
-                  placeholder="Type book name or first 3 letters (e.g. Joh)"
-                  onChange={(e) => setBookQuery(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && filteredBooks.length > 0) {
-                      e.preventDefault();
-                      selectBook(filteredBooks[0].id);
-                      setBookQuery('');
-                    }
-                  }}
-                />
-              </div>
-              <Field label="Reference jump" style={{ minWidth: 170 }}>
-                <Input
-                  value={jumpRef}
-                  onChange={(e) => setJumpRef(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') handleJumpReference();
-                  }}
-                  placeholder="John 3:16-18"
-                  aria-label="Jump to Bible reference"
-                />
-              </Field>
-              <Button size="sm" onClick={handleJumpReference} style={{ alignSelf: 'flex-end' }}>
-                Go
-              </Button>
-            </div>
+            <Segmented
+              value={view}
+              onChange={setView}
+              ariaLabel="Bible view"
+              options={[
+                { value: 'browse', label: 'Browse', icon: 'book' },
+                { value: 'search', label: 'Search text', icon: 'search' },
+              ]}
+            />
 
-            <div>
-              <div className="row-between" style={{ marginBottom: 8 }}>
-                <span className="section-label" style={{ marginBottom: 0 }}>
-                  {bookQuery.trim()
-                    ? `Search results (${filteredBooks.length})`
-                    : testament === 'old'
-                      ? 'Old Testament'
-                      : 'New Testament'}
-                </span>
-                {!bookQuery.trim() && (
-                  <Segmented
-                    value={testament}
-                    onChange={setTestament}
-                    ariaLabel="Testament"
-                    options={[
-                      { value: 'old', label: 'Old Testament' },
-                      { value: 'new', label: 'New Testament' },
-                    ]}
-                  />
-                )}
-              </div>
-              {filteredBooks.length === 0 ? (
-                <p className="small muted">No book matches “{bookQuery}”.</p>
-              ) : (
-                <div className="book-grid" role="listbox" aria-label="Bible books">
-                  {filteredBooks.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      role="option"
-                      aria-selected={b.id === bookId}
-                      className={`book-btn${b.id === bookId ? ' active' : ''}`}
-                      title={`${b.name} — ${b.chapters} chapters`}
-                      onClick={() => {
-                        selectBook(b.id);
-                        setBookQuery('');
+            {view === 'browse' ? (
+              <>
+                <div className="row-wrap">
+                  <div className="search-box grow" style={{ minWidth: 180 }}>
+                    <input
+                      type="search"
+                      className="search-input"
+                      value={bookQuery}
+                      aria-label="Quick book search"
+                      placeholder="Type book name or first 3 letters (e.g. Joh)"
+                      onChange={(e) => setBookQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && filteredBooks.length > 0) {
+                          e.preventDefault();
+                          selectBook(filteredBooks[0].id);
+                          setBookQuery('');
+                        }
+                      }}
+                    />
+                  </div>
+                  <Field label="Reference jump" style={{ minWidth: 170 }}>
+                    <Input
+                      value={jumpRef}
+                      onChange={(e) => setJumpRef(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') handleJumpReference();
+                      }}
+                      placeholder="John 3:16-18"
+                      aria-label="Jump to Bible reference"
+                    />
+                  </Field>
+                  <Button size="sm" onClick={handleJumpReference} style={{ alignSelf: 'flex-end' }}>
+                    Go
+                  </Button>
+                </div>
+
+                <div>
+                  <div className="row-between" style={{ marginBottom: 8 }}>
+                    <span className="section-label" style={{ marginBottom: 0 }}>
+                      {bookQuery.trim()
+                        ? `Search results (${filteredBooks.length})`
+                        : testament === 'old'
+                          ? 'Old Testament'
+                          : 'New Testament'}
+                    </span>
+                    {!bookQuery.trim() && (
+                      <Segmented
+                        value={testament}
+                        onChange={setTestament}
+                        ariaLabel="Testament"
+                        options={[
+                          { value: 'old', label: 'Old Testament' },
+                          { value: 'new', label: 'New Testament' },
+                        ]}
+                      />
+                    )}
+                  </div>
+                  {filteredBooks.length === 0 ? (
+                    <p className="small muted">No book matches “{bookQuery}”.</p>
+                  ) : (
+                    <div className="book-grid" role="listbox" aria-label="Bible books">
+                      {filteredBooks.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          role="option"
+                          aria-selected={b.id === bookId}
+                          className={`book-btn${b.id === bookId ? ' active' : ''}`}
+                          title={`${b.name} — ${b.chapters} chapters`}
+                          onClick={() => {
+                            selectBook(b.id);
+                            setBookQuery('');
+                          }}
+                        >
+                          {b.name}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="row-wrap" style={{ alignItems: 'flex-end', gap: 12 }}>
+                  <Field label={`Chapter (${book.name})`} style={{ minWidth: 150 }}>
+                    <Select value={chapter} onChange={(e) => selectChapter(Number(e.target.value))}>
+                      {Array.from({ length: chapterCount }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>
+                          Chapter {n}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="From verse" style={{ minWidth: 100 }}>
+                    <Select
+                      value={safeStart}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        setVerseStart(n);
+                        if (safeEnd < n) setVerseEnd(n);
                       }}
                     >
-                      {b.name}
-                    </button>
-                  ))}
+                      {availableVerses.map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="To verse" style={{ minWidth: 100 }}>
+                    <Select value={safeEnd} onChange={(e) => setVerseEnd(Number(e.target.value))}>
+                      {availableVerses
+                        .filter((n) => n >= safeStart)
+                        .map((n) => (
+                          <option key={n} value={n}>
+                            {n}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                  <Button
+                    variant="primary"
+                    icon="play"
+                    onClick={() => projectSlides(generatedSlides, reference)}
+                  >
+                    {passage ? 'Project passage' : 'Project reference'}
+                  </Button>
                 </div>
-              )}
-            </div>
 
-            <div className="row-wrap" style={{ alignItems: 'flex-end', gap: 12 }}>
-              <Field label={`Chapter (${book.name})`} style={{ minWidth: 150 }}>
-                <Select value={chapter} onChange={(e) => selectChapter(Number(e.target.value))}>
-                  {Array.from({ length: chapterCount }, (_, i) => i + 1).map((n) => (
-                    <option key={n} value={n}>
-                      Chapter {n}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="From verse" style={{ minWidth: 100 }}>
-                <Select
-                  value={safeStart}
-                  onChange={(e) => {
-                    const n = Number(e.target.value);
-                    setVerseStart(n);
-                    if (safeEnd < n) setVerseEnd(n);
-                  }}
-                >
-                  {Array.from({ length: maxVerse }, (_, i) => i + 1).map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
-              <Field label="To verse" style={{ minWidth: 100 }}>
-                <Select value={safeEnd} onChange={(e) => setVerseEnd(Number(e.target.value))}>
-                  {Array.from({ length: maxVerse }, (_, i) => i + 1)
-                    .filter((n) => n >= safeStart)
-                    .map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                </Select>
-              </Field>
-              <Button
-                variant="primary"
-                icon="play"
-                onClick={() => projectSlides(generatedSlides, reference)}
-              >
-                {passage ? 'Project passage' : 'Project reference'}
-              </Button>
-            </div>
-
-            <div>
-              <div className="row-between" style={{ marginBottom: 6 }}>
-                <span className="section-label" style={{ marginBottom: 0 }}>
-                  {book.name} {chapter}:{safeStart}
-                  {safeEnd !== safeStart ? `-${safeEnd}` : ''}
-                </span>
-                <span className="tiny dim">
-                  {translation
-                    ? `${chapterVerses.length} verses in ${translation.meta.abbreviation}`
-                    : 'No translation loaded'}
-                </span>
-              </div>
-              {passage ? (
-                <div className="verse-preview">
-                  {passage.verses.map((v) => (
-                    <div className="verse-row" key={v.number}>
-                      <span className="verse-num">{v.number}</span>
-                      <span className="verse-text">{v.text}</span>
+                <div>
+                  <div className="row-between" style={{ marginBottom: 6 }}>
+                    <span className="section-label" style={{ marginBottom: 0 }}>
+                      {book.name} {chapter}:{safeStart}
+                      {safeEnd !== safeStart ? `-${safeEnd}` : ''}
+                    </span>
+                    <span className="tiny dim">
+                      {translation
+                        ? `${translation.meta.abbreviation} · ${availableVerses.length} available verse${availableVerses.length === 1 ? '' : 's'} in this chapter`
+                        : loadingTranslation
+                          ? 'Loading…'
+                          : 'No translation loaded'}
+                    </span>
+                  </div>
+                  {passage ? (
+                    <div className="verse-preview">
+                      {passage.verses.map((v) => (
+                        <div className="verse-row" key={v.number}>
+                          <span className="verse-num">{v.number}</span>
+                          <span className="verse-text">{v.text}</span>
+                        </div>
+                      ))}
                     </div>
-                  ))}
+                  ) : (
+                    <Notice tone={translation ? 'warning' : 'info'}>
+                      {translation
+                        ? `No text for ${book.name} ${chapter}:${safeStart} in ${translation.meta.abbreviation}.`
+                        : loadingTranslation
+                          ? 'Loading the active translation…'
+                          : 'Select a bundled translation or import one to read verses here. You can still project references or enter a manual passage below.'}
+                    </Notice>
+                  )}
                 </div>
-              ) : (
-                <Notice tone="warning">
-                  {translation
-                    ? `No text for ${book.name} ${chapter} in ${translation.meta.abbreviation}.`
-                    : 'Import a licensed translation to read verses here, or use manual passage entry below.'}
-                </Notice>
-              )}
-            </div>
+              </>
+            ) : (
+              <div className="col">
+                {!translation ? (
+                  <Notice tone="info">
+                    {loadingTranslation
+                      ? 'Loading the active translation…'
+                      : 'A translation must be loaded before searching.'}
+                  </Notice>
+                ) : (
+                  <>
+                    <Field
+                      label={`Search the full text of ${translation.meta.name} (${translation.meta.abbreviation})`}
+                      hint="All words must match (case-insensitive). Wrap a phrase in double quotes for exact wording."
+                    >
+                      <Input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="e.g. shepherd, “God so loved”, resurrection"
+                        aria-label="Search Bible text"
+                      />
+                    </Field>
+                    {searchQuery.trim().length > 0 && searchQuery.trim().length < 2 && (
+                      <p className="small muted">Type at least 2 characters to search.</p>
+                    )}
+                    {searchQuery.trim().length >= 2 && (
+                      <>
+                        <div className="row-between">
+                          <span className="small muted">
+                            {searchResponse.total === 0
+                              ? 'No matching verses.'
+                              : `${searchResponse.total.toLocaleString()} matching verse${searchResponse.total === 1 ? '' : 's'}${searchResponse.truncated ? ` · showing first ${searchResponse.results.length}` : ''}`}
+                          </span>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            icon="x"
+                            onClick={() => setSearchQuery('')}
+                          >
+                            Clear
+                          </Button>
+                        </div>
+                        {searchResponse.results.length === 0 ? (
+                          <EmptyState
+                            compact
+                            icon="search"
+                            title="No verses found"
+                            message={`No verses in ${translation.meta.abbreviation} match “${searchQuery.trim()}”. Try fewer or different words.`}
+                          />
+                        ) : (
+                          <div className="verse-preview" style={{ maxHeight: 420 }}>
+                            {searchResponse.results.map((result) => (
+                              <div
+                                key={`${result.bookId}-${result.chapter}-${result.verse}`}
+                                className="search-result"
+                              >
+                                <div className="search-result-head">
+                                  <strong style={{ color: 'var(--gold)' }}>
+                                    {result.reference}
+                                  </strong>
+                                  <div className="row">
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      onClick={() =>
+                                        jumpToPosition(
+                                          result.bookId,
+                                          result.chapter,
+                                          result.verse,
+                                          result.verse,
+                                        )
+                                      }
+                                    >
+                                      Open
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="primary"
+                                      icon="play"
+                                      onClick={() => projectSearchResult(result)}
+                                    >
+                                      Present
+                                    </Button>
+                                  </div>
+                                </div>
+                                <p className="verse-text" style={{ margin: 0 }}>
+                                  {result.text}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </Card>
 
@@ -701,6 +953,11 @@ export function BiblePage() {
                 ) : (
                   <EmptyState compact icon="book" title="No preview available" />
                 )}
+                <p className="tiny dim" style={{ marginTop: 6 }}>
+                  Slides show the Bible reference and the translation name (
+                  {translationLabel ?? 'translation'}) so the audience and operators always know
+                  which text is being read.
+                </p>
               </div>
             </div>
           </Card>
@@ -722,7 +979,7 @@ export function BiblePage() {
                   <Input
                     value={manualLabel}
                     onChange={(e) => setManualLabel(e.target.value)}
-                    placeholder="e.g. KJV, Church bulletin"
+                    placeholder="e.g. Church bulletin"
                   />
                 </Field>
                 <Field label="Passage text" className="span-2">
@@ -793,13 +1050,17 @@ export function BiblePage() {
       <ConfirmDialog
         open={deleteTranslationId !== null}
         title="Remove translation?"
-        message="The translation text will be deleted from this device. You can import it again later from your licensed source file."
+        message="The imported translation will be deleted from this device. Bundled translations cannot be removed. You can import the file again later."
         confirmLabel="Remove translation"
         onCancel={() => setDeleteTranslationId(null)}
         onConfirm={() => {
           const id = deleteTranslationId;
           setDeleteTranslationId(null);
           if (!id) return;
+          if (isBundledTranslationId(id)) {
+            toast('Bundled translations cannot be removed.', 'error');
+            return;
+          }
           clearTranslationCache(id);
           void useAppStore
             .getState()

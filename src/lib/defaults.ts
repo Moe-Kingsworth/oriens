@@ -8,6 +8,7 @@ import type {
   ThemePreset,
 } from '../types';
 import { SCHEMA_VERSION, type AppData } from '../types';
+import { bundledTranslationMetas } from './bible/bundled';
 import { nowIso } from './id';
 
 export const FONT_FAMILIES: { id: string; label: string; stack: string }[] = [
@@ -310,7 +311,7 @@ export function defaultData(): AppData {
     programmes: [],
     presentations: [],
     manualPassages: [],
-    translations: [],
+    translations: bundledTranslationMetas(),
     settings: defaultSettings(),
     activeProgrammeId: null,
   };
