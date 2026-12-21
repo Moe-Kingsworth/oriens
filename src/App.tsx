@@ -1,0 +1,55 @@
+import type { ReactNode } from 'react';
+import { Link, useRoute } from './lib/router';
+import { AppShell } from './components/layout/AppShell';
+import { EmptyState, Card, Button } from './components/ui';
+import { DashboardPage } from './pages/DashboardPage';
+import { ProgrammePage } from './pages/ProgrammePage';
+import { PresentationsPage } from './pages/PresentationsPage';
+import { BiblePage } from './pages/BiblePage';
+import { HymnsPage } from './pages/HymnsPage';
+import { PrayerPage } from './pages/PrayerPage';
+import { AnnouncementsPage } from './pages/AnnouncementsPage';
+import { SpeakersPage } from './pages/SpeakersPage';
+import { SermonsPage } from './pages/SermonsPage';
+import { TestimoniesPage } from './pages/TestimoniesPage';
+import { MediaPage } from './pages/MediaPage';
+import { SettingsPage } from './pages/SettingsPage';
+import { OutputPage } from './pages/OutputPage';
+
+function resolvePage(path: string): ReactNode {
+  if (path === '/') return <DashboardPage />;
+  if (path === '/programme') return <ProgrammePage />;
+  if (path === '/presentations' || path.startsWith('/presentations/')) return <PresentationsPage />;
+  if (path === '/bible') return <BiblePage />;
+  if (path === '/hymns') return <HymnsPage />;
+  if (path === '/prayer') return <PrayerPage />;
+  if (path === '/announcements') return <AnnouncementsPage />;
+  if (path === '/speakers') return <SpeakersPage />;
+  if (path === '/sermon-notes') return <SermonsPage />;
+  if (path === '/testimonies') return <TestimoniesPage />;
+  if (path === '/media') return <MediaPage />;
+  if (path === '/settings') return <SettingsPage />;
+  return (
+    <Card>
+      <EmptyState
+        icon="alert"
+        title="Page not found"
+        message={`No SHILOH page exists at "${path}".`}
+        action={
+          <Link to="/">
+            <Button variant="primary" icon="dashboard">
+              Back to dashboard
+            </Button>
+          </Link>
+        }
+      />
+    </Card>
+  );
+}
+
+export function App() {
+  const route = useRoute();
+  const path = route.split('?')[0] || '/';
+  if (path === '/output') return <OutputPage />;
+  return <AppShell currentPath={path}>{resolvePage(path)}</AppShell>;
+}

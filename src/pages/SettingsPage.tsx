@@ -1,0 +1,1010 @@
+import { useMemo, useRef, useState } from 'react';
+import type { DisplaySettings, Slide, SlideLayout } from '../types';
+import { DISPLAY_PRESETS, FONT_FAMILIES, THEME_PRESETS, defaultSettings } from '../lib/defaults';
+import { downloadTextFile, exportBackup, importBackup, readFileAsText } from '../lib/importExport';
+import { clearMediaUrlCache } from '../lib/media';
+import { formatBytes } from '../lib/mediaLibrary';
+import { getRepository } from '../lib/storage/repository';
+import { flushPersist, useAppStore } from '../store/appStore';
+import { clearTranslationCache, useBibleStore } from '../store/bibleStore';
+import { useLiveStore } from '../store/liveStore';
+import { useObsStore, getOutputUrl } from '../store/obsStore';
+import { toast } from '../store/uiStore';
+import {
+  Badge,
+  Button,
+  Card,
+  ColorField,
+  ConfirmDialog,
+  Field,
+  Input,
+  Notice,
+  PageHeader,
+  RangeField,
+  Segmented,
+  Select,
+  Toggle,
+} from '../components/ui';
+import { SLIDE_LAYOUTS } from '../lib/slides/layouts';
+import { createSlide } from '../lib/slides/generate';
+import { PresentationStage } from '../components/presentation/PresentationStage';
+
+type SettingsTab = 'appearance' | 'display' | 'overlays' | 'obs' | 'data';
+
+const SAMPLE_SLIDE: Slide = createSlide('scripture', {
+  kicker: 'SUNDAY SERVICE',
+  reference: 'John 3:16',
+  body: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.',
+  footer: 'Sample scripture slide',
+});
+
+const RESOLUTION_OPTIONS: Record<
+  DisplaySettings['aspectRatio'],
+  { label: string; width: number; height: number }[]
+> = {
+  '16:9': [
+    { label: '1280 × 720 (HD)', width: 1280, height: 720 },
+    { label: '1920 × 1080 (Full HD)', width: 1920, height: 1080 },
+    { label: '2560 × 1440 (QHD)', width: 2560, height: 1440 },
+  ],
+  '16:10': [
+    { label: '1440 × 900', width: 1440, height: 900 },
+    { label: '1920 × 1200', width: 1920, height: 1200 },
+  ],
+  '4:3': [
+    { label: '1024 × 768', width: 1024, height: 768 },
+    { label: '1440 × 1080', width: 1440, height: 1080 },
+  ],
+};
+
+export function SettingsPage() {
+  const settings = useAppStore((s) => s.data.settings);
+  const data = useAppStore((s) => s.data);
+  const liveState = useLiveStore((s) => s.liveState);
+  const obs = useObsStore();
+  const [tab, setTab] = useState<SettingsTab>('appearance');
+  const [includeMedia, setIncludeMedia] = useState(true);
+  const [includeTranslations, setIncludeTranslations] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{ name: string; text: string } | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
+
+  const theme = settings.theme;
+  const images = useMemo(() => data.media.filter((m) => m.mime.startsWith('image/')), [data.media]);
+
+  const previewState = useMemo(
+    () => ({
+      ...liveState,
+      mode: 'live' as const,
+      slide: liveState.mode === 'live' && liveState.slide ? liveState.slide : SAMPLE_SLIDE,
+      ticker: liveState.ticker,
+      lowerThird: liveState.lowerThird.visible
+        ? liveState.lowerThird
+        : {
+            ...liveState.lowerThird,
+            visible: false,
+          },
+    }),
+    [liveState],
+  );
+
+  const copyOutputUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(getOutputUrl());
+      toast('Output URL copied.');
+    } catch {
+      toast('Could not copy automatically — select and copy the URL manually.', 'error');
+    }
+  };
+
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const { backup, json } = await exportBackup(data, getRepository(), {
+        includeMedia,
+        includeTranslations,
+      });
+      downloadTextFile(`shiloh-backup-${new Date().toISOString().slice(0, 10)}.json`, json);
+      const skipped = backup.skippedMedia.length;
+      toast(
+        `Backup exported: ${backup.media.length} media file${backup.media.length === 1 ? '' : 's'}, ${backup.translations.length} translation${backup.translations.length === 1 ? '' : 's'}${skipped ? `, ${skipped} large/missing file${skipped === 1 ? '' : 's'} skipped` : ''}.`,
+        'success',
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not create the backup.', 'error');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleImportFile = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const text = await readFileAsText(file);
+      if (text.length > 400 * 1024 * 1024) {
+        toast('Backup file is too large to import in the browser.', 'error');
+        return;
+      }
+      setPendingImport({ name: file.name, text });
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not read the backup file.', 'error');
+    } finally {
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
+
+  const confirmImport = async () => {
+    if (!pendingImport) return;
+    setImporting(true);
+    try {
+      const result = await importBackup(pendingImport.text, getRepository());
+      useAppStore.getState().replaceData(result.data);
+      clearMediaUrlCache();
+      clearTranslationCache();
+      await useBibleStore.getState().init();
+      await flushPersist();
+      toast(
+        `Backup restored: ${result.mediaImported} media file${result.mediaImported === 1 ? '' : 's'}, ${result.translationsImported} translation${result.translationsImported === 1 ? '' : 's'} imported${result.skippedMedia ? `, ${result.skippedMedia} skipped` : ''}.`,
+        'success',
+      );
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Import failed.', 'error');
+    } finally {
+      setImporting(false);
+      setPendingImport(null);
+    }
+  };
+
+  const resolutionMatchesOption = (w: number, h: number) =>
+    RESOLUTION_OPTIONS[settings.display.aspectRatio].some((o) => o.width === w && o.height === h);
+
+  const counts = [
+    ['Hymns', data.hymns.length],
+    ['Presentations', data.presentations.length],
+    ['Programmes', data.programmes.length],
+    ['Announcements', data.announcements.length],
+    ['Speakers', data.speakers.length],
+    ['Sermons', data.sermons.length],
+    ['Testimonies', data.testimonies.length],
+    ['Media files', data.media.length],
+    ['Translations', data.translations.length],
+  ] as const;
+  const mediaBytes = data.media.reduce((sum, m) => sum + m.size, 0);
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="Settings"
+        subtitle="Configure the presentation appearance, display format, lower thirds, ticker, OBS Studio connection and data backups."
+      />
+
+      <div className="settings-layout">
+        <div className="col col-gap-lg">
+          <div className="settings-nav">
+            <Segmented
+              value={tab}
+              onChange={setTab}
+              ariaLabel="Settings sections"
+              options={[
+                { value: 'appearance', label: 'Appearance' },
+                { value: 'display', label: 'Display & layouts' },
+                { value: 'overlays', label: 'Lower third & ticker' },
+                { value: 'obs', label: 'OBS Studio' },
+                { value: 'data', label: 'Data & backup' },
+              ]}
+            />
+          </div>
+
+          {tab === 'appearance' && (
+            <>
+              <Card
+                title="Presentation themes"
+                description="Choose a starting point for your church presentation appearance, then fine-tune it below."
+                actions={
+                  <Button
+                    size="sm"
+                    icon="refresh"
+                    onClick={() => {
+                      useAppStore.getState().applyThemePreset('midnight');
+                      toast('Appearance reset to Midnight Worship.');
+                    }}
+                  >
+                    Reset theme
+                  </Button>
+                }
+              >
+                <div className="theme-grid">
+                  {THEME_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className={`theme-card${settings.themeId === preset.id ? ' active' : ''}`}
+                      onClick={() => useAppStore.getState().applyThemePreset(preset.id)}
+                    >
+                      <div
+                        className="theme-swatch"
+                        style={{
+                          background: preset.theme.backgroundColor,
+                          color: preset.theme.fontColor,
+                          fontFamily: preset.theme.fontFamily,
+                        }}
+                      >
+                        Aa
+                        <span style={{ color: preset.theme.scriptureRefColor, marginLeft: 8 }}>
+                          John 3:16
+                        </span>
+                      </div>
+                      <span className="theme-card-name">{preset.name}</span>
+                      <span className="theme-card-desc">{preset.description}</span>
+                    </button>
+                  ))}
+                </div>
+                {settings.themeId === 'custom' && (
+                  <p className="tiny dim" style={{ marginTop: 8 }}>
+                    Custom appearance (based on a preset, edited below).
+                  </p>
+                )}
+              </Card>
+
+              <Card title="Background & colours">
+                <div className="form-grid">
+                  <ColorField
+                    label="Background colour"
+                    value={theme.backgroundColor}
+                    onChange={(backgroundColor) =>
+                      useAppStore.getState().updateTheme({ backgroundColor })
+                    }
+                  />
+                  <Field label="Background image" hint="Upload backgrounds in the Media Library.">
+                    <Select
+                      value={theme.backgroundImageId ?? ''}
+                      onChange={(e) =>
+                        useAppStore
+                          .getState()
+                          .updateTheme({ backgroundImageId: e.target.value || null })
+                      }
+                    >
+                      <option value="">— None (solid colour) —</option>
+                      {images.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <ColorField
+                    label="Font colour"
+                    value={theme.fontColor}
+                    onChange={(fontColor) => useAppStore.getState().updateTheme({ fontColor })}
+                  />
+                  <ColorField
+                    label="Scripture reference colour"
+                    value={theme.scriptureRefColor}
+                    onChange={(scriptureRefColor) =>
+                      useAppStore.getState().updateTheme({ scriptureRefColor })
+                    }
+                  />
+                  <ColorField
+                    label="Accent colour (kickers, labels)"
+                    value={theme.accentColor}
+                    onChange={(accentColor) => useAppStore.getState().updateTheme({ accentColor })}
+                  />
+                  {theme.backgroundImageId && (
+                    <div className="row" style={{ alignItems: 'flex-end' }}>
+                      <Button
+                        size="sm"
+                        icon="x"
+                        onClick={() =>
+                          useAppStore.getState().updateTheme({ backgroundImageId: null })
+                        }
+                      >
+                        Remove background image
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </Card>
+
+              <Card title="Typography & layout">
+                <div className="form-grid">
+                  <Field label="Font family">
+                    <Select
+                      value={theme.fontFamily}
+                      onChange={(e) =>
+                        useAppStore.getState().updateTheme({ fontFamily: e.target.value })
+                      }
+                    >
+                      {!FONT_FAMILIES.some((f) => f.stack === theme.fontFamily) && (
+                        <option value={theme.fontFamily}>Theme default font</option>
+                      )}
+                      {FONT_FAMILIES.map((f) => (
+                        <option key={f.id} value={f.stack}>
+                          {f.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Text alignment">
+                    <Select
+                      value={theme.textAlign}
+                      onChange={(e) =>
+                        useAppStore
+                          .getState()
+                          .updateTheme({ textAlign: e.target.value as typeof theme.textAlign })
+                      }
+                    >
+                      <option value="left">Left</option>
+                      <option value="center">Centre</option>
+                      <option value="right">Right</option>
+                    </Select>
+                  </Field>
+                  <RangeField
+                    label="Font size"
+                    value={theme.fontSize}
+                    min={32}
+                    max={110}
+                    unit="px"
+                    onChange={(fontSize) => useAppStore.getState().updateTheme({ fontSize })}
+                  />
+                  <RangeField
+                    label="Line spacing"
+                    value={theme.lineSpacing}
+                    min={1}
+                    max={2.2}
+                    step={0.05}
+                    onChange={(lineSpacing) => useAppStore.getState().updateTheme({ lineSpacing })}
+                  />
+                  <Field label="Vertical text position">
+                    <Select
+                      value={theme.verticalPosition}
+                      onChange={(e) =>
+                        useAppStore.getState().updateTheme({
+                          verticalPosition: e.target.value as typeof theme.verticalPosition,
+                        })
+                      }
+                    >
+                      <option value="top">Top</option>
+                      <option value="center">Middle</option>
+                      <option value="bottom">Bottom</option>
+                    </Select>
+                  </Field>
+                  <RangeField
+                    label="Screen padding"
+                    value={theme.padding}
+                    min={32}
+                    max={200}
+                    unit="px"
+                    onChange={(padding) => useAppStore.getState().updateTheme({ padding })}
+                  />
+                </div>
+              </Card>
+            </>
+          )}
+
+          {tab === 'display' && (
+            <>
+              <Card
+                title="Display resolution & aspect ratio"
+                description="The audience output canvas is rendered at this resolution and scaled to fit the screen or OBS browser source."
+              >
+                <div className="col col-gap-lg">
+                  <Field label="Aspect ratio">
+                    <Segmented
+                      value={settings.display.aspectRatio}
+                      onChange={(aspectRatio) => {
+                        const preset = DISPLAY_PRESETS[aspectRatio];
+                        useAppStore.getState().updateDisplay({
+                          aspectRatio,
+                          width: preset.width,
+                          height: preset.height,
+                        });
+                      }}
+                      ariaLabel="Aspect ratio"
+                      options={[
+                        { value: '16:9', label: '16:9 (widescreen)' },
+                        { value: '16:10', label: '16:10' },
+                        { value: '4:3', label: '4:3 (classic)' },
+                      ]}
+                    />
+                  </Field>
+                  <div className="form-grid">
+                    <Field label="Resolution preset">
+                      <Select
+                        value={
+                          resolutionMatchesOption(settings.display.width, settings.display.height)
+                            ? `${settings.display.width}x${settings.display.height}`
+                            : 'custom'
+                        }
+                        onChange={(e) => {
+                          if (e.target.value === 'custom') return;
+                          const [w, h] = e.target.value.split('x').map(Number);
+                          useAppStore.getState().updateDisplay({ width: w, height: h });
+                        }}
+                      >
+                        {RESOLUTION_OPTIONS[settings.display.aspectRatio].map((o) => (
+                          <option key={o.label} value={`${o.width}x${o.height}`}>
+                            {o.label}
+                          </option>
+                        ))}
+                        <option value="custom">Custom size</option>
+                      </Select>
+                    </Field>
+                    <div className="form-grid" style={{ gap: 10 }}>
+                      <Field label="Width (px)">
+                        <Input
+                          type="number"
+                          min={640}
+                          max={4096}
+                          value={settings.display.width}
+                          onChange={(e) => {
+                            const w = Number(e.target.value);
+                            if (Number.isFinite(w) && w >= 320 && w <= 8192) {
+                              useAppStore.getState().updateDisplay({ width: Math.round(w) });
+                            }
+                          }}
+                        />
+                      </Field>
+                      <Field label="Height (px)">
+                        <Input
+                          type="number"
+                          min={360}
+                          max={4096}
+                          value={settings.display.height}
+                          onChange={(e) => {
+                            const h = Number(e.target.value);
+                            if (Number.isFinite(h) && h >= 240 && h <= 8192) {
+                              useAppStore.getState().updateDisplay({ height: Math.round(h) });
+                            }
+                          }}
+                        />
+                      </Field>
+                    </div>
+                  </div>
+                  <Notice tone="info">
+                    Current canvas:{' '}
+                    <strong>
+                      {settings.display.width} × {settings.display.height}
+                    </strong>
+                    . When creating an OBS Browser Source, set its width and height to these values
+                    for a pixel-perfect output.
+                  </Notice>
+                </div>
+              </Card>
+              <Card
+                title="Default slide layout"
+                description="Used as the starting layout when adding new slides."
+              >
+                <Field label="Default layout for new manual slides">
+                  <Select
+                    value={settings.defaultSlideLayout}
+                    onChange={(e) =>
+                      useAppStore
+                        .getState()
+                        .updateSettings({ defaultSlideLayout: e.target.value as SlideLayout })
+                    }
+                    style={{ maxWidth: 320 }}
+                  >
+                    {SLIDE_LAYOUTS.map((l) => (
+                      <option key={l.value} value={l.value}>
+                        {l.label} — {l.description}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              </Card>
+            </>
+          )}
+
+          {tab === 'overlays' && (
+            <>
+              <Card
+                title="Lower third appearance"
+                description="Global colours and sizing for speaker lower thirds. Element visibility and presets are managed on the Speakers page."
+              >
+                <div className="form-grid">
+                  <ColorField
+                    label="Panel background"
+                    value={theme.lowerThird.backgroundColor}
+                    onChange={(backgroundColor) =>
+                      useAppStore.getState().updateLowerThirdAppearance({ backgroundColor })
+                    }
+                  />
+                  <ColorField
+                    label="Name colour"
+                    value={theme.lowerThird.textColor}
+                    onChange={(textColor) =>
+                      useAppStore.getState().updateLowerThirdAppearance({ textColor })
+                    }
+                  />
+                  <ColorField
+                    label="Title colour"
+                    value={theme.lowerThird.titleColor}
+                    onChange={(titleColor) =>
+                      useAppStore.getState().updateLowerThirdAppearance({ titleColor })
+                    }
+                  />
+                  <ColorField
+                    label="Accent colour"
+                    value={theme.lowerThird.accentColor}
+                    onChange={(accentColor) =>
+                      useAppStore.getState().updateLowerThirdAppearance({ accentColor })
+                    }
+                  />
+                  <RangeField
+                    label="Name font size"
+                    value={theme.lowerThird.fontSize}
+                    min={24}
+                    max={88}
+                    unit="px"
+                    onChange={(fontSize) =>
+                      useAppStore.getState().updateLowerThirdAppearance({ fontSize })
+                    }
+                  />
+                  <RangeField
+                    label="Corner radius"
+                    value={theme.lowerThird.radius}
+                    min={0}
+                    max={36}
+                    unit="px"
+                    onChange={(radius) =>
+                      useAppStore.getState().updateLowerThirdAppearance({ radius })
+                    }
+                  />
+                  <Field label="Horizontal position">
+                    <Segmented
+                      value={theme.lowerThird.position}
+                      onChange={(position) =>
+                        useAppStore.getState().updateLowerThirdAppearance({ position })
+                      }
+                      ariaLabel="Lower third horizontal position"
+                      options={[
+                        { value: 'left', label: 'Left' },
+                        { value: 'center', label: 'Centre' },
+                        { value: 'right', label: 'Right' },
+                      ]}
+                    />
+                  </Field>
+                  <Field label="Elements (edit on Speakers page)">
+                    <div className="row-wrap" style={{ paddingTop: 4 }}>
+                      {settings.lowerThird.showPhoto && <Badge tone="gold">Photo</Badge>}
+                      {settings.lowerThird.showName && <Badge tone="gold">Name</Badge>}
+                      {settings.lowerThird.showTitle && <Badge tone="gold">Title</Badge>}
+                      {settings.lowerThird.showDescription && (
+                        <Badge tone="gold">Description</Badge>
+                      )}
+                      <Badge>{settings.lowerThird.layout}</Badge>
+                    </div>
+                  </Field>
+                </div>
+              </Card>
+
+              <Card
+                title="Announcement ticker appearance"
+                description="Enable and edit ticker text on the Announcements page. These settings control how it looks and moves."
+              >
+                <div className="col col-gap-lg">
+                  <Toggle
+                    checked={settings.ticker.enabled}
+                    onChange={(enabled) => useAppStore.getState().updateTickerSettings({ enabled })}
+                    label="Enable scrolling ticker"
+                    description="Overlays the audience output independently of the current slide."
+                  />
+                  <div className="form-grid">
+                    <RangeField
+                      label="Scroll speed"
+                      value={theme.ticker.speed}
+                      min={20}
+                      max={240}
+                      step={5}
+                      unit=" px/s"
+                      onChange={(speed) => useAppStore.getState().updateTickerAppearance({ speed })}
+                    />
+                    <RangeField
+                      label="Font size"
+                      value={theme.ticker.fontSize}
+                      min={20}
+                      max={72}
+                      unit="px"
+                      onChange={(fontSize) =>
+                        useAppStore.getState().updateTickerAppearance({ fontSize })
+                      }
+                    />
+                    <ColorField
+                      label="Text colour"
+                      value={theme.ticker.textColor}
+                      onChange={(textColor) =>
+                        useAppStore.getState().updateTickerAppearance({ textColor })
+                      }
+                    />
+                    <ColorField
+                      label="Background colour"
+                      value={theme.ticker.backgroundColor}
+                      onChange={(backgroundColor) =>
+                        useAppStore.getState().updateTickerAppearance({ backgroundColor })
+                      }
+                    />
+                    <RangeField
+                      label="Background opacity"
+                      value={Math.round(theme.ticker.opacity * 100)}
+                      min={20}
+                      max={100}
+                      unit="%"
+                      onChange={(v) =>
+                        useAppStore.getState().updateTickerAppearance({ opacity: v / 100 })
+                      }
+                    />
+                    <Field label="Position">
+                      <Segmented
+                        value={theme.ticker.position}
+                        onChange={(position) =>
+                          useAppStore.getState().updateTickerAppearance({ position })
+                        }
+                        ariaLabel="Ticker position"
+                        options={[
+                          { value: 'top', label: 'Top' },
+                          { value: 'bottom', label: 'Bottom' },
+                        ]}
+                      />
+                    </Field>
+                  </div>
+                </div>
+              </Card>
+            </>
+          )}
+
+          {tab === 'obs' && (
+            <>
+              <Card
+                title="OBS WebSocket connection"
+                description="Optional integration with OBS Studio 28+ (WebSocket Server 5.x). SHILOH works fully without OBS."
+              >
+                <div className="col col-gap-lg">
+                  <div className="form-grid">
+                    <Field label="Address" hint="Usually 127.0.0.1 (localhost)">
+                      <Input
+                        value={settings.obs.address}
+                        onChange={(e) =>
+                          useAppStore.getState().updateObsSettings({ address: e.target.value })
+                        }
+                        placeholder="127.0.0.1"
+                      />
+                    </Field>
+                    <Field label="Port" hint="Default OBS WebSocket port is 4455">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={settings.obs.port}
+                        onChange={(e) =>
+                          useAppStore
+                            .getState()
+                            .updateObsSettings({ port: Number(e.target.value) || 4455 })
+                        }
+                      />
+                    </Field>
+                    <Field label="Password" hint="From OBS → Tools → WebSocket Server Settings">
+                      <Input
+                        type="password"
+                        value={settings.obs.password}
+                        onChange={(e) =>
+                          useAppStore.getState().updateObsSettings({ password: e.target.value })
+                        }
+                        placeholder="Leave blank if authentication is disabled"
+                        autoComplete="off"
+                      />
+                    </Field>
+                    <Field label="Browser source name in OBS">
+                      <Input
+                        value={settings.obs.sourceName}
+                        onChange={(e) =>
+                          useAppStore.getState().updateObsSettings({ sourceName: e.target.value })
+                        }
+                      />
+                    </Field>
+                    <div className="span-2">
+                      <Toggle
+                        checked={settings.obs.autoReconnect}
+                        onChange={(autoReconnect) =>
+                          useAppStore.getState().updateObsSettings({ autoReconnect })
+                        }
+                        label="Reconnect automatically"
+                        description="If OBS closes, restarts or drops the connection, SHILOH retries with increasing back-off."
+                      />
+                    </div>
+                  </div>
+
+                  <div className="obs-status-row">
+                    <span
+                      className={`status-dot${
+                        obs.status === 'connected'
+                          ? ' ready'
+                          : obs.status === 'connecting' || obs.status === 'reconnecting'
+                            ? ' warn'
+                            : ''
+                      }`}
+                    />
+                    <span className="grow">
+                      {obs.status === 'connected'
+                        ? `Connected${obs.obsVersion ? ` · OBS ${obs.obsVersion}` : ''}${obs.sceneName ? ` · scene “${obs.sceneName}”` : ''}`
+                        : obs.status === 'connecting'
+                          ? 'Connecting…'
+                          : obs.status === 'reconnecting'
+                            ? 'Reconnecting…'
+                            : 'Not connected'}
+                    </span>
+                    {obs.status === 'connected' && (
+                      <Badge tone={obs.sourceReady ? 'green' : 'neutral'}>
+                        {obs.sourceReady ? 'Source ready' : 'No source yet'}
+                      </Badge>
+                    )}
+                  </div>
+                  {obs.error && <Notice tone="error">{obs.error}</Notice>}
+                  {obs.lastMessage && <Notice tone="success">{obs.lastMessage}</Notice>}
+
+                  <div className="toolbar">
+                    {obs.status === 'connected' ||
+                    obs.status === 'connecting' ||
+                    obs.status === 'reconnecting' ? (
+                      <Button icon="x" variant="danger" onClick={() => void obs.disconnect()}>
+                        Disconnect
+                      </Button>
+                    ) : (
+                      <Button icon="radio" variant="primary" onClick={() => void obs.connect()}>
+                        Connect to OBS
+                      </Button>
+                    )}
+                    <Button
+                      icon="slides"
+                      disabled={obs.status !== 'connected'}
+                      onClick={() => void obs.ensureSource(true)}
+                    >
+                      Add / update browser source
+                    </Button>
+                    <Button
+                      icon="eye"
+                      disabled={obs.status !== 'connected'}
+                      onClick={() => void obs.setSourceVisible(true)}
+                    >
+                      Show in OBS
+                    </Button>
+                    <Button
+                      icon="eyeOff"
+                      disabled={obs.status !== 'connected'}
+                      onClick={() => void obs.setSourceVisible(false)}
+                    >
+                      Hide in OBS
+                    </Button>
+                    <Button
+                      icon="refresh"
+                      disabled={obs.status !== 'connected'}
+                      onClick={() => void obs.refreshSource()}
+                    >
+                      Refresh source
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+
+              <Card
+                title="Audience output URL"
+                description="Use this URL as an OBS Browser Source (or open it in any browser window)."
+              >
+                <div className="col">
+                  <div className="row-wrap">
+                    <code
+                      className="mono"
+                      style={{
+                        padding: '8px 10px',
+                        background: 'var(--bg-input)',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        flex: 1,
+                        minWidth: 240,
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {getOutputUrl()}
+                    </code>
+                    <Button icon="copy" onClick={() => void copyOutputUrl()}>
+                      Copy URL
+                    </Button>
+                    <Button
+                      icon="external"
+                      onClick={() => window.open(getOutputUrl(), 'shiloh-output')}
+                    >
+                      Open output
+                    </Button>
+                  </div>
+                  <Notice tone="info">
+                    <strong>Browser source size:</strong> {settings.display.width} ×{' '}
+                    {settings.display.height}. <strong>Connection details:</strong> OBS address{' '}
+                    {settings.obs.address || '127.0.0.1'}, port {settings.obs.port}, source name “
+                    {settings.obs.sourceName}”.
+                  </Notice>
+                </div>
+              </Card>
+
+              <Card title="How to connect OBS Studio">
+                <ol
+                  className="small muted"
+                  style={{ margin: 0, paddingLeft: 20, lineHeight: 1.75 }}
+                >
+                  <li>
+                    Run SHILOH with the local server (<code className="mono">npm start</code>) and
+                    open the operator page in your browser. Over the same origin, the live relay
+                    syncs slides to OBS instantly.
+                  </li>
+                  <li>
+                    In OBS Studio open <strong>Tools → WebSocket Server Settings</strong>, enable
+                    the WebSocket server, and copy the port and password.
+                  </li>
+                  <li>
+                    Enter the address, port and password above and click{' '}
+                    <strong>Connect to OBS</strong>. The status indicator turns green.
+                  </li>
+                  <li>
+                    Click <strong>Add / update browser source</strong>. SHILOH creates (or updates)
+                    a Browser Source named “{settings.obs.sourceName}” in the current OBS scene,
+                    sized {settings.display.width} × {settings.display.height}, pointing at the
+                    output URL.
+                  </li>
+                  <li>
+                    Use the Dashboard controls (or keyboard shortcuts) to present slides. “Send to
+                    OBS”, “Show in OBS” and “Hide in OBS” control the browser source visibility in
+                    your scene.
+                  </li>
+                </ol>
+                <p className="tiny dim" style={{ marginTop: 10 }}>
+                  You can also skip WebSocket entirely: add a Browser Source manually in OBS with
+                  the output URL above. Include it in your scene with “Shutdown source when not
+                  visible” disabled if you want the output to stay connected while hidden. Media
+                  files used on slides are pushed through the local relay cache automatically.
+                </p>
+              </Card>
+            </>
+          )}
+
+          {tab === 'data' && (
+            <>
+              <Card title="Library overview">
+                <div className="grid-3" style={{ gap: 10 }}>
+                  {counts.map(([label, value]) => (
+                    <div key={label} className="obs-status-row">
+                      <span className="grow small muted">{label}</span>
+                      <strong>{value}</strong>
+                    </div>
+                  ))}
+                </div>
+                <p className="tiny dim" style={{ marginTop: 10 }}>
+                  Media storage used on this device: {formatBytes(mediaBytes)}. All data is stored
+                  locally in this browser (IndexedDB) — nothing is sent to a third-party service.
+                </p>
+              </Card>
+
+              <Card
+                title="Export backup"
+                description="Download a complete JSON backup of libraries, settings, presentations, programmes and (optionally) media files and Bible translations."
+              >
+                <div className="col">
+                  <Toggle
+                    checked={includeMedia}
+                    onChange={setIncludeMedia}
+                    label="Include media files"
+                    description="Files larger than 20 MB are skipped in inline backups and reported in the summary."
+                  />
+                  <Toggle
+                    checked={includeTranslations}
+                    onChange={setIncludeTranslations}
+                    label="Include imported Bible translations"
+                    description="Only translations you have imported yourself are included."
+                  />
+                  <div className="toolbar">
+                    <Button
+                      variant="primary"
+                      icon="download"
+                      disabled={exporting}
+                      onClick={() => void handleExport()}
+                    >
+                      {exporting ? 'Preparing backup…' : 'Export backup'}
+                    </Button>
+                  </div>
+                  <p className="tiny dim">
+                    Hymn collections can also be exported/imported separately on the Hymns page.
+                    Individual Bible translations can be exported on the Bible page.
+                  </p>
+                </div>
+              </Card>
+
+              <Card
+                title="Import backup"
+                description="Restore a SHILOH backup file. This replaces the current data on this device."
+              >
+                <div className="col">
+                  <Notice tone="warning">
+                    Importing a backup overwrites all current libraries, presentations, programmes,
+                    settings, media and translations on this device. Export a backup first if you
+                    want to keep them.
+                  </Notice>
+                  <input
+                    ref={importInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    style={{ display: 'none' }}
+                    aria-label="Choose SHILOH backup file"
+                    onChange={(e) => void handleImportFile(e.target.files?.[0])}
+                  />
+                  <div className="toolbar">
+                    <Button
+                      icon="upload"
+                      disabled={importing}
+                      onClick={() => importInputRef.current?.click()}
+                    >
+                      {importing ? 'Importing…' : 'Choose backup file'}
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+
+              <Card title="Restore default settings">
+                <p className="small muted">
+                  Reset appearance, display, ticker and lower-third settings to SHILOH’s defaults
+                  (Midnight Worship, 1920×1080, 16:9). Your libraries and presentations are not
+                  affected.
+                </p>
+                <div className="toolbar" style={{ marginTop: 10 }}>
+                  <Button
+                    icon="refresh"
+                    onClick={() => {
+                      const defaults = defaultSettings();
+                      useAppStore.getState().replaceData({
+                        ...useAppStore.getState().data,
+                        settings: defaults,
+                      });
+                      toast('Settings restored to defaults.');
+                    }}
+                  >
+                    Restore default settings
+                  </Button>
+                </div>
+              </Card>
+            </>
+          )}
+        </div>
+
+        <div className="sticky-preview">
+          <Card
+            title="Live preview"
+            description="Reflects the current appearance. When a service is live, this shows the actual output."
+          >
+            <div className="live-frame">
+              <PresentationStage state={previewState} variant="preview" />
+            </div>
+            <div className="row-wrap" style={{ marginTop: 10 }}>
+              <Badge tone="gold">
+                {THEME_PRESETS.find((p) => p.id === settings.themeId)?.name ?? 'Custom theme'}
+              </Badge>
+              <Badge>
+                {settings.display.width} × {settings.display.height}
+              </Badge>
+              <Badge>{theme.fontSize}px</Badge>
+            </div>
+            <p className="tiny dim" style={{ marginTop: 8 }}>
+              Font: {FONT_FAMILIES.find((f) => f.stack === theme.fontFamily)?.label ?? 'Custom'} ·
+              sample slide shown when nothing is live.
+            </p>
+          </Card>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={pendingImport !== null}
+        title="Restore this backup?"
+        message={`Importing “${pendingImport?.name ?? 'backup'}” will replace all current SHILOH data on this device.`}
+        confirmLabel="Replace data & import"
+        onCancel={() => setPendingImport(null)}
+        onConfirm={() => void confirmImport()}
+      />
+    </div>
+  );
+}

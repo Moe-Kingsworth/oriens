@@ -1,0 +1,72 @@
+name: Bug report
+description: Report a problem with SHILOH
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for helping improve SHILOH. Please do not include private church data, passwords or personal information.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem and what you expected to happen instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Click ...
+        3. See ...
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Dashboard / live controls
+        - Service programme
+        - Presentations / slides
+        - Bible
+        - Hymns
+        - Prayer points
+        - Announcements / ticker
+        - Speakers / lower thirds
+        - Sermon notes
+        - Testimonies
+        - Media library
+        - Settings / themes
+        - OBS integration
+        - Import / export
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: SHILOH version or commit
+      placeholder: e.g. 1.0.0 or commit hash
+  - type: input
+    id: environment
+    attributes:
+      label: Browser and operating system
+      placeholder: e.g. Chrome 130 on Windows 11, OBS Studio 31
+  - type: dropdown
+    id: obs
+    attributes:
+      label: Is OBS Studio involved?
+      options:
+        - 'No'
+        - Browser source only
+        - OBS WebSocket connection
+        - Not sure
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console errors or additional context
+      description: Paste any browser console errors (Developer tools → Console). Remove sensitive information first.
+      render: shell
