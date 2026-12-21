@@ -289,6 +289,8 @@ export interface AppSettings {
   obs: ObsSettings;
   ticker: TickerSettings;
   lowerThird: LowerThirdOptions;
+  /** Optional explicit live relay URL for static hosting (e.g. Vercel + local relay). */
+  relayUrl: string;
 }
 
 /* ------------------------------- Live state ------------------------------ */

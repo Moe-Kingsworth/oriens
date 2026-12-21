@@ -1,8 +1,18 @@
-/** The URL an OBS Browser Source or output window should load. */
-export function getOutputUrl(): string {
+import { isValidRelayUrl } from './live/relayUrl';
+
+/**
+ * The URL an OBS Browser Source or output window should load.
+ * When a custom relay URL is configured (for static hosting such as Vercel),
+ * it is passed as a hash query parameter so the output connects to the same
+ * relay. Example: https://example.vercel.app/#/output?relay=ws%3A%2F%2F127.0.0.1%3A4173
+ */
+export function getOutputUrl(relayUrl?: string | null): string {
   if (typeof window === 'undefined') return '';
   const { origin, pathname } = window.location;
-  return `${origin}${pathname}#/output`;
+  const base = `${origin}${pathname}#/output`;
+  const relay = relayUrl?.trim();
+  if (!relay || !isValidRelayUrl(relay)) return base;
+  return `${base}?relay=${encodeURIComponent(relay)}`;
 }
 
 /**
@@ -10,9 +20,9 @@ export function getOutputUrl(): string {
  * we attempt to enter fullscreen on the new window (same-origin); if the
  * browser blocks that, the output window still opens and supports F / double-click.
  */
-export function openOutputWindow(fullscreen = false): Window | null {
+export function openOutputWindow(fullscreen = false, relayUrl?: string | null): Window | null {
   if (typeof window === 'undefined') return null;
-  const url = getOutputUrl();
+  const url = getOutputUrl(relayUrl);
   const features = fullscreen ? 'popup=yes,width=1280,height=720' : 'width=1280,height=720';
   const win = window.open(url, 'shiloh-output', features);
   if (!win) return null;

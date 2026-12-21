@@ -55,12 +55,19 @@ and makes output rendering testable as a pure component.
   state in memory, forwards it to outputs, and sends it immediately to newly connected outputs.
   This bridges across browsers and into an OBS Browser Source (different browser storage).
 - **BroadcastChannel + localStorage**: always active alongside the relay. When SHILOH is hosted
-  statically with no relay, an output tab in the same browser still syncs live.
+  statically with no relay (e.g. Vercel), an output window in the same browser still syncs live.
+  On startup the sync client probes `/live/media/_ping` (204 = same-origin relay available); if
+  the probe fails it disables the WebSocket path and media relay without retry noise.
+- **Optional custom relay URL (static hosting)**: Settings → OBS Studio can store a `relayUrl`
+  (e.g. `ws://127.0.0.1:4173` pointing at the existing local relay). The output URL then carries
+  `#/output?relay=…`; the output page parses the parameter and creates its sync client against the
+  same relay. Relay URLs are normalised by `lib/live/relayUrl.ts`.
 - **Media relay (`/live/media/:id`)**: an OBS Browser Source has its own browser storage and
   cannot read media blobs stored in the operator's IndexedDB. The operator pushes blobs referenced
   by the live state (slide media, background, lower third photo) to the relay's in-memory cache;
-  output media resolution tries IndexedDB first and falls back to the relay. The cache is pushed
-  again after relay reconnects.
+  output media resolution tries IndexedDB first and falls back to the relay (same-origin path or
+  the configured relay's HTTP base). The relay's media middleware sends CORS headers so a deployed
+  HTTPS page can use a loopback relay; the cache is pushed again after relay reconnects.
 
 ### 3. Local persistence boundary
 

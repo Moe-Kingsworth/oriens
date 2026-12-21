@@ -1,3 +1,4 @@
+import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore, getOutputUrl } from '../../store/obsStore';
 import { openOutputWindow } from '../../lib/output';
@@ -16,13 +17,14 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
   const hasSlides = queueLength > 0;
   const obsStatus = useObsStore((s) => s.status);
   const obsSourceVisible = useObsStore((s) => s.sourceVisible);
+  const relayUrl = useAppStore((s) => s.data.settings.relayUrl);
 
   const handleOpenOutput = () => {
-    const win = openOutputWindow(false);
+    const win = openOutputWindow(false, useAppStore.getState().data.settings.relayUrl);
     if (!win) toast('The browser blocked the output window. Allow pop-ups for this page.', 'error');
   };
   const handleFullscreen = () => {
-    const win = openOutputWindow(true);
+    const win = openOutputWindow(true, useAppStore.getState().data.settings.relayUrl);
     if (!win) toast('The browser blocked the output window. Allow pop-ups for this page.', 'error');
   };
 
@@ -118,7 +120,7 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
           }}
         />
       )}
-      <span className="tiny dim" title={`Output URL: ${getOutputUrl()}`}>
+      <span className="tiny dim" title={`Output URL: ${getOutputUrl(relayUrl)}`}>
         <Badge tone={mode === 'live' ? 'green' : mode === 'blank' ? 'gold' : 'neutral'}>
           {modeLabel(mode)}
         </Badge>

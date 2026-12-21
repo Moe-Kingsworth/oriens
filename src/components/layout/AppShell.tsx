@@ -97,7 +97,7 @@ function useLiveShortcuts(enabled: boolean): void {
           break;
         case 'f':
         case 'F':
-          openOutputWindow(true);
+          openOutputWindow(true, useAppStore.getState().data.settings.relayUrl);
           break;
         default:
           break;
@@ -256,7 +256,7 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
             icon="external"
             label="Open audience output window"
             variant="secondary"
-            onClick={() => openOutputWindow(false)}
+            onClick={() => openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)}
           />
         </header>
         {storageError && (

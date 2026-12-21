@@ -160,7 +160,8 @@ slide editors and theme backgrounds.
 - **Display & layouts** — aspect ratio (16:9, 16:10, 4:3), resolution presets or custom width/height,
   and default layout for new slides.
 - **Lower third & ticker** — appearance settings for lower thirds and the ticker (enable toggle).
-- **OBS Studio** — connection settings and actions, output URL and connection guide.
+- **OBS Studio** — connection settings and actions, audience output URL, optional live relay URL
+  for static hosting such as Vercel (when using an OBS Browser Source), and connection guide.
 - **Data & backup** — library overview, export/import full backup, restore default settings.
 
 The **Live preview** panel shows the current output or a sample slide using the current theme.

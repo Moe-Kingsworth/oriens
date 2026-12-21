@@ -125,6 +125,11 @@ describe('live relay', () => {
     const ping = await fetch(`${base}/live/media/_ping`, { method: 'HEAD' });
     expect(ping.status).toBe(204);
 
+    const preflight = await fetch(`${base}/live/media/img1`, { method: 'OPTIONS' });
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+    expect(preflight.headers.get('access-control-allow-methods')).toContain('PUT');
+
     const put = await fetch(`${base}/live/media/img1`, {
       method: 'PUT',
       headers: { 'Content-Type': 'image/png' },
@@ -135,6 +140,7 @@ describe('live relay', () => {
     const get = await fetch(`${base}/live/media/img1`);
     expect(get.status).toBe(200);
     expect(get.headers.get('content-type')).toBe('image/png');
+    expect(get.headers.get('access-control-allow-origin')).toBe('*');
     expect(await get.text()).toBe('fake-png-bytes');
 
     const del = await fetch(`${base}/live/media/img1`, { method: 'DELETE' });

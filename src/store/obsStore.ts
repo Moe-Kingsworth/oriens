@@ -45,7 +45,7 @@ export const useObsStore = create<ObsStore>((set) => ({
     const { display } = data.settings;
     await getController().connect({
       ...obs,
-      outputUrl: getOutputUrl(),
+      outputUrl: getOutputUrl(data.settings.relayUrl),
       width: display.width,
       height: display.height,
     });
@@ -58,7 +58,7 @@ export const useObsStore = create<ObsStore>((set) => ({
   ensureSource: async (visible = true) => {
     const { data } = useAppStore.getState();
     getController().setOutputInfo({
-      outputUrl: getOutputUrl(),
+      outputUrl: getOutputUrl(data.settings.relayUrl),
       width: data.settings.display.width,
       height: data.settings.display.height,
     });

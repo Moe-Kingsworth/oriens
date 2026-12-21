@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { getRelayMediaUrl } from './live/mediaRelay';
 import { getRepository } from './storage/repository';
 
 const urlCache = new Map<string, string>();
@@ -17,11 +18,12 @@ export async function getMediaUrl(id: string): Promise<string | null> {
     try {
       const blob = await getRepository().loadMediaBlob(id);
       let resolved: Blob | null = blob;
-      if (!resolved && typeof fetch === 'function' && typeof window !== 'undefined') {
+      const relayUrl = !resolved ? getRelayMediaUrl(id) : null;
+      if (!resolved && relayUrl && typeof fetch === 'function' && typeof window !== 'undefined') {
         // An OBS Browser Source has its own browser storage; fall back to the
         // live relay's media cache when the local blob is not present.
         try {
-          const res = await fetch(`/live/media/${encodeURIComponent(id)}`);
+          const res = await fetch(relayUrl);
           if (res.ok) resolved = await res.blob();
         } catch {
           /* relay not available */

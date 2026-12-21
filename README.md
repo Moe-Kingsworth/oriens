@@ -92,8 +92,35 @@ buttons do this for you) or use it as an OBS Browser Source.
 > Why a local server? The operator and the audience output are deliberately separate documents.
 > The bundled Node server (and the Vite dev/preview servers) provide a small WebSocket relay at
 > `/live` so an OBS Browser Source — which has its own browser storage — receives live slides,
-> ticker, lower thirds and media. When the app is hosted as pure static files without the relay,
-> SHILOH still works using BroadcastChannel + localStorage between tabs in the same browser.
+> ticker, lower thirds and media. When the app is hosted as pure static files without the relay
+> (e.g. Vercel), operator and output tabs in the same browser still sync via BroadcastChannel +
+> localStorage; an OBS Browser Source uses the existing local relay through the optional
+> **Live relay URL** setting. See [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
+
+## Deploying to Vercel
+
+SHILOH deploys as a static Vite site with no server, database or environment variables. The
+included `vercel.json` sets the Vite framework, build command (`npm run build`), output directory
+(`dist`), SPA rewrite and cache/security headers.
+
+- **Operator / Dock:** `https://YOUR-VERCEL-DOMAIN/`
+- **Audience / OBS Output:** `https://YOUR-VERCEL-DOMAIN/#/output` (same route — no duplicate page)
+
+Direct navigation and refresh work on both routes (hash routing + SPA fallback). All 13 bundled
+Bible translations are served from `/translations/*.json` on the same deployment and remain
+offline-capable; KJV stays the default.
+
+**Live relay on static hosting:** operator and same-browser output windows sync automatically.
+An OBS Browser Source is a separate embedded browser, so on Vercel it needs a reachable relay:
+run the existing relay with `npm start` on the OBS computer and set **Settings → OBS Studio →
+Live relay URL** to `ws://127.0.0.1:4173`. Output URLs then include `?relay=…` automatically
+(e.g. `https://YOUR-VERCEL-DOMAIN/#/output?relay=ws%3A%2F%2F127.0.0.1%3A4173`). Chromium-based
+browsers allow HTTPS pages to connect to loopback OBS WebSocket (`ws://127.0.0.1:4455`) and the
+loopback relay; non-loopback `ws://` hosts are blocked as mixed content on HTTPS. No secrets or
+OBS passwords belong in Vercel environment variables.
+
+Full deployment, browser-limitation and verification details are in
+[docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
 
 ## OBS integration in one minute
 
@@ -235,9 +262,17 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
 ## Known limitations
 
 - **OBS WebSocket** behaviour is verified against a protocol-faithful fake socket in unit tests and
-  manual review; it was not exercised against a running OBS Studio instance in this environment.
-  The manual Browser Source path (output URL) is verified end-to-end with an isolated browser
-  context.
+  in a headless Chromium HTTPS→loopback test against a fake OBS v5 JSON server; it has not been
+  exercised against a running OBS Studio instance on Windows in this environment. The Browser
+  Source path is verified end-to-end with an isolated browser context (including the deployed
+  `?relay=` URL).
+- **Static hosting (Vercel):** there is no `/live` relay on Vercel. Operator and same-browser
+  output windows sync automatically via BroadcastChannel/localStorage; an OBS Browser Source
+  (separate browser storage) needs the existing local relay configured in Settings → OBS Studio
+  (see [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md)). From an HTTPS deployment,
+  Chromium-based browsers allow direct OBS WebSocket connections only to loopback addresses
+  (`127.0.0.1`/`localhost`); non-loopback `ws://` hosts are blocked as mixed content, and other
+  browsers may block loopback too — use local `http://` mode in that case.
 - The live queue is held in the operator tab's memory. Reloading the operator page clears the queue
   and hides the output (all library data, settings and media persist locally).
 - The relay's media cache is in memory only and resets if the server process restarts. The operator
@@ -271,6 +306,7 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
 - [User guide](docs/USER_GUIDE.md)
 - [Architecture decisions](docs/ARCHITECTURE.md)
 - [OBS integration](docs/OBS_INTEGRATION.md)
+- [Vercel deployment and static-hosting guide](docs/VERCEL_DEPLOYMENT.md)
 - [Bundled Bible translations and licensing](docs/BIBLE_TRANSLATIONS.md)
 - [Bible translation import format](docs/BIBLE_IMPORT.md)
 - [Contributing](CONTRIBUTING.md) · [Code of Conduct](CODE_OF_CONDUCT.md) · [Security](SECURITY.md)

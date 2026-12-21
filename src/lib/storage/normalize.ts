@@ -52,6 +52,7 @@ export function normalizeAppData(raw: unknown): AppData {
     obs: { ...defaults.obs, ...(rawSettings.obs ?? {}) },
     ticker: { ...defaults.ticker, ...(rawSettings.ticker ?? {}) },
     lowerThird: { ...defaults.lowerThird, ...(rawSettings.lowerThird ?? {}) },
+    relayUrl: typeof rawSettings.relayUrl === 'string' ? rawSettings.relayUrl : defaults.relayUrl,
   };
   const theme: PresentationTheme = settings.theme;
   settings.theme = {

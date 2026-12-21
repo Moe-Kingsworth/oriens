@@ -1,4 +1,6 @@
 import type { LiveState } from '../../types';
+import { configureMediaRelay, setSameOriginRelayAvailable } from './mediaRelay';
+import { normalizeRelayUrl, type RelayEndpoint } from './relayUrl';
 
 export type SyncRole = 'operator' | 'output';
 export type SyncStatus = 'connected' | 'disconnected';
@@ -16,14 +18,20 @@ interface ChannelMessage {
 /**
  * Connects the operator to audience outputs.
  *
- * Two transports are used together:
- *  - The optional local relay WebSocket (`/live`) — bridges across browsers
- *    and into an OBS Browser Source.
+ * Transports used together:
+ *  - A relay WebSocket — either a same-origin relay (`/live`, provided by
+ *    `npm run dev`, `npm run preview` and `npm start`) or an explicit relay
+ *    URL configured for static deployments (e.g. Vercel + the existing local
+ *    relay server). This bridges across browsers and into an OBS Browser
+ *    Source. On static hosting without a relay, the same-origin probe marks
+ *    the relay unavailable and no WebSocket retries occur.
  *  - BroadcastChannel + localStorage — lets the app work fully independently
- *    in a single browser with no server relay at all.
+ *    in a single browser with no relay at all.
  */
 export class LiveSyncClient {
   readonly role: SyncRole;
+  readonly relayUrl: string | null;
+  private endpoint: RelayEndpoint | null = null;
   private channel: BroadcastChannel | null = null;
   private ws: WebSocket | null = null;
   private listeners = new Set<StateListener>();
@@ -34,10 +42,16 @@ export class LiveSyncClient {
   private reconnectDelay = 1000;
   private closed = false;
   private status: SyncStatus = 'disconnected';
-  private hasConnectedOnce = false;
+  private relayReady = false;
+  private relayChecked = false;
 
-  constructor(role: SyncRole) {
+  constructor(role: SyncRole, relayUrl: string | null = null) {
     this.role = role;
+    this.relayUrl = relayUrl?.trim() || null;
+    this.endpoint = normalizeRelayUrl(this.relayUrl);
+    if (typeof window !== 'undefined') {
+      configureMediaRelay(this.relayUrl);
+    }
     if (typeof window === 'undefined') return;
     this.lastReceived = readStoredState();
     if (typeof BroadcastChannel !== 'undefined') {
@@ -58,14 +72,19 @@ export class LiveSyncClient {
         this.channel = null;
       }
     }
-    this.connect();
     window.addEventListener('online', this.handleOnline);
+    void this.probeRelay();
   }
 
   private handleOnline = (): void => {
-    if (!this.closed && !this.ws) {
-      this.reconnectDelay = 1000;
-      this.connect();
+    if (this.closed) return;
+    if (this.endpoint || this.relayReady) {
+      if (!this.ws) {
+        this.reconnectDelay = 1000;
+        this.connect();
+      }
+    } else if (!this.relayChecked) {
+      void this.probeRelay();
     }
   };
 
@@ -143,12 +162,56 @@ export class LiveSyncClient {
     this.statusListeners.clear();
   }
 
+  private async probeRelay(): Promise<void> {
+    this.relayChecked = true;
+    if (this.closed) return;
+    if (this.endpoint) {
+      this.relayReady = true;
+      this.connect();
+      return;
+    }
+    if (
+      typeof fetch !== 'function' ||
+      typeof window === 'undefined' ||
+      !['http:', 'https:'].includes(window.location.protocol)
+    ) {
+      this.relayReady = false;
+      setSameOriginRelayAvailable(false);
+      return;
+    }
+    try {
+      // The relay's media middleware returns 204 for this health probe; a
+      // static host (Vercel SPA fallback) returns 200 HTML or 404, so we fall
+      // back to BroadcastChannel/localStorage without WebSocket retries.
+      const res = await fetch('/live/media/_ping', {
+        method: 'HEAD',
+        cache: 'no-store',
+      });
+      if (this.closed) return;
+      const available = res.status === 204;
+      this.relayReady = available;
+      setSameOriginRelayAvailable(available);
+      if (available) this.connect();
+    } catch {
+      if (this.closed) return;
+      this.relayReady = false;
+      setSameOriginRelayAvailable(false);
+    }
+  }
+
   private connect(): void {
     if (this.closed || this.ws) return;
     if (typeof WebSocket === 'undefined' || typeof window === 'undefined') return;
     if (!['http:', 'https:'].includes(window.location.protocol)) return;
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${protocol}//${window.location.host}/live?role=${this.role}`;
+    if (!this.endpoint && !(this.relayReady && this.relayChecked)) return;
+    let baseWsUrl: string;
+    if (this.endpoint) {
+      baseWsUrl = this.endpoint.wsUrl;
+    } else {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      baseWsUrl = `${protocol}//${window.location.host}/live`;
+    }
+    const url = `${baseWsUrl}?role=${this.role}`;
     let socket: WebSocket;
     try {
       socket = new WebSocket(url);
@@ -157,11 +220,8 @@ export class LiveSyncClient {
       return;
     }
     this.ws = socket;
-    let opened = false;
     socket.onopen = () => {
       if (this.ws !== socket) return;
-      opened = true;
-      this.hasConnectedOnce = true;
       this.reconnectDelay = 1000;
       this.setStatus('connected');
       if (this.role === 'operator' && this.lastPublished) {
@@ -184,14 +244,13 @@ export class LiveSyncClient {
     socket.onclose = () => {
       if (this.ws === socket) this.ws = null;
       if (this.status !== 'disconnected') this.setStatus('disconnected');
-      if (!this.closed && opened) this.scheduleReconnect();
-      else if (!this.closed && !opened) this.scheduleReconnect();
-      void this.hasConnectedOnce;
+      if (!this.closed) this.scheduleReconnect();
     };
   }
 
   private scheduleReconnect(): void {
     if (this.closed || this.reconnectTimer) return;
+    if (!this.endpoint && !this.relayReady) return;
     this.reconnectTimer = setTimeout(() => {
       this.reconnectTimer = null;
       this.connect();
@@ -241,19 +300,41 @@ function readStoredState(): LiveState | null {
   }
 }
 
-const clients = new Map<SyncRole, LiveSyncClient>();
+interface ClientEntry {
+  client: LiveSyncClient;
+  relayKey: string;
+}
 
-export function getLiveSync(role: SyncRole): LiveSyncClient {
-  let client = clients.get(role);
-  if (!client) {
-    client = new LiveSyncClient(role);
-    clients.set(role, client);
+const clients = new Map<SyncRole, ClientEntry>();
+
+function relayKey(relayUrl: string | null | undefined): string {
+  const endpoint = normalizeRelayUrl(relayUrl);
+  return endpoint ? endpoint.wsUrl : '';
+}
+
+/**
+ * Return the sync client for a role. Passing `relayUrl` reconfigures the
+ * client when the relay target changes; omitting it returns the existing
+ * client (used for repeated publishes).
+ */
+export function getLiveSync(role: SyncRole, relayUrl?: string | null): LiveSyncClient {
+  const existing = clients.get(role);
+  if (relayUrl === undefined) {
+    if (existing) return existing.client;
+    const client = new LiveSyncClient(role, null);
+    clients.set(role, { client, relayKey: '' });
+    return client;
   }
+  const key = relayKey(relayUrl);
+  if (existing && existing.relayKey === key) return existing.client;
+  existing?.client.close();
+  const client = new LiveSyncClient(role, relayUrl ?? null);
+  clients.set(role, { client, relayKey: key });
   return client;
 }
 
 /** Reset cached clients (used by tests). */
 export function resetLiveSyncClients(): void {
-  for (const client of clients.values()) client.close();
+  for (const entry of clients.values()) entry.client.close();
   clients.clear();
 }
