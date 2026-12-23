@@ -19,7 +19,7 @@ function renderTokens(tokens: InlineToken[], referenceColor: string) {
   });
 }
 
-/** Renders SHILOH's lightweight markdown with auto-coloured scripture references. */
+/** Renders ORIENS's lightweight markdown with auto-coloured scripture references. */
 export function SlideBody({ body, referenceColor }: { body: string; referenceColor: string }) {
   const blocks = parseBlocks(body);
   if (blocks.length === 0) return null;
@@ -60,6 +60,51 @@ export function InlineText({ text, referenceColor }: { text: string; referenceCo
   return <>{renderTokens(parseInline(text), referenceColor)}</>;
 }
 
+/**
+ * Background variant from the supplied broadcast reference. Variants map to
+ * the `.slide-bg-b1`..`.slide-bg-b5` gradient graphics in stage.css.
+ * Title slides use the bright hero panel; hymns, prayers and scripture use
+ * their reference dark panels; announcements and teaching content cycle
+ * through the dark red, red and plum panels.
+ */
+function broadcastBackgroundFor(slide: Slide): number {
+  const sourceKind = slide.source?.kind;
+  if (sourceKind === 'hymn' || sourceKind === 'sermon' || sourceKind === 'prayer') {
+    if (slide.layout === 'title') return sourceKind === 'prayer' ? 3 : 2;
+  }
+  if (sourceKind === 'announcement') {
+    if (slide.layout === 'title') return 1;
+    return [2, 3, 4][Math.abs(seedForSlide(slide)) % 3];
+  }
+  switch (slide.layout) {
+    case 'title':
+      return 1;
+    case 'hymn':
+      return 2;
+    case 'prayer':
+      return 3;
+    case 'scripture':
+      return 4;
+    case 'announcement':
+      return [2, 3, 4][Math.abs(seedForSlide(slide)) % 3];
+    case 'content':
+      // Sermon and teaching content cycles through the dark red, red and plum panels.
+      return [2, 3, 4][Math.abs(seedForSlide(slide)) % 3];
+    case 'media':
+      return 2;
+    default:
+      return 2;
+  }
+}
+
+function seedForSlide(slide: Slide): number {
+  // Deterministic per-slide seed so the same slide keeps its panel across
+  // previews and output without storing extra state.
+  let hash = 0;
+  for (let i = 0; i < slide.id.length; i++) hash = (hash * 31 + slide.id.charCodeAt(i)) | 0;
+  return hash;
+}
+
 interface SlideRendererProps {
   slide: Slide;
   theme: PresentationTheme;
@@ -86,6 +131,13 @@ export function SlideRenderer({ slide, theme, mediaTypes = {} }: SlideRendererPr
   if (slide.layout === 'blank') {
     return <div className="slide slide-blank" aria-hidden="true" />;
   }
+
+  const useBroadcast =
+    (theme.backgroundStyle ?? 'broadcast') === 'broadcast' &&
+    !backgroundMediaId &&
+    !slide.style?.backgroundColor;
+  const bgVariant = broadcastBackgroundFor(slide);
+  const broadcastClass = useBroadcast ? ` slide-bg-b${bgVariant}` : '';
 
   const isMediaLayout = slide.layout === 'media' && Boolean(slide.mediaId);
 
@@ -133,11 +185,11 @@ export function SlideRenderer({ slide, theme, mediaTypes = {} }: SlideRendererPr
 
   return (
     <div
-      className={cx('slide', `slide-layout-${slide.layout}`)}
+      className={cx('slide', `slide-layout-${slide.layout}`, broadcastClass)}
       style={{
-        backgroundColor,
+        ...(useBroadcast ? {} : { backgroundColor }),
         fontFamily,
-        color: fontColor,
+        color: useBroadcast && bgVariant === 1 ? '#2a0c0a' : fontColor,
         fontSize: `${fontSize}px`,
         lineHeight: lineSpacing,
         textAlign,

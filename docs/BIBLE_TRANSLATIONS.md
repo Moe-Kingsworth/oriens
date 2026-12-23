@@ -1,6 +1,6 @@
 # Bundled Bible translations
 
-SHILOH bundles **13 complete English Bible translations** that are in the public domain (or
+ORIENS bundles **13 complete English Bible translations** that are in the public domain (or
 dedicated to the public domain) and can be redistributed. They are included as local static files
 in `public/translations/` (copied into `dist/translations/` on build), so every bundled translation
 is available offline with no network access or external service.
@@ -60,7 +60,7 @@ from the verse selectors in the Bible page.
 - **United Kingdom territorial restriction:** Letters patent issued by King James (with no
   expiration date) mean that printing this translation or importing printed copies into the UK
   requires permission; Cambridge University Press, Oxford University Press and Collins hold the
-  exclusive rights there. This royal decree has no effect outside the UK. SHILOH displays this
+  exclusive rights there. This royal decree has no effect outside the UK. ORIENS displays this
   notice alongside the KJV in the Bible page.
 - Supplied words are shown in `[brackets]` as in the source text. Leading paragraph marks (`¶`)
   were removed for projection; no wording was changed.
@@ -69,11 +69,11 @@ from the verse selectors in the Bible page.
 
 - Both texts are dedicated to the Public Domain (WEB: 2020 stable text edition; WMB: August 2022
   stable text, U.S.A. spelling). The WEB 66 protocanonical books were extracted from the archive;
-  its deuterocanonical books are outside SHILOH's 66-book canon.
+  its deuterocanonical books are outside ORIENS's 66-book canon.
 - **Trademark notice:** "World English Bible" and "World Messianic Bible" are trademarks of
   eBible.org. The texts are not copyrighted and may be freely copied and distributed. If the text
   is changed, the result must not be called the World English Bible / World Messianic Bible.
-  SHILOH does not modify the text and displays the trademark notice in the translation details.
+  ORIENS does not modify the text and displays the trademark notice in the translation details.
 
 ### Berean Standard Bible (BSB)
 
@@ -99,11 +99,11 @@ from the verse selectors in the Bible page.
 ### Douay-Rheims 1899 American Edition (DRA)
 
 - Public domain (1899 American Edition, translated from the Latin Vulgate).
-- SHILOH's canon covers the 66 protocanonical books. DRA's deuterocanonical books (Tobit, Judith,
+- ORIENS's canon covers the 66 protocanonical books. DRA's deuterocanonical books (Tobit, Judith,
   Wisdom, Sirach, Baruch, 1–2 Maccabees, extra Greek additions coded separately) and the
   deuterocanonical additions numbered as Esther 11–16 and Daniel 13–14 are **not** included.
 - DRA retains its Vulgate-based verse numbering and chapter text where it differs from Protestant
-  Bibles (for example, many Psalm numbers and verse counts differ). References shown in SHILOH
+  Bibles (for example, many Psalm numbers and verse counts differ). References shown in ORIENS
   match the DRA text itself.
 
 ### Bible in Basic English (BBE)
@@ -130,7 +130,7 @@ WEB/WMB/KJV (British/Catholic/Updated/Paragraph variants) that duplicate bundled
 eBible.org also distributes a few complete translations under Creative Commons licences (for
 example the Free Bible Version, Literal Standard Version and Unlocked Literal Bible under
 CC BY-SA 4.0, and the Orthodox Jewish Bible under CC BY). Those are redistributable when their
-attribution/share-alike terms are honoured, but SHILOH keeps the bundled set strictly public
+attribution/share-alike terms are honoured, but ORIENS keeps the bundled set strictly public
 domain to keep licensing simple for churches. They can be imported as licensed files, or bundled
 by extending the script while recording their CC terms in `licence`, `licenceUrl` and
 `copyrightNotice`.

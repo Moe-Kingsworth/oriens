@@ -24,7 +24,7 @@ export function openOutputWindow(fullscreen = false, relayUrl?: string | null): 
   if (typeof window === 'undefined') return null;
   const url = getOutputUrl(relayUrl);
   const features = fullscreen ? 'popup=yes,width=1280,height=720' : 'width=1280,height=720';
-  const win = window.open(url, 'shiloh-output', features);
+  const win = window.open(url, 'oriens-output', features);
   if (!win) return null;
   if (fullscreen) {
     try {

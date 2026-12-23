@@ -91,7 +91,7 @@ describe('LiveSyncClient relay probing and custom relays', () => {
 
     const state = sampleLiveState(2);
     client.publish(state);
-    expect(JSON.parse(localStorage.getItem('shiloh-live-state') ?? '{}').revision).toBe(2);
+    expect(JSON.parse(localStorage.getItem('oriens-live-state') ?? '{}').revision).toBe(2);
   });
 
   it('uses the same-origin relay when the health probe returns 204', async () => {

@@ -5,45 +5,58 @@ import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
 import { Icon, type IconName } from '../ui/Icon';
-import { Badge, IconButton, ToastHost } from '../ui';
+import { IconButton, ToastHost } from '../ui';
 import { modeLabel } from '../../lib/live/labels';
 
 interface NavEntry {
   to: string;
   label: string;
+  short: string;
   icon: IconName;
 }
 
+/**
+ * Compact pill navigation modelled on the supplied reference dock. Every
+ * existing Oriens module remains available; the original reference sidebar is
+ * reduced to a short header row so the dock fits narrow OBS panels.
+ */
 const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
   {
     label: 'Control',
     items: [
-      { to: '/', label: 'Dashboard', icon: 'dashboard' },
-      { to: '/programme', label: 'Service Programme', icon: 'calendar' },
-      { to: '/presentations', label: 'Presentations', icon: 'slides' },
+      { to: '/', label: 'Dock', short: 'Dock', icon: 'dashboard' },
+      { to: '/programme', label: 'Programme', short: 'Programme', icon: 'calendar' },
+      { to: '/presentations', label: 'Presentations', short: 'Slides', icon: 'slides' },
     ],
   },
   {
     label: 'Libraries',
     items: [
-      { to: '/bible', label: 'Bible', icon: 'book' },
-      { to: '/hymns', label: 'Hymns & Choir', icon: 'music' },
-      { to: '/prayer', label: 'Prayer & Intercession', icon: 'pray' },
-      { to: '/announcements', label: 'Announcements', icon: 'megaphone' },
-      { to: '/speakers', label: 'Speakers & Lower Thirds', icon: 'user' },
-      { to: '/sermon-notes', label: 'Sermon Notes', icon: 'notes' },
-      { to: '/testimonies', label: 'Testimonies', icon: 'heart' },
-      { to: '/media', label: 'Media Library', icon: 'folder' },
+      { to: '/bible', label: 'Bible', short: 'Bible', icon: 'book' },
+      { to: '/hymns', label: 'Hymns & Choir', short: 'Hymns', icon: 'music' },
+      { to: '/prayer', label: 'Prayer & Intercession', short: 'Prayer', icon: 'pray' },
+      {
+        to: '/announcements',
+        label: 'Announcements & Ticker',
+        short: 'Announce',
+        icon: 'megaphone',
+      },
+      { to: '/speakers', label: 'Speakers & Lower Thirds', short: 'Lower 3rd', icon: 'user' },
+      { to: '/sermon-notes', label: 'Sermon Notes', short: 'Sermon', icon: 'notes' },
+      { to: '/testimonies', label: 'Testimonies', short: 'Testimony', icon: 'heart' },
+      { to: '/media', label: 'Media Library', short: 'Media', icon: 'folder' },
     ],
   },
   {
     label: 'System',
-    items: [{ to: '/settings', label: 'Settings', icon: 'settings' }],
+    items: [{ to: '/settings', label: 'Settings', short: 'Setup', icon: 'settings' }],
   },
 ];
 
+const NAV_ITEMS: NavEntry[] = NAV_GROUPS.flatMap((group) => group.items);
+
 const ROUTE_TITLES: Record<string, string> = {
-  '/': 'Control Dashboard',
+  '/': 'Oriens OBS Control',
   '/programme': 'Service Programme',
   '/presentations': 'Presentations',
   '/bible': 'Bible & Scripture',
@@ -115,6 +128,7 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
   const queueLength = useLiveStore((s) => s.queue.length);
   const index = useLiveStore((s) => s.index);
   const obsStatus = useObsStore((s) => s.status);
+  const relayConnected = useLiveStore((s) => s.relayConnected);
   const storageError = useAppStore((s) => s.storageError);
 
   useLiveShortcuts(true);
@@ -125,7 +139,14 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
 
   const pageTitle =
     ROUTE_TITLES[currentPath] ??
-    (currentPath.startsWith('/presentations/') ? 'Presentation Editor' : 'SHILOH');
+    (currentPath.startsWith('/presentations/') ? 'Presentation Editor' : 'ORIENS');
+
+  const liveBadge =
+    mode === 'live' && queueLength > 0
+      ? { label: `LIVE · ${index + 1}/${queueLength}`, tone: 'live' as const }
+      : mode === 'blank'
+        ? { label: 'BLANK', tone: 'warn' as const }
+        : { label: 'OFF AIR', tone: 'idle' as const };
 
   return (
     <div className={`app-shell${navOpen ? ' nav-open' : ''}`}>
@@ -142,135 +163,108 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
       >
         Skip to main content
       </a>
-      {navOpen && (
-        <div className="nav-scrim" onClick={() => setNavOpen(false)} aria-hidden="true" />
-      )}
-      <aside className="sidebar" aria-label="Main navigation">
-        <Link to="/" className="brand" aria-label="SHILOH dashboard">
+      <header className="dock-header">
+        <Link to="/" className="dock-brand" aria-label="ORIENS dock home">
           <span className="brand-mark" aria-hidden="true">
-            S
+            O
           </span>
-          <span>
-            <span className="brand-name">SHILOH</span>
-            <span className="brand-tagline" style={{ display: 'block' }}>
-              Proclaim His Word.
-              <br />
-              Lead His Worship.
-            </span>
+          <span className="dock-brand-text">
+            <b className="brand-name">ORIENS</b>
+            <small>OBS Control</small>
           </span>
         </Link>
-
-        <nav aria-label="Sections">
-          {NAV_GROUPS.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <div className="nav-label">{group.label}</div>
-              {group.items.map((item) => (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className={`nav-item${isActive(currentPath, item.to) ? ' active' : ''}`}
-                  aria-current={isActive(currentPath, item.to) ? 'page' : undefined}
-                >
-                  <Icon name={item.icon} size={18} />
-                  <span className="truncate">{item.label}</span>
-                </Link>
-              ))}
-            </div>
+        <nav className="dock-pills" aria-label="Sections">
+          {NAV_ITEMS.map((item) => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className={`dock-pill${isActive(currentPath, item.to) ? ' active' : ''}`}
+              aria-current={isActive(currentPath, item.to) ? 'page' : undefined}
+              title={item.label}
+            >
+              <Icon name={item.icon} size={13} />
+              <span>{item.short}</span>
+            </Link>
           ))}
         </nav>
-
-        <div className="sidebar-foot">
-          <Link to="/" className="side-status" title="Live presentation status">
-            <span
-              className={`status-dot${
-                mode === 'live' && queueLength > 0 ? ' live' : mode === 'hidden' ? '' : ' warn'
-              }`}
-            />
-            <span className="truncate">
-              {mode === 'live' && queueLength > 0
-                ? `Live · ${index + 1}/${queueLength}`
-                : mode === 'blank'
-                  ? 'Screen blanked'
-                  : 'Output hidden'}
-            </span>
-          </Link>
-          <Link to="/settings" className="side-status" title="OBS connection status">
-            <span
-              className={`status-dot${obsStatus === 'connected' ? ' ready' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
-            />
-            <span className="truncate">
-              OBS:{' '}
-              {obsStatus === 'connected'
-                ? 'Connected'
-                : obsStatus === 'connecting'
-                  ? 'Connecting…'
-                  : obsStatus === 'reconnecting'
-                    ? 'Reconnecting…'
-                    : 'Not connected'}
-            </span>
-          </Link>
-        </div>
-      </aside>
-
-      <div className="main-area">
-        <header className="topbar">
-          <IconButton
-            icon="menu"
-            label="Open navigation"
-            className="mobile-nav-toggle"
-            onClick={() => setNavOpen((v) => !v)}
-          />
-          <span className="topbar-title">{pageTitle}</span>
-          <div className="topbar-spacer" />
-          <div className="topbar-now">
-            <span
-              className={`status-dot${
-                mode === 'live' && queueLength > 0 ? ' live' : mode === 'hidden' ? '' : ' warn'
-              }`}
-            />
-            {mode === 'live' && queueLength > 0 ? (
-              <>
-                <Badge tone="green">LIVE</Badge>
-                <strong title={sourceTitle}>{sourceTitle || 'Presentation'}</strong>
-                <span className="tiny dim">
-                  {index + 1}/{queueLength}
-                </span>
-              </>
-            ) : (
-              <Badge tone={mode === 'blank' ? 'gold' : 'neutral'}>{modeLabel(mode)}</Badge>
-            )}
-          </div>
+        <div className="dock-chips">
           <button
             type="button"
-            className="side-status"
-            style={{ padding: '5px 10px', cursor: 'pointer' }}
+            className={`dock-chip${mode === 'live' && queueLength > 0 ? ' live' : mode === 'blank' ? ' warn' : ''}`}
+            onClick={() => navigate('/')}
+            title="Current broadcast status"
+          >
+            {liveBadge.label}
+          </button>
+          <button
+            type="button"
+            className={`dock-chip${relayConnected ? ' ok' : ''}`}
             onClick={() => navigate('/settings')}
-            title="Open OBS connection settings"
+            title={
+              relayConnected
+                ? 'Audience output / relay connected'
+                : 'Audience output relay not connected (same-browser output uses BroadcastChannel)'
+            }
+          >
+            <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
+            Output
+          </button>
+          <button
+            type="button"
+            className={`dock-chip${obsStatus === 'connected' ? ' ok' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
+            onClick={() => navigate('/settings')}
+            title="OBS WebSocket connection status"
           >
             <span
               className={`status-dot${obsStatus === 'connected' ? ' ready' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
             />
-            <span className="tiny">OBS</span>
+            OBS{' '}
+            {obsStatus === 'connected'
+              ? 'On'
+              : obsStatus === 'reconnecting'
+                ? 'Retry'
+                : obsStatus === 'connecting'
+                  ? '…'
+                  : 'Off'}
           </button>
           <IconButton
             icon="external"
             label="Open audience output window"
             variant="secondary"
+            className="dock-output-btn"
             onClick={() => openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)}
           />
-        </header>
-        {storageError && (
-          <div style={{ padding: '10px 28px 0' }}>
-            <div className="notice notice-error" role="alert">
-              <Icon name="alert" size={17} />
-              <div>{storageError}</div>
-            </div>
-          </div>
-        )}
-        <main className="content" id="main-content" tabIndex={-1}>
-          {children}
-        </main>
+          <IconButton
+            icon={navOpen ? 'x' : 'menu'}
+            label="Toggle section labels"
+            className="mobile-nav-toggle"
+            onClick={() => setNavOpen((v) => !v)}
+          />
+        </div>
+      </header>
+      <div className="dock-subbar">
+        <span className="dock-subbar-title">{pageTitle}</span>
+        <span className="dock-subbar-now">
+          <span className="status-dot" data-tone={liveBadge.tone} />
+          {mode === 'live' && queueLength > 0 ? (
+            <strong title={sourceTitle}>{sourceTitle || 'Presentation'}</strong>
+          ) : (
+            <span>{modeLabel(mode)}</span>
+          )}
+        </span>
+        <span className="dock-subbar-hint">← → · B blank · H hide · F output</span>
       </div>
+      {storageError && (
+        <div style={{ padding: '8px 10px 0' }}>
+          <div className="notice notice-error" role="alert">
+            <Icon name="alert" size={15} />
+            <div>{storageError}</div>
+          </div>
+        </div>
+      )}
+      <main className="content" id="main-content" tabIndex={-1}>
+        {children}
+      </main>
       <ToastHost />
     </div>
   );

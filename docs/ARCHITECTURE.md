@@ -1,6 +1,6 @@
 # Architecture
 
-SHILOH is a local-first, single-page web application with an optional local relay server for OBS
+ORIENS is a local-first, single-page web application with an optional local relay server for OBS
 and cross-browser output sync. It keeps business logic out of React, separates operator controls
 from the audience renderer, and avoids mandatory infrastructure.
 
@@ -54,7 +54,7 @@ and makes output rendering testable as a pure component.
   `server/index.mjs` attach `server/relay.mjs`, a tiny WebSocket relay. It stores only the latest
   state in memory, forwards it to outputs, and sends it immediately to newly connected outputs.
   This bridges across browsers and into an OBS Browser Source (different browser storage).
-- **BroadcastChannel + localStorage**: always active alongside the relay. When SHILOH is hosted
+- **BroadcastChannel + localStorage**: always active alongside the relay. When ORIENS is hosted
   statically with no relay (e.g. Vercel), an output window in the same browser still syncs live.
   On startup the sync client probes `/live/media/_ping` (204 = same-origin relay available); if
   the probe fails it disables the WebSocket path and media relay without retry noise.
@@ -71,7 +71,7 @@ and makes output rendering testable as a pure component.
 
 ### 3. Local persistence boundary
 
-`ShilohRepository` abstracts storage: `IndexedDbRepository` in the browser and `MemoryRepository`
+`OriensRepository` abstracts storage: `IndexedDbRepository` in the browser and `MemoryRepository`
 for tests. Core app data lives in one `kv` record; translations live in their own object store
 (they are large, multi-megabyte payloads); media blobs live in a third store keyed by asset id.
 Writes are debounced (250 ms) and flushed on `pagehide`/`visibilitychange`. On load,
@@ -143,8 +143,8 @@ live store, so theme/ticker/lower-third edits appear on the output immediately.
   and publishing), `bibleStore` (active translation cache), `obsStore`, `uiStore` (toasts).
 - `src/components/presentation/` — `PresentationStage`, `SlideRenderer`, `LowerThird`, `Ticker`,
   `MediaVisual`, `SlidePreview`, `LiveControls`.
-- `src/components/layout/AppShell.tsx` — sidebar navigation, topbar live/OBS status, global
-  keyboard shortcuts, skip link.
+- `src/components/layout/AppShell.tsx` — compact OBS dock header (pill tab navigation,
+  live/output/OBS status chips), global keyboard shortcuts, skip link.
 - `src/pages/` — one page per module plus `OutputPage`.
 - `server/` — relay + production static server.
 

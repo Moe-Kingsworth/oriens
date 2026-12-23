@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { ProgrammeItem } from '../types';
+import { useMemo, useState } from 'react';
+import type { LiveState, ProgrammeItem, Slide } from '../types';
 import { Link, navigate } from '../lib/router';
 import { slidesForProgrammeItem } from '../lib/slides/fromProgramme';
 import { formatDate, formatTime } from '../lib/id';
@@ -9,38 +9,29 @@ import { useBibleStore } from '../store/bibleStore';
 import { useLiveStore } from '../store/liveStore';
 import { useObsStore } from '../store/obsStore';
 import { toast } from '../store/uiStore';
-import { Badge, Button, Card, EmptyState, Notice, PageHeader, Select } from '../components/ui';
-import { Icon, type IconName } from '../components/ui/Icon';
+import { Badge, Button, Notice, Select } from '../components/ui';
+import { Icon } from '../components/ui/Icon';
 import { LiveControls } from '../components/presentation/LiveControls';
-import { modeLabel } from '../lib/live/labels';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 import { SlidePreview } from '../components/presentation/SlidePreview';
+import { modeLabel } from '../lib/live/labels';
 
-const KIND_ICONS: Record<ProgrammeItem['kind'], IconName> = {
-  section: 'list',
-  hymn: 'music',
-  bible: 'book',
-  prayer: 'pray',
-  sermon: 'mic',
-  announcement: 'megaphone',
-  testimony: 'heart',
-  speaker: 'user',
-  ticker: 'radio',
-  custom: 'notes',
-};
+interface PreviewOverride {
+  slides: Slide[];
+  index: number;
+  title: string;
+}
 
-const QUICK_LINKS: { to: string; label: string; icon: IconName }[] = [
-  { to: '/bible', label: 'Bible', icon: 'book' },
-  { to: '/hymns', label: 'Hymns', icon: 'music' },
-  { to: '/prayer', label: 'Prayer', icon: 'pray' },
-  { to: '/announcements', label: 'Announcements', icon: 'megaphone' },
-  { to: '/speakers', label: 'Speakers', icon: 'user' },
-  { to: '/sermon-notes', label: 'Sermon Notes', icon: 'notes' },
-  { to: '/testimonies', label: 'Testimonies', icon: 'heart' },
-  { to: '/media', label: 'Media', icon: 'folder' },
-  { to: '/presentations', label: 'Presentations', icon: 'slides' },
-  { to: '/programme', label: 'Programme', icon: 'calendar' },
-];
+function previewStateFrom(liveState: LiveState, override: PreviewOverride): LiveState {
+  return {
+    ...liveState,
+    mode: 'live',
+    slide: override.slides[override.index] ?? null,
+    index: override.index,
+    total: override.slides.length,
+    sourceTitle: override.title,
+  };
+}
 
 export function DashboardPage() {
   const liveState = useLiveStore((s) => s.liveState);
@@ -48,17 +39,74 @@ export function DashboardPage() {
   const index = useLiveStore((s) => s.index);
   const sourceTitle = useLiveStore((s) => s.sourceTitle);
   const mode = useLiveStore((s) => s.mode);
+  const lowerThird = useLiveStore((s) => s.lowerThird);
   const programmes = useAppStore((s) => s.data.programmes);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const speakers = useAppStore((s) => s.data.speakers);
   const tickerEnabled = useAppStore((s) => s.data.settings.ticker.enabled);
-  const lowerThird = useLiveStore((s) => s.lowerThird);
   const obs = useObsStore();
+
   const [presentingItemId, setPresentingItemId] = useState<string | null>(null);
   const [speakerId, setSpeakerId] = useState<string>('');
+  const [preview, setPreview] = useState<PreviewOverride | null>(null);
+  const [previewLowerThirdId, setPreviewLowerThirdId] = useState<string | null>(null);
+  const [previewShow, setPreviewShow] = useState<'live' | 'preview'>('live');
 
   const activeProgramme = programmes.find((p) => p.id === activeProgrammeId) ?? null;
   const nextSlide = queue[index + 1] ?? null;
+  const previewing = preview !== null || previewLowerThirdId !== null;
+  const showLiveInPreview = previewShow === 'live' || !previewing;
+
+  const previewSpeaker = speakers.find((s) => s.id === previewLowerThirdId) ?? null;
+
+  const displayState = useMemo<LiveState>(() => {
+    // When the operator chooses to view the live output, always show the real
+    // current LiveState (including blank/hidden) even if a local preview
+    // selection is still remembered.
+    if (showLiveInPreview) return liveState;
+    const base = preview ? previewStateFrom(liveState, preview) : liveState;
+    if (previewSpeaker) {
+      return {
+        ...base,
+        mode: 'live',
+        lowerThird: {
+          ...base.lowerThird,
+          visible: true,
+          name: previewSpeaker.name,
+          title: previewSpeaker.title,
+          description: previewSpeaker.description,
+          photoMediaId: previewSpeaker.photoMediaId,
+        },
+      };
+    }
+    return base;
+  }, [liveState, preview, previewSpeaker, showLiveInPreview]);
+
+  const slidesTitle = preview?.title ?? sourceTitle ?? 'Preview';
+
+  const loadItemSlides = async (item: ProgrammeItem): Promise<Slide[]> => {
+    const data = useAppStore.getState().data;
+    return slidesForProgrammeItem(item, data, useBibleStore.getState().translationId);
+  };
+
+  const previewItem = async (item: ProgrammeItem) => {
+    if (item.kind === 'ticker') return;
+    setPresentingItemId(item.id);
+    try {
+      const slides = await loadItemSlides(item);
+      if (slides.length === 0) {
+        toast(
+          `No presentable content found for "${item.title}". Add it in the library first.`,
+          'error',
+        );
+        return;
+      }
+      setPreview({ slides, index: 0, title: item.title || activeProgramme?.title || 'Programme' });
+      setPreviewShow('preview');
+    } finally {
+      setPresentingItemId(null);
+    }
+  };
 
   const presentItem = async (item: ProgrammeItem) => {
     if (item.kind === 'ticker') {
@@ -69,12 +117,7 @@ export function DashboardPage() {
     }
     setPresentingItemId(item.id);
     try {
-      const data = useAppStore.getState().data;
-      const slides = await slidesForProgrammeItem(
-        item,
-        data,
-        useBibleStore.getState().translationId,
-      );
+      const slides = await loadItemSlides(item);
       if (slides.length === 0) {
         toast(
           `No presentable content found for "${item.title}". Add it in the library first.`,
@@ -86,9 +129,28 @@ export function DashboardPage() {
         .getState()
         .presentSlides(slides, item.title || activeProgramme?.title || 'Programme');
       toast(`Now presenting: ${item.title}`);
+      setPreview(null);
+      setPreviewShow('live');
     } finally {
       setPresentingItemId(null);
     }
+  };
+
+  const sendPreviewLive = () => {
+    if (!preview) return;
+    useLiveStore.getState().presentSlides(preview.slides, preview.title, preview.index);
+    setPreview(null);
+    setPreviewShow('live');
+    toast(`Now presenting: ${preview.title}`);
+  };
+
+  const changePreviewSlide = (delta: number) => {
+    setPreview((current) => {
+      if (!current) return current;
+      const nextIndex = Math.max(0, Math.min(current.slides.length - 1, current.index + delta));
+      return { ...current, index: nextIndex };
+    });
+    setPreviewShow('preview');
   };
 
   const showSpeakerLowerThird = (id: string) => {
@@ -97,36 +159,68 @@ export function DashboardPage() {
     useLiveStore.getState().showLowerThird(speaker);
     toast(`Lower third: ${speaker.name}`);
     setSpeakerId(speaker.id);
+    setPreviewLowerThirdId(null);
   };
+
+  const previewSpeakerLowerThird = (id: string) => {
+    if (!id) {
+      setPreviewLowerThirdId(null);
+      return;
+    }
+    setSpeakerId(id);
+    setPreviewLowerThirdId(id);
+    setPreviewShow('preview');
+  };
+
+  const clearAll = () => {
+    useLiveStore.getState().stop();
+    useLiveStore.getState().clearLowerThird();
+    setPreview(null);
+    setPreviewLowerThirdId(null);
+    setPreviewShow('live');
+    toast('All broadcast output cleared.');
+  };
+
+  const nothingToClear = queue.length === 0 && !lowerThird.visible && !previewing;
 
   return (
     <div className="page">
-      <PageHeader
-        title="Control Dashboard"
-        subtitle="Run the live presentation, follow the service programme and send content to the audience output."
-        actions={
-          <>
-            <Button
-              icon="external"
-              onClick={() => openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)}
-            >
-              Open output
-            </Button>
-            <Button
-              icon="maximize"
-              onClick={() => openOutputWindow(true, useAppStore.getState().data.settings.relayUrl)}
-            >
-              Full-screen output
-            </Button>
-          </>
-        }
-      />
-
-      <div className="dash-grid">
-        <div className="col col-gap-lg">
-          <Card className="flush" style={{ padding: 16 }}>
-            <div className="row-between" style={{ marginBottom: 10 }}>
-              <div className="row">
+      <div className="dock-grid">
+        <div className="dock-col">
+          <section className="dock-panel" aria-label="Live preview">
+            <div className="dock-preview-head">
+              <span className="dock-panel-title" style={{ margin: 0 }}>
+                16:9 Preview ·{' '}
+                {showLiveInPreview
+                  ? previewing
+                    ? 'Current output'
+                    : 'Live'
+                  : 'Preview (not live)'}
+              </span>
+              <div className="row" style={{ gap: 4 }}>
+                {previewing && (
+                  <>
+                    <Button
+                      size="sm"
+                      icon={showLiveInPreview ? 'eye' : 'eyeOff'}
+                      onClick={() => setPreviewShow(showLiveInPreview ? 'preview' : 'live')}
+                    >
+                      {showLiveInPreview ? 'Show preview' : 'Show live'}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon="x"
+                      onClick={() => {
+                        setPreview(null);
+                        setPreviewLowerThirdId(null);
+                        setPreviewShow('live');
+                      }}
+                    >
+                      Discard
+                    </Button>
+                  </>
+                )}
                 <Badge
                   tone={
                     mode === 'live' && queue.length > 0
@@ -138,87 +232,191 @@ export function DashboardPage() {
                 >
                   {modeLabel(mode)}
                 </Badge>
-                <span className="small muted">
-                  {sourceTitle || 'No presentation loaded'}
-                  {queue.length > 0 ? ` · Slide ${index + 1} of ${queue.length}` : ''}
-                </span>
               </div>
-              <span className="tiny dim">Shortcuts: ← → · B blank · H hide · F full screen</span>
             </div>
             <div className="live-frame">
-              <PresentationStage state={liveState} variant="preview" />
-              {mode === 'hidden' && (
+              <PresentationStage state={displayState} variant="preview" />
+              {showLiveInPreview && mode === 'hidden' && (
                 <div className="live-frame-overlay">
                   <Badge tone="neutral" icon="eyeOff">
                     Output hidden
                   </Badge>
                 </div>
               )}
+              {!showLiveInPreview && (
+                <div className="live-frame-overlay">
+                  <Badge tone="gold" icon="eye">
+                    Preview · not live
+                  </Badge>
+                </div>
+              )}
             </div>
-            <LiveControls />
-            {queue.length === 0 && (
-              <p className="small muted" style={{ marginTop: 10 }}>
-                Nothing is queued. Open the{' '}
-                <Link to="/programme" style={{ color: 'var(--gold)' }}>
-                  service programme
-                </Link>
-                , a{' '}
-                <Link to="/presentations" style={{ color: 'var(--gold)' }}>
-                  presentation
-                </Link>{' '}
-                or a library item and choose Present.
-              </p>
+            {previewing && !showLiveInPreview ? (
+              <div className="control-bar" role="group" aria-label="Preview controls">
+                <Button
+                  icon="chevronLeft"
+                  disabled={!preview || preview.index <= 0}
+                  onClick={() => changePreviewSlide(-1)}
+                >
+                  Prev
+                </Button>
+                <span className="small muted" style={{ minWidth: 48, textAlign: 'center' }}>
+                  {preview ? `${preview.index + 1} / ${preview.slides.length}` : 'Lower third'}
+                </span>
+                <Button
+                  icon="chevronRight"
+                  disabled={!preview || preview.index >= preview.slides.length - 1}
+                  onClick={() => changePreviewSlide(1)}
+                >
+                  Next
+                </Button>
+                {preview && (
+                  <Button variant="primary" icon="play" onClick={sendPreviewLive}>
+                    Send to output
+                  </Button>
+                )}
+                {previewSpeaker && (
+                  <Button
+                    variant="primary"
+                    icon="user"
+                    onClick={() => showSpeakerLowerThird(previewSpeaker.id)}
+                  >
+                    Show lower third
+                  </Button>
+                )}
+                <span className="tiny dim truncate grow">{slidesTitle}</span>
+              </div>
+            ) : (
+              <LiveControls />
             )}
-          </Card>
+          </section>
 
-          <Card
-            title="Current service programme"
-            description="Send any programme item live with one click."
-            actions={
-              <>
+          <div>
+            <div className={`dock-output-row${mode === 'live' && queue.length > 0 ? ' live' : ''}`}>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <small>On screen</small>
+                <b title={sourceTitle || 'Nothing'}>
+                  {mode === 'live' && queue.length > 0
+                    ? `${sourceTitle || 'Presentation'}${queue.length > 1 ? ` · ${index + 1}/${queue.length}` : ''}`
+                    : 'Nothing'}
+                </b>
+              </div>
+              <div className="row-actions">
+                <Button
+                  size="sm"
+                  disabled={mode === 'hidden'}
+                  icon="eyeOff"
+                  title="Hide the presentation (transparent output) — H"
+                  onClick={() => useLiveStore.getState().hide()}
+                >
+                  Hide
+                </Button>
+                <Button
+                  size="sm"
+                  variant={mode === 'blank' ? 'primary' : 'secondary'}
+                  icon="stop"
+                  title="Blank screen — B"
+                  disabled={queue.length === 0 && mode !== 'blank'}
+                  onClick={() => useLiveStore.getState().toggleBlank()}
+                >
+                  {mode === 'blank' ? 'Unblank' : 'Blank'}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon="x"
+                  title="Clear the current slide queue"
+                  disabled={queue.length === 0}
+                  onClick={() => {
+                    useLiveStore.getState().stop();
+                    setPreview(null);
+                    toast('Presentation cleared.');
+                  }}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+
+            <div className={`dock-output-row${lowerThird.visible ? ' live' : ''}`}>
+              <div className="grow" style={{ minWidth: 0 }}>
+                <small>Lower third</small>
+                <b title={lowerThird.visible ? lowerThird.name : 'Nothing'}>
+                  {lowerThird.visible ? lowerThird.name || 'Speaker' : 'Nothing'}
+                </b>
+              </div>
+              <div className="row-actions">
+                <Button
+                  size="sm"
+                  disabled={!lowerThird.visible}
+                  icon="eyeOff"
+                  title="Hide the lower third"
+                  onClick={() => useLiveStore.getState().hideLowerThird()}
+                >
+                  Hide
+                </Button>
+                <Button
+                  size="sm"
+                  disabled={!lowerThird.visible}
+                  icon="x"
+                  title="Clear the active lower third"
+                  onClick={() => useLiveStore.getState().clearLowerThird()}
+                >
+                  Clear
+                </Button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="btn-clear-all"
+              disabled={nothingToClear}
+              onClick={clearAll}
+            >
+              Clear all
+            </button>
+          </div>
+
+          <section className="dock-panel" aria-label="Service programme">
+            <div className="dock-preview-head">
+              <span className="dock-panel-title" style={{ margin: 0 }}>
+                Service programme
+              </span>
+              <div className="row" style={{ gap: 4 }}>
                 <Button size="sm" icon="edit" onClick={() => navigate('/programme')}>
                   Manage
                 </Button>
-              </>
-            }
-          >
+              </div>
+            </div>
             {programmes.length === 0 ? (
-              <EmptyState
-                compact
-                icon="calendar"
-                title="No service programme yet"
-                message="Create a programme for Sunday service, midweek service, prayer meeting or a special event."
-                action={
-                  <Button variant="primary" icon="plus" onClick={() => navigate('/programme')}>
-                    Create programme
-                  </Button>
-                }
-              />
+              <p className="small muted">
+                No programme yet.{' '}
+                <Link to="/programme" style={{ color: 'var(--orange)' }}>
+                  Create a service programme
+                </Link>{' '}
+                to select and send items from here.
+              </p>
             ) : (
               <>
-                <div className="row" style={{ marginBottom: 12 }}>
-                  <label className="small muted" htmlFor="dashboard-programme">
-                    Active programme
-                  </label>
-                  <Select
-                    id="dashboard-programme"
-                    value={activeProgrammeId ?? ''}
-                    style={{ maxWidth: 340 }}
-                    onChange={(e) =>
-                      useAppStore.getState().setActiveProgramme(e.target.value || null)
-                    }
-                  >
-                    <option value="">— Select a programme —</option>
-                    {programmes.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.title} {p.date ? `· ${formatDate(p.date)}` : ''}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+                <Select
+                  id="dashboard-programme"
+                  aria-label="Active programme"
+                  value={activeProgrammeId ?? ''}
+                  style={{ marginBottom: 7 }}
+                  onChange={(e) =>
+                    useAppStore.getState().setActiveProgramme(e.target.value || null)
+                  }
+                >
+                  <option value="">— Select an active programme —</option>
+                  {programmes.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title} {p.date ? `· ${formatDate(p.date)}` : ''}
+                    </option>
+                  ))}
+                </Select>
                 {activeProgramme ? (
                   <>
-                    <div className="small muted" style={{ marginBottom: 8 }}>
+                    <div className="tiny dim" style={{ marginBottom: 6 }}>
                       {activeProgramme.title}
                       {activeProgramme.date ? ` · ${formatDate(activeProgramme.date)}` : ''}
                       {activeProgramme.startTime
@@ -229,82 +427,104 @@ export function DashboardPage() {
                       {activeProgramme.items.length === 1 ? '' : 's'}
                     </div>
                     {activeProgramme.items.length === 0 ? (
-                      <EmptyState
-                        compact
-                        icon="list"
-                        title="This programme is empty"
-                        message="Add sections, hymns, Bible readings, prayers and more in the programme editor."
-                      />
+                      <p className="small muted">
+                        This programme is empty. Add sections, hymns, Bible readings, prayers and
+                        more in the programme editor.
+                      </p>
                     ) : (
-                      <div className="list">
+                      <div>
                         {activeProgramme.items.map((item, itemIndex) => (
-                          <div className="programme-mini-item" key={item.id}>
+                          <div className="dock-programme-row" key={item.id}>
                             <span className="programme-mini-index">{itemIndex + 1}</span>
-                            <span className="item-kind-icon" style={{ width: 28, height: 28 }}>
-                              <Icon name={KIND_ICONS[item.kind]} size={15} />
-                            </span>
-                            <div className="grow">
-                              <div className="list-item-title truncate">{item.title}</div>
-                              {item.note && (
-                                <div className="list-item-sub truncate">{item.note}</div>
+                            <button
+                              type="button"
+                              className={`list-item grow${preview?.title === item.title ? ' dock-picked' : ''}`}
+                              title="Select to preview this item before sending it live"
+                              onClick={() => void previewItem(item)}
+                            >
+                              <span className="item-kind-icon" style={{ width: 24, height: 24 }}>
+                                <Icon name={programmeIcon(item)} size={13} />
+                              </span>
+                              <span className="grow" style={{ minWidth: 0 }}>
+                                <span
+                                  className="list-item-title truncate"
+                                  style={{ display: 'block' }}
+                                >
+                                  {item.title}
+                                </span>
+                                {item.note && (
+                                  <span
+                                    className="list-item-sub truncate"
+                                    style={{ display: 'block' }}
+                                  >
+                                    {item.note}
+                                  </span>
+                                )}
+                              </span>
+                            </button>
+                            <span className="mini">
+                              {item.kind === 'speaker' && item.refId && (
+                                <Button
+                                  size="sm"
+                                  icon="user"
+                                  title="Preview this speaker's lower third"
+                                  onClick={() => previewSpeakerLowerThird(item.refId as string)}
+                                >
+                                  Card
+                                </Button>
                               )}
-                            </div>
-                            {item.kind === 'speaker' && item.refId && (
                               <Button
                                 size="sm"
-                                icon="user"
-                                title="Show this speaker as a lower third"
-                                onClick={() => showSpeakerLowerThird(item.refId as string)}
+                                variant="primary"
+                                icon={item.kind === 'ticker' ? 'radio' : 'play'}
+                                disabled={presentingItemId === item.id}
+                                title={
+                                  item.kind === 'ticker'
+                                    ? tickerEnabled
+                                      ? 'Stop the ticker'
+                                      : 'Start the ticker'
+                                    : 'Send this item to the output'
+                                }
+                                onClick={() => void presentItem(item)}
                               >
-                                Lower third
+                                {item.kind === 'ticker'
+                                  ? tickerEnabled
+                                    ? 'Stop'
+                                    : 'Ticker'
+                                  : presentingItemId === item.id
+                                    ? '…'
+                                    : 'Show'}
                               </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              icon={item.kind === 'ticker' ? 'radio' : 'play'}
-                              variant="primary"
-                              disabled={presentingItemId === item.id}
-                              onClick={() => void presentItem(item)}
-                            >
-                              {item.kind === 'ticker'
-                                ? tickerEnabled
-                                  ? 'Stop ticker'
-                                  : 'Start ticker'
-                                : presentingItemId === item.id
-                                  ? 'Loading…'
-                                  : 'Present'}
-                            </Button>
+                            </span>
                           </div>
                         ))}
                       </div>
                     )}
                   </>
                 ) : (
-                  <EmptyState
-                    compact
-                    icon="calendar"
-                    title="Select an active programme"
-                    message="Choose a programme above to see its items here."
-                  />
+                  <p className="small muted">Choose a programme above to list its items.</p>
                 )}
               </>
             )}
-          </Card>
+          </section>
         </div>
 
-        <div className="col col-gap-lg">
-          <Card
-            title="Up next"
-            description={
-              nextSlide ? 'The slide that follows the current one.' : 'No further slides queued.'
-            }
-          >
+        <div className="dock-col">
+          <section className="dock-panel" aria-label="Up next">
+            <div className="dock-preview-head">
+              <span className="dock-panel-title" style={{ margin: 0 }}>
+                Up next
+              </span>
+              <span className="tiny dim">
+                {nextSlide ? `After slide ${index + 1}/${queue.length}` : 'Nothing queued'}
+              </span>
+            </div>
             {nextSlide ? (
               <>
                 <div className="stage-frame">
                   <SlidePreview slide={nextSlide} />
                 </div>
-                <p className="small muted" style={{ marginTop: 8 }}>
+                <p className="small muted" style={{ marginTop: 6 }}>
                   {nextSlide.title ||
                     nextSlide.reference ||
                     nextSlide.body?.slice(0, 80) ||
@@ -312,24 +532,22 @@ export function DashboardPage() {
                 </p>
               </>
             ) : (
-              <EmptyState compact icon="slides" title="Nothing queued next" />
+              <p className="small muted" style={{ margin: 0 }}>
+                Nothing queued next. Present an item from a library or the programme.
+              </p>
             )}
-          </Card>
+          </section>
 
-          <Card
-            title="OBS Studio"
-            description={
-              obs.status === 'connected'
-                ? `Connected${obs.obsVersion ? ` to OBS ${obs.obsVersion}` : ''}${obs.sceneName ? ` · scene "${obs.sceneName}"` : ''}`
-                : 'Optional — SHILOH also works in a normal browser window.'
-            }
-            actions={
+          <section className="dock-panel" aria-label="OBS Studio">
+            <div className="dock-preview-head">
+              <span className="dock-panel-title" style={{ margin: 0 }}>
+                OBS Studio
+              </span>
               <Button size="sm" icon="settings" onClick={() => navigate('/settings')}>
-                Settings
+                Setup
               </Button>
-            }
-          >
-            <div className="obs-status-row" style={{ marginBottom: 10 }}>
+            </div>
+            <div className="obs-status-row" style={{ marginBottom: 7 }}>
               <span
                 className={`status-dot${
                   obs.status === 'connected'
@@ -339,29 +557,46 @@ export function DashboardPage() {
                       : ''
                 }`}
               />
-              <span className="grow">
+              <span className="grow tiny">
                 {obs.status === 'connected'
                   ? obs.sourceReady
-                    ? 'Browser source ready'
-                    : 'Connected · browser source not created yet'
+                    ? `Connected${obs.sceneName ? ` · ${obs.sceneName}` : ''}`
+                    : 'Connected · no browser source yet'
                   : obs.status === 'connecting'
                     ? 'Connecting to OBS…'
                     : obs.status === 'reconnecting'
                       ? 'Reconnecting to OBS…'
-                      : 'Not connected'}
+                      : 'Not connected — optional'}
               </span>
             </div>
             {obs.error && <Notice tone="error">{obs.error}</Notice>}
             <div className="toolbar">
               {obs.status === 'connected' ? (
                 <>
-                  <Button size="sm" icon="radio" onClick={() => void obs.ensureSource(true)}>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon="radio"
+                    title="Create or update the browser source in the current OBS scene"
+                    onClick={() =>
+                      void obs.ensureSource(true).then((ok) => {
+                        if (!ok)
+                          toast('OBS action failed. Check the connection in Setup.', 'error');
+                      })
+                    }
+                  >
                     Send to OBS
                   </Button>
                   <Button
                     size="sm"
                     icon={obs.sourceVisible ? 'eyeOff' : 'eye'}
-                    onClick={() => void obs.setSourceVisible(!obs.sourceVisible)}
+                    title="Show or hide the OBS browser source"
+                    onClick={() =>
+                      void obs.setSourceVisible(!obs.sourceVisible).then((ok) => {
+                        if (!ok)
+                          toast('OBS action failed. Check the connection in Setup.', 'error');
+                      })
+                    }
                   >
                     {obs.sourceVisible ? 'Hide in OBS' : 'Show in OBS'}
                   </Button>
@@ -378,41 +613,67 @@ export function DashboardPage() {
                   variant="primary"
                   icon="radio"
                   disabled={obs.status === 'connecting' || obs.status === 'reconnecting'}
-                  onClick={() => void obs.connect()}
+                  onClick={() =>
+                    void obs.connect().then(() => {
+                      const state = useObsStore.getState();
+                      if (state.status === 'disconnected' && state.error) {
+                        toast(state.error, 'error');
+                      }
+                    })
+                  }
                 >
                   Connect to OBS
                 </Button>
               )}
+              <Button
+                size="sm"
+                icon="external"
+                onClick={() =>
+                  openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)
+                }
+              >
+                Output
+              </Button>
+              <Button
+                size="sm"
+                icon="maximize"
+                onClick={() =>
+                  openOutputWindow(true, useAppStore.getState().data.settings.relayUrl)
+                }
+              >
+                Full screen
+              </Button>
             </div>
             {obs.lastMessage && (
-              <p className="tiny muted" style={{ marginTop: 8 }}>
+              <p className="tiny muted" style={{ marginTop: 6 }}>
                 {obs.lastMessage}
               </p>
             )}
-          </Card>
+          </section>
 
-          <Card
-            title="Lower third"
-            description="Show a speaker name, title and photo over the presentation."
-          >
+          <section className="dock-panel" aria-label="Lower third">
+            <div className="dock-preview-head">
+              <span className="dock-panel-title" style={{ margin: 0 }}>
+                Lower third · speaker card
+              </span>
+              <Button size="sm" icon="user" onClick={() => navigate('/speakers')}>
+                Speakers
+              </Button>
+            </div>
             {speakers.length === 0 ? (
-              <EmptyState
-                compact
-                icon="user"
-                title="No speakers saved"
-                message="Add speakers and photos in the Speakers library."
-                action={
-                  <Button size="sm" onClick={() => navigate('/speakers')}>
-                    Open speakers
-                  </Button>
-                }
-              />
+              <p className="small muted" style={{ margin: 0 }}>
+                No speakers saved.{' '}
+                <Link to="/speakers" style={{ color: 'var(--orange)' }}>
+                  Add a speaker
+                </Link>{' '}
+                with name, title and photo.
+              </p>
             ) : (
-              <div className="col">
+              <div className="col" style={{ gap: 6 }}>
                 <Select
                   aria-label="Choose speaker"
                   value={speakerId}
-                  onChange={(e) => setSpeakerId(e.target.value)}
+                  onChange={(e) => previewSpeakerLowerThird(e.target.value)}
                 >
                   <option value="">— Choose speaker —</option>
                   {speakers.map((s) => (
@@ -425,12 +686,21 @@ export function DashboardPage() {
                 <div className="toolbar">
                   <Button
                     size="sm"
+                    icon="eye"
+                    disabled={!speakerId}
+                    title="Preview this speaker card in the 16:9 preview"
+                    onClick={() => previewSpeakerLowerThird(speakerId)}
+                  >
+                    Preview
+                  </Button>
+                  <Button
+                    size="sm"
                     variant="primary"
                     icon="user"
                     disabled={!speakerId}
                     onClick={() => showSpeakerLowerThird(speakerId)}
                   >
-                    Show lower third
+                    Show
                   </Button>
                   <Button
                     size="sm"
@@ -444,24 +714,29 @@ export function DashboardPage() {
                 <p className="tiny dim">
                   {lowerThird.visible
                     ? `Showing: ${lowerThird.name}`
-                    : 'Lower third is hidden. Configure its elements in Speakers.'}
+                    : 'Lower third hidden. Style and elements are configured in Speakers.'}
                 </p>
               </div>
             )}
-          </Card>
+          </section>
         </div>
       </div>
-
-      <Card title="Presentation libraries" description="Jump straight to any library or tool.">
-        <div className="quick-links">
-          {QUICK_LINKS.map((link) => (
-            <Link key={link.to} to={link.to} className="quick-link">
-              <Icon name={link.icon} size={18} />
-              <span>{link.label}</span>
-            </Link>
-          ))}
-        </div>
-      </Card>
     </div>
   );
+}
+
+function programmeIcon(item: ProgrammeItem) {
+  const icons = {
+    section: 'list',
+    hymn: 'music',
+    bible: 'book',
+    prayer: 'pray',
+    sermon: 'mic',
+    announcement: 'megaphone',
+    testimony: 'heart',
+    speaker: 'user',
+    ticker: 'radio',
+    custom: 'notes',
+  } as const;
+  return icons[item.kind];
 }

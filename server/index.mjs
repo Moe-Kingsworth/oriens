@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * SHILOH production server.
+ * ORIENS production server.
  *
  * Serves the built static application from ./dist and attaches the live relay
  * (WebSocket at /live and media upload cache at /live/media/:id). This lets an
@@ -39,7 +39,7 @@ const MIME = {
 };
 
 if (!fs.existsSync(path.join(distDir, 'index.html'))) {
-  console.error('SHILOH: no production build found in dist/. Run "npm run build" first.');
+  console.error('ORIENS: no production build found in dist/. Run "npm run build" first.');
   process.exit(1);
 }
 
@@ -102,7 +102,7 @@ const server = http.createServer((req, res) => {
 relay = attachLiveRelay(server);
 
 server.listen(port, host, () => {
-  console.log(`SHILOH is running at http://${host}:${port}/`);
+  console.log(`ORIENS is running at http://${host}:${port}/`);
   console.log(`OBS Browser Source URL: http://${host}:${port}/#/output`);
 });
 

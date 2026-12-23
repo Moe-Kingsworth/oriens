@@ -2,9 +2,11 @@ import type { AppData, BibleTranslation, Hymn, MediaAsset } from '../types';
 import { readBlobArrayBuffer } from './bytes';
 import { newId, nowIso } from './id';
 import { normalizeAppData } from './storage/normalize';
-import type { ShilohRepository } from './storage/repository';
+import type { OriensRepository } from './storage/repository';
 
-export const BACKUP_APP_ID = 'shiloh';
+export const BACKUP_APP_ID = 'oriens';
+/** Backups exported by the previous SHILOH name remain importable. */
+export const LEGACY_BACKUP_APP_IDS = ['shiloh'];
 export const BACKUP_KIND = 'backup';
 export const BACKUP_VERSION = 1;
 export const HYMN_COLLECTION_KIND = 'hymn-collection';
@@ -64,7 +66,7 @@ export function dataUrlToBlob(dataUrl: string, fallbackMime = 'application/octet
  */
 export async function exportBackup(
   data: AppData,
-  repo: ShilohRepository,
+  repo: OriensRepository,
   options: BackupOptions = {},
 ): Promise<{ backup: BackupFile; json: string }> {
   const includeMedia = options.includeMedia ?? true;
@@ -119,7 +121,7 @@ export interface BackupImportResult {
 /** Validate and restore a backup, saving media blobs and translations. */
 export async function importBackup(
   text: string,
-  repo: ShilohRepository,
+  repo: OriensRepository,
 ): Promise<BackupImportResult> {
   let parsed: unknown;
   try {
@@ -130,8 +132,8 @@ export async function importBackup(
   if (!parsed || typeof parsed !== 'object')
     throw new Error('The backup file is empty or invalid.');
   const obj = parsed as Partial<BackupFile>;
-  if (obj.app !== BACKUP_APP_ID || obj.kind !== BACKUP_KIND) {
-    throw new Error('This is not a SHILOH backup file.');
+  if (!isAcceptedAppId(obj.app) || obj.kind !== BACKUP_KIND) {
+    throw new Error('This is not an ORIENS backup file.');
   }
   if (obj.version !== BACKUP_VERSION) {
     throw new Error(`Unsupported backup version: ${String(obj.version)}`);
@@ -247,8 +249,12 @@ function normalizeHymnInput(raw: unknown): Hymn | null {
   };
 }
 
+function isAcceptedAppId(app: unknown): boolean {
+  return app === BACKUP_APP_ID || LEGACY_BACKUP_APP_IDS.includes(String(app));
+}
+
 /**
- * Parse an exported hymn collection (SHILOH format, or a plain array of hymn
+ * Parse an exported hymn collection (ORIENS format, or a plain array of hymn
  * objects with title/verses/refrain). Imported hymns get fresh ids.
  */
 export function parseHymnCollection(text: string): { hymns: Hymn[]; skipped: number } {
@@ -263,8 +269,8 @@ export function parseHymnCollection(text: string): { hymns: Hymn[]; skipped: num
     rawList = parsed;
   } else if (parsed && typeof parsed === 'object') {
     const obj = parsed as Partial<HymnCollectionFile>;
-    if (obj.app && obj.app !== BACKUP_APP_ID) {
-      throw new Error('This file is not a SHILOH hymn collection.');
+    if (obj.app && !isAcceptedAppId(obj.app)) {
+      throw new Error('This file is not an ORIENS hymn collection.');
     }
     if (!Array.isArray(obj.hymns)) {
       throw new Error('The file does not contain a "hymns" list.');

@@ -1,5 +1,8 @@
 /* ==========================================================================
-   SHILOH presentation stage — audience output & previews
+   ORIENS presentation stage — audience output & previews
+   Broadcast graphics restored from the supplied OBS dock reference:
+   dark red/plum/ember backgrounds, Anton titles, Space Mono labels,
+   gold/orange/red accents and the lower-third visual language.
    All sizes are design-resolution pixels (base 1920×1080), scaled by Stage.
    ========================================================================== */
 
@@ -14,7 +17,7 @@
 }
 
 .stage-viewport-preview {
-  background: #04070c;
+  background: repeating-conic-gradient(#2a211e 0 25%, #221a18 0 50%) 0 0 / 16px 16px;
 }
 
 .stage-viewport-output {
@@ -31,7 +34,14 @@
   top: 0;
   left: 0;
   overflow: hidden;
-  background: #000;
+  background: #15100f;
+  font-family:
+    'Plus Jakarta Sans',
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
 }
 
 .stage-canvas.stage-mode-hidden {
@@ -55,10 +65,58 @@
   box-sizing: border-box;
   overflow-wrap: anywhere;
   word-break: break-word;
+  color: #fff;
+  animation: slide-enter 0.5s ease both;
+}
+
+@keyframes slide-enter {
+  from {
+    opacity: 0;
+    transform: translateX(2.5%);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 .slide-blank {
   background: #000;
+  animation: none;
+}
+
+/* Broadcast graphic backgrounds from the supplied reference. */
+.slide.slide-bg-b1 {
+  background-color: #f4eadd;
+  background-image:
+    radial-gradient(40% 50% at 85% 30%, #ffd648, transparent 70%),
+    radial-gradient(50% 60% at 105% 95%, #e0231f, transparent 70%),
+    radial-gradient(50% 50% at 0 0, #fff, transparent 70%),
+    linear-gradient(120deg, #f4eadd, #f1a66b 62%, #c4231f);
+  color: #2a0c0a;
+}
+
+.slide.slide-bg-b2 {
+  background-image:
+    radial-gradient(40% 60% at 80% 30%, rgba(222, 96, 78, 0.55), transparent 70%),
+    linear-gradient(135deg, #2a0608, #4d0a10);
+}
+
+.slide.slide-bg-b3 {
+  background-image:
+    radial-gradient(40% 60% at 20% 90%, rgba(255, 150, 80, 0.35), transparent 70%),
+    linear-gradient(160deg, #c2121f, #5a0a12);
+}
+
+.slide.slide-bg-b4 {
+  background-image:
+    radial-gradient(40% 60% at 80% 20%, rgba(200, 60, 120, 0.4), transparent 70%),
+    linear-gradient(135deg, #2c1030, #12080e);
+}
+
+.slide.slide-bg-b5 {
+  background-image: linear-gradient(150deg, #ffdc7a, #ff9d1a);
+  color: #2a0c0a;
 }
 
 .slide-background {
@@ -77,7 +135,7 @@
 .slide-background-scrim {
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.5));
+  background: linear-gradient(180deg, rgba(21, 16, 15, 0.35), rgba(21, 16, 15, 0.55));
 }
 
 .slide-content {
@@ -85,6 +143,7 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
+  justify-content: inherit;
   gap: 0.34em;
   width: 100%;
   max-height: 100%;
@@ -103,6 +162,16 @@
   flex-direction: column;
   gap: 0.32em;
   min-width: 0;
+  width: 100%;
+}
+
+.slide-layout-title .slide-text {
+  align-items: center;
+  text-align: inherit;
+}
+
+.slide-layout-scripture .slide-text {
+  align-items: center;
 }
 
 .slide-inline-media {
@@ -122,23 +191,32 @@
 }
 
 .slide-kicker {
+  font-family: 'Space Mono', ui-monospace, monospace;
   font-size: 0.36em;
   font-weight: 700;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.18em;
   text-transform: uppercase;
   line-height: 1.35;
+  color: #ffd24a;
+}
+
+.slide-bg-b1 .slide-kicker,
+.slide-bg-b5 .slide-kicker {
+  color: #b3200f;
 }
 
 .slide-title {
+  font-family: 'Anton', 'Arial Narrow', Impact, sans-serif;
   font-size: 1.16em;
-  font-weight: 700;
-  line-height: 1.18;
-  letter-spacing: -0.005em;
+  font-weight: 400;
+  line-height: 1.06;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
 }
 
 .slide-layout-title .slide-title {
-  font-size: 1.46em;
-  line-height: 1.15;
+  font-size: 1.65em;
+  line-height: 1;
 }
 
 .slide-layout-title .slide-kicker {
@@ -146,28 +224,90 @@
 }
 
 .slide-layout-title .slide-body {
-  font-size: 0.54em;
-  opacity: 0.85;
-  line-height: 1.5;
+  font-size: 0.5em;
+  font-weight: 700;
+  opacity: 0.9;
+  line-height: 1.45;
 }
 
 .slide-layout-title .slide-footer {
   font-size: 0.38em;
 }
 
+.slide-layout-announcement .slide-title,
+.slide-layout-content .slide-title,
+.slide-layout-prayer .slide-title {
+  background: linear-gradient(180deg, #ffd24a, #ff7a2f);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.slide-bg-b1 .slide-title {
+  background: linear-gradient(180deg, #e0301f, #9e101c);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 .slide-reference {
+  font-family: 'Space Mono', ui-monospace, monospace;
   font-size: 0.58em;
   font-weight: 700;
   line-height: 1.25;
-  letter-spacing: 0.015em;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.slide-layout-scripture .slide-text {
+  gap: 0.45em;
+}
+
+.slide-layout-scripture .slide-body {
+  order: 2;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-weight: 800;
+  font-size: 1.05em;
+  line-height: 1.3;
+  max-width: 88%;
+  letter-spacing: -0.01em;
+}
+
+.slide-layout-scripture .slide-body > :first-child::before {
+  content: '\201C';
+}
+
+.slide-layout-scripture .slide-body > :last-child::after {
+  content: '\201D';
+}
+
+.slide-layout-scripture .slide-kicker {
+  order: 1;
 }
 
 .slide-layout-scripture .slide-reference {
-  margin-bottom: 0.08em;
+  display: inline-block;
+  order: 3;
+  margin-top: 0.7em;
+  margin-bottom: 0;
+  padding: 0.32em 1.5em;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffd24a !important;
+  font-size: 0.52em;
 }
 
 .slide-layout-scripture:not(:has(.slide-body)) .slide-reference {
   font-size: 1.05em;
+  order: 1;
+  margin-top: 0;
+  padding: 0.4em 1.6em;
+}
+
+.slide-layout-scripture .slide-footer {
+  order: 4;
+  margin-top: 0.8em;
+  opacity: 0.8;
 }
 
 .slide-body {
@@ -175,14 +315,107 @@
   min-width: 0;
 }
 
+/* Prayer: label, gold tag, bold intercession text. */
+.slide-layout-prayer .slide-kicker {
+  font-size: 0.4em;
+}
+
+.slide-layout-prayer .slide-title {
+  align-self: flex-start;
+  display: inline-block;
+  padding: 0.4em 1em 0.4em 1.2em;
+  background: #ffb02e;
+  background-clip: border-box;
+  -webkit-background-clip: border-box;
+  color: #2a0c0a;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 0.5em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  clip-path: polygon(0 0, 100% 0, 93% 100%, 0 100%);
+  text-transform: uppercase;
+}
+
+.slide-layout-prayer .slide-body {
+  font-weight: 800;
+  font-size: 1.08em;
+  line-height: 1.28;
+  max-width: 92%;
+}
+
+.slide-layout-prayer .slide-reference {
+  display: inline-block;
+  align-self: flex-start;
+  padding: 0.25em 0.9em;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffd24a !important;
+  margin-bottom: 0.3em;
+}
+
+/* Hymn: tag + bold sung lines. */
+.slide-layout-hymn .slide-footer {
+  order: 1;
+  display: inline-block;
+  align-self: center;
+  margin: 0 0 0.8em;
+  padding: 0.34em 1.6em 0.34em 1.2em;
+  background: #ffb02e;
+  color: #2a0c0a;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 0.5em;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  clip-path: polygon(0 0, 100% 0, 93% 100%, 0 100%);
+  text-transform: uppercase;
+  opacity: 1;
+}
+
+.slide-layout-hymn .slide-kicker {
+  order: 2;
+  font-size: 0.34em;
+  opacity: 0.85;
+  margin-bottom: 0.5em;
+}
+
+.slide-layout-hymn .slide-body {
+  order: 3;
+  font-weight: 800;
+  font-size: 1.08em;
+  line-height: 1.45;
+  max-width: 90%;
+}
+
+/* Announcement / content body sizing. */
+.slide-layout-announcement .slide-body,
+.slide-layout-content .slide-body {
+  font-weight: 700;
+  font-size: 0.82em;
+  line-height: 1.48;
+  max-width: 82%;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.slide-layout-content .slide-title {
+  font-size: 1.3em;
+}
+
+.slide-layout-announcement .slide-body {
+  margin-top: 0.4em;
+}
+
 .slide-footer {
+  font-family: 'Space Mono', ui-monospace, monospace;
   font-size: 0.36em;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  opacity: 0.72;
+  opacity: 0.85;
   margin-top: 0.3em;
   line-height: 1.4;
+  color: #ffb347;
 }
 
 /* Markdown body blocks */
@@ -230,7 +463,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #05070c;
+  background: #0d0808;
   overflow: hidden;
 }
 
@@ -260,14 +493,15 @@
   align-items: baseline;
   gap: 0.5em;
   padding: 0.42em 0.85em;
-  background: rgba(5, 7, 12, 0.8);
-  border-left: 0.14em solid #f0b429;
+  background: rgba(26, 5, 5, 0.85);
+  border-left: 0.14em solid #ff7a2f;
   border-radius: 0.12em;
   line-height: 1.3;
   z-index: 2;
 }
 
 .slide-media-kicker {
+  font-family: 'Space Mono', ui-monospace, monospace;
   font-size: 0.52em;
   font-weight: 700;
   letter-spacing: 0.14em;
@@ -321,13 +555,14 @@
 }
 
 /* ------------------------------- Lower third ------------------------------ */
+/* Adapted from the supplied reference `.l3` pastor card. */
 
 .lower-third {
   position: absolute;
   z-index: 15;
-  left: 56px;
-  right: 56px;
-  bottom: 76px;
+  left: 5%;
+  right: 5%;
+  bottom: 4.2%;
   display: flex;
   pointer-events: none;
 }
@@ -350,34 +585,40 @@
   gap: 0.55em;
   color: var(--lt-color);
   font-size: var(--lt-font-size);
-  max-width: 82%;
-  padding: 0.45em 0.95em 0.45em 0.55em;
+  max-width: 66%;
+  padding: 0.42em 0.95em 0.42em 0.42em;
   border-radius: var(--lt-radius);
-  background: var(--lt-bg);
+  background-color: var(--lt-bg);
+  background-image: linear-gradient(90deg, rgba(26, 5, 5, 0.95), rgba(70, 8, 14, 0.92));
   border-left: 0.14em solid var(--lt-accent);
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.38);
-  animation: lt-in 0.45s ease-out;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.5);
+  animation: lt-in 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
   box-sizing: border-box;
 }
 
 @keyframes lt-in {
   from {
     opacity: 0;
-    transform: translateY(18px);
+    transform: translateX(-0.8em);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .lt-photo {
   width: 2.25em;
   height: 2.25em;
-  border-radius: calc(var(--lt-radius) * 0.7);
+  border-radius: 50%;
   overflow: hidden;
   flex: none;
-  background: rgba(255, 255, 255, 0.12);
+  background: #3a0b0e;
+  border: 0.08em solid #ffb02e;
+  display: grid;
+  place-items: center;
+  font-family: 'Anton', Impact, sans-serif;
+  color: #ffd24a;
 }
 
 .lt-photo img,
@@ -391,14 +632,17 @@
 .lt-body {
   display: flex;
   flex-direction: column;
-  gap: 0.02em;
+  align-items: flex-start;
+  gap: 0.04em;
   min-width: 0;
 }
 
 .lt-name {
+  font-family: 'Anton', 'Arial Narrow', Impact, sans-serif;
+  font-weight: 400;
+  text-transform: uppercase;
   font-size: 1em;
-  font-weight: 700;
-  line-height: 1.16;
+  line-height: 1.05;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -406,17 +650,26 @@
 }
 
 .lt-title {
-  font-size: 0.58em;
-  font-weight: 600;
+  font-family: 'Space Mono', ui-monospace, monospace;
+  font-size: 0.34em;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
   color: var(--lt-title-color);
-  line-height: 1.28;
+  line-height: 1.35;
 }
 
 .lt-desc {
-  font-size: 0.48em;
-  opacity: 0.86;
-  line-height: 1.32;
-  margin-top: 0.15em;
+  display: inline-block;
+  margin-top: 0.16em;
+  padding: 0.12em 0.5em;
+  border-radius: 0.18em;
+  background: linear-gradient(90deg, #ff7a2f, #d41f2b);
+  color: #fff;
+  font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+  font-size: 0.42em;
+  font-weight: 800;
+  line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -427,17 +680,16 @@
 .lower-third.lt-card .lt-panel {
   flex-direction: column;
   text-align: center;
-  padding: 0.7em 1.05em 0.62em;
+  padding: 0.62em 0.95em 0.55em;
   border-left: none;
   border-top: 0.12em solid var(--lt-accent);
-  gap: 0.38em;
+  gap: 0.32em;
 }
 
 .lower-third.lt-card .lt-photo {
   width: 2.5em;
   height: 2.5em;
   border-radius: 50%;
-  border: 0.08em solid var(--lt-accent);
 }
 
 .lower-third.lt-card .lt-body {
@@ -452,6 +704,7 @@
 /* Minimal layout */
 .lower-third.lt-minimal .lt-panel {
   background: transparent;
+  background-image: none;
   border-left: none;
   box-shadow: none;
   padding: 0.15em 0.1em;
@@ -477,9 +730,15 @@
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.82);
 }
 
+.lower-third.lt-minimal .lt-desc {
+  background: transparent;
+  padding-left: 0;
+}
+
 /* --------------------------------- Output --------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
+  .slide,
   .lower-third .lt-panel {
     animation: none;
   }

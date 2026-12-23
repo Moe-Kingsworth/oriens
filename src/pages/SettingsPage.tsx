@@ -31,7 +31,7 @@ import { SLIDE_LAYOUTS } from '../lib/slides/layouts';
 import { createSlide } from '../lib/slides/generate';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 
-type SettingsTab = 'appearance' | 'display' | 'overlays' | 'obs' | 'data';
+type SettingsTab = 'appearance' | 'display' | 'overlays' | 'output' | 'obs' | 'data';
 
 const SAMPLE_SLIDE: Slide = createSlide('scripture', {
   kicker: 'SUNDAY SERVICE',
@@ -63,6 +63,7 @@ export function SettingsPage() {
   const settings = useAppStore((s) => s.data.settings);
   const data = useAppStore((s) => s.data);
   const liveState = useLiveStore((s) => s.liveState);
+  const relayConnected = useLiveStore((s) => s.relayConnected);
   const obs = useObsStore();
   const [tab, setTab] = useState<SettingsTab>('appearance');
   const [includeMedia, setIncludeMedia] = useState(true);
@@ -85,7 +86,12 @@ export function SettingsPage() {
     () => ({
       ...liveState,
       mode: 'live' as const,
-      slide: liveState.mode === 'live' && liveState.slide ? liveState.slide : SAMPLE_SLIDE,
+      slide:
+        liveState.mode === 'live' && liveState.slide
+          ? liveState.slide
+          : settings.previewShowSample
+            ? SAMPLE_SLIDE
+            : null,
       ticker: liveState.ticker,
       lowerThird: liveState.lowerThird.visible
         ? liveState.lowerThird
@@ -94,7 +100,7 @@ export function SettingsPage() {
             visible: false,
           },
     }),
-    [liveState],
+    [liveState, settings.previewShowSample],
   );
 
   const copyOutputUrl = async () => {
@@ -113,7 +119,7 @@ export function SettingsPage() {
         includeMedia,
         includeTranslations,
       });
-      downloadTextFile(`shiloh-backup-${new Date().toISOString().slice(0, 10)}.json`, json);
+      downloadTextFile(`oriens-backup-${new Date().toISOString().slice(0, 10)}.json`, json);
       const skipped = backup.skippedMedia.length;
       toast(
         `Backup exported: ${backup.media.length} media file${backup.media.length === 1 ? '' : 's'}, ${backup.translations.length} translation${backup.translations.length === 1 ? '' : 's'}${skipped ? `, ${skipped} large/missing file${skipped === 1 ? '' : 's'} skipped` : ''}.`,
@@ -196,8 +202,9 @@ export function SettingsPage() {
               ariaLabel="Settings sections"
               options={[
                 { value: 'appearance', label: 'Appearance' },
-                { value: 'display', label: 'Display & layouts' },
-                { value: 'overlays', label: 'Lower third & ticker' },
+                { value: 'display', label: 'Display' },
+                { value: 'overlays', label: 'Lower 3rd & ticker' },
+                { value: 'output', label: 'Output & preview' },
                 { value: 'obs', label: 'OBS Studio' },
                 { value: 'data', label: 'Data & backup' },
               ]}
@@ -215,7 +222,7 @@ export function SettingsPage() {
                     icon="refresh"
                     onClick={() => {
                       useAppStore.getState().applyThemePreset('midnight');
-                      toast('Appearance reset to Midnight Worship.');
+                      toast('Appearance reset to Oriens Ember.');
                     }}
                   >
                     Reset theme
@@ -257,6 +264,24 @@ export function SettingsPage() {
 
               <Card title="Background & colours">
                 <div className="form-grid">
+                  <div className="span-2">
+                    <Field
+                      label="Broadcast background"
+                      hint="Oriens graphics uses the original red, orange, gold and dark broadcast panels per slide type, matching the supplied OBS dock design. Solid colour uses the background colour below."
+                    >
+                      <Segmented
+                        value={theme.backgroundStyle ?? 'broadcast'}
+                        onChange={(backgroundStyle) =>
+                          useAppStore.getState().updateTheme({ backgroundStyle })
+                        }
+                        ariaLabel="Broadcast background style"
+                        options={[
+                          { value: 'broadcast', label: 'Oriens graphics' },
+                          { value: 'solid', label: 'Solid colour' },
+                        ]}
+                      />
+                    </Field>
+                  </div>
                   <ColorField
                     label="Background colour"
                     value={theme.backgroundColor}
@@ -665,7 +690,7 @@ export function SettingsPage() {
             <>
               <Card
                 title="OBS WebSocket connection"
-                description="Optional integration with OBS Studio 28+ (WebSocket Server 5.x). SHILOH works fully without OBS."
+                description="Optional integration with OBS Studio 28+ (WebSocket Server 5.x). ORIENS works fully without OBS."
               >
                 <div className="col col-gap-lg">
                   <div className="form-grid">
@@ -720,7 +745,7 @@ export function SettingsPage() {
                           useAppStore.getState().updateObsSettings({ autoReconnect })
                         }
                         label="Reconnect automatically"
-                        description="If OBS closes, restarts or drops the connection, SHILOH retries with increasing back-off."
+                        description="If OBS closes, restarts or drops the connection, ORIENS retries with increasing back-off."
                       />
                     </div>
                   </div>
@@ -732,7 +757,7 @@ export function SettingsPage() {
                       connections to non-loopback hosts. Connect to OBS on this computer using{' '}
                       <code className="mono">127.0.0.1</code> or{' '}
                       <code className="mono">localhost</code> (supported in Chromium-based
-                      browsers), or run SHILOH locally over <code className="mono">http://</code>{' '}
+                      browsers), or run ORIENS locally over <code className="mono">http://</code>{' '}
                       with <code className="mono">npm start</code> to control OBS on another
                       computer.
                     </Notice>
@@ -807,6 +832,131 @@ export function SettingsPage() {
                       Refresh source
                     </Button>
                   </div>
+                  <Notice tone="info">
+                    <strong>Browser source:</strong> “{settings.obs.sourceName}” ·{' '}
+                    {settings.display.width} × {settings.display.height} (
+                    {settings.display.aspectRatio}) · output URL {getOutputUrl(settings.relayUrl)}.
+                    Use “Add / update browser source” below to create or update it in the current
+                    OBS scene.
+                  </Notice>
+                </div>
+              </Card>
+
+              <Card title="How to connect OBS Studio">
+                <ol
+                  className="small muted"
+                  style={{ margin: 0, paddingLeft: 20, lineHeight: 1.75 }}
+                >
+                  <li>
+                    Open the operator page. For an OBS Browser Source on a static deployment (e.g.
+                    Vercel), run the existing local relay (<code className="mono">npm start</code>,
+                    default port 4173; or <code className="mono">npm run dev</code>, port 5173) on
+                    the OBS computer and enter its address as the Live relay URL in Settings →
+                    Output & preview — for example <code className="mono">ws://127.0.0.1:4173</code>
+                    . The operator and the OBS output URL then share live state. Locally,{' '}
+                    <code className="mono">npm start</code> serves both the app and relay on the
+                    same origin.
+                  </li>
+                  <li>
+                    In OBS Studio open <strong>Tools → WebSocket Server Settings</strong>, enable
+                    the WebSocket server, and copy the port and password.
+                  </li>
+                  <li>
+                    Enter the address, port and password above and click{' '}
+                    <strong>Connect to OBS</strong>. The status indicator turns green.
+                  </li>
+                  <li>
+                    Click <strong>Add / update browser source</strong>. ORIENS creates (or updates)
+                    a Browser Source named “{settings.obs.sourceName}” in the current OBS scene,
+                    sized {settings.display.width} × {settings.display.height}, pointing at the
+                    output URL.
+                  </li>
+                  <li>
+                    Use the dock controls (or keyboard shortcuts) to present slides. “Send to OBS”,
+                    “Show in OBS” and “Hide in OBS” control the browser source visibility in your
+                    scene.
+                  </li>
+                </ol>
+                <p className="tiny dim" style={{ marginTop: 10 }}>
+                  You can also skip WebSocket entirely: add a Browser Source manually in OBS with
+                  the audience output URL from Settings → Output & preview. Include it in your scene
+                  with “Shutdown source when not visible” disabled if you want the output to stay
+                  connected while hidden. Media files used on slides are pushed through the local
+                  relay cache automatically.
+                </p>
+              </Card>
+            </>
+          )}
+
+          {tab === 'output' && (
+            <>
+              <Card
+                title="Audience output"
+                description="The audience output is a separate renderer at #/output. Use it in a browser window or as an OBS Browser Source; it never shows operator controls."
+              >
+                <div className="col col-gap-lg">
+                  <div className="row-wrap">
+                    <code
+                      className="mono"
+                      style={{
+                        padding: '7px 9px',
+                        background: 'var(--bg-input)',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        flex: 1,
+                        minWidth: 200,
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {getOutputUrl(settings.relayUrl)}
+                    </code>
+                    <Button icon="copy" onClick={() => void copyOutputUrl()}>
+                      Copy URL
+                    </Button>
+                    <Button
+                      icon="external"
+                      onClick={() => window.open(getOutputUrl(settings.relayUrl), 'oriens-output')}
+                    >
+                      Open output
+                    </Button>
+                  </div>
+                  <div className="obs-status-row">
+                    <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
+                    <span className="grow">
+                      {relayConnected
+                        ? 'Broadcast relay connected — OBS Browser Sources and other browsers receive live updates.'
+                        : 'No relay connection — same-browser output tabs still sync via BroadcastChannel and local storage.'}
+                    </span>
+                    <Badge tone={relayConnected ? 'green' : 'neutral'}>
+                      {relayConnected ? 'Linked' : 'Local only'}
+                    </Badge>
+                  </div>
+                  <Notice tone="info">
+                    <strong>Browser source size:</strong> {settings.display.width} ×{' '}
+                    {settings.display.height}. The output canvas is transparent when nothing is
+                    displayed or when the presentation is hidden, so it composites cleanly over
+                    cameras in OBS.
+                  </Notice>
+                </div>
+              </Card>
+
+              <Card
+                title="Preview settings"
+                description="Controls the 16:9 preview shown in the dock and Settings. Live content is always shown when something is playing."
+              >
+                <div className="col">
+                  <Toggle
+                    checked={settings.previewShowSample}
+                    onChange={(previewShowSample) =>
+                      useAppStore.getState().updateSettings({ previewShowSample })
+                    }
+                    label="Show sample slide when nothing is live"
+                    description="When disabled, the preview stays blank/transparent until you present or preview content."
+                  />
+                  <p className="tiny dim">
+                    Current preview canvas: {settings.display.width} × {settings.display.height} (
+                    {settings.display.aspectRatio}).
+                  </p>
                 </div>
               </Card>
 
@@ -834,7 +984,7 @@ export function SettingsPage() {
                       Custom relay: WebSocket <code className="mono">{relayEndpoint.wsUrl}</code>,
                       media cache{' '}
                       <code className="mono">{relayEndpoint.httpBase}/live/media/…</code>. Output
-                      links opened from SHILOH include this relay automatically.
+                      links opened from ORIENS include this relay automatically.
                     </Notice>
                   ) : !relayUrlError ? (
                     <Notice tone="info" icon="radio">
@@ -845,88 +995,6 @@ export function SettingsPage() {
                     </Notice>
                   ) : null}
                 </div>
-              </Card>
-
-              <Card
-                title="Audience output URL"
-                description="Use this URL as an OBS Browser Source (or open it in any browser window)."
-              >
-                <div className="col">
-                  <div className="row-wrap">
-                    <code
-                      className="mono"
-                      style={{
-                        padding: '8px 10px',
-                        background: 'var(--bg-input)',
-                        borderRadius: 8,
-                        border: '1px solid var(--border)',
-                        flex: 1,
-                        minWidth: 240,
-                        wordBreak: 'break-all',
-                      }}
-                    >
-                      {getOutputUrl(settings.relayUrl)}
-                    </code>
-                    <Button icon="copy" onClick={() => void copyOutputUrl()}>
-                      Copy URL
-                    </Button>
-                    <Button
-                      icon="external"
-                      onClick={() => window.open(getOutputUrl(settings.relayUrl), 'shiloh-output')}
-                    >
-                      Open output
-                    </Button>
-                  </div>
-                  <Notice tone="info">
-                    <strong>Browser source size:</strong> {settings.display.width} ×{' '}
-                    {settings.display.height}. <strong>Connection details:</strong> OBS address{' '}
-                    {settings.obs.address || '127.0.0.1'}, port {settings.obs.port}, source name “
-                    {settings.obs.sourceName}”.
-                  </Notice>
-                </div>
-              </Card>
-
-              <Card title="How to connect OBS Studio">
-                <ol
-                  className="small muted"
-                  style={{ margin: 0, paddingLeft: 20, lineHeight: 1.75 }}
-                >
-                  <li>
-                    Open the operator page. For an OBS Browser Source on a static deployment (e.g.
-                    Vercel), run the existing local relay (<code className="mono">npm start</code>,
-                    default port 4173; or <code className="mono">npm run dev</code>, port 5173) on
-                    the OBS computer and enter its address as the Live relay URL above — for example{' '}
-                    <code className="mono">ws://127.0.0.1:4173</code>. The operator and the OBS
-                    output URL then share live state. Locally,{' '}
-                    <code className="mono">npm start</code> serves both the app and relay on the
-                    same origin.
-                  </li>
-                  <li>
-                    In OBS Studio open <strong>Tools → WebSocket Server Settings</strong>, enable
-                    the WebSocket server, and copy the port and password.
-                  </li>
-                  <li>
-                    Enter the address, port and password above and click{' '}
-                    <strong>Connect to OBS</strong>. The status indicator turns green.
-                  </li>
-                  <li>
-                    Click <strong>Add / update browser source</strong>. SHILOH creates (or updates)
-                    a Browser Source named “{settings.obs.sourceName}” in the current OBS scene,
-                    sized {settings.display.width} × {settings.display.height}, pointing at the
-                    output URL.
-                  </li>
-                  <li>
-                    Use the Dashboard controls (or keyboard shortcuts) to present slides. “Send to
-                    OBS”, “Show in OBS” and “Hide in OBS” control the browser source visibility in
-                    your scene.
-                  </li>
-                </ol>
-                <p className="tiny dim" style={{ marginTop: 10 }}>
-                  You can also skip WebSocket entirely: add a Browser Source manually in OBS with
-                  the output URL above. Include it in your scene with “Shutdown source when not
-                  visible” disabled if you want the output to stay connected while hidden. Media
-                  files used on slides are pushed through the local relay cache automatically.
-                </p>
               </Card>
             </>
           )}
@@ -984,7 +1052,7 @@ export function SettingsPage() {
 
               <Card
                 title="Import backup"
-                description="Restore a SHILOH backup file. This replaces the current data on this device."
+                description="Restore an ORIENS backup file (including backups exported by the earlier SHILOH name). This replaces the current data on this device."
               >
                 <div className="col">
                   <Notice tone="warning">
@@ -997,7 +1065,7 @@ export function SettingsPage() {
                     type="file"
                     accept=".json,application/json"
                     style={{ display: 'none' }}
-                    aria-label="Choose SHILOH backup file"
+                    aria-label="Choose ORIENS backup file"
                     onChange={(e) => void handleImportFile(e.target.files?.[0])}
                   />
                   <div className="toolbar">
@@ -1014,8 +1082,8 @@ export function SettingsPage() {
 
               <Card title="Restore default settings">
                 <p className="small muted">
-                  Reset appearance, display, ticker and lower-third settings to SHILOH’s defaults
-                  (Midnight Worship, 1920×1080, 16:9). Your libraries and presentations are not
+                  Reset appearance, display, ticker and lower-third settings to ORIENS’s defaults
+                  (Oriens Ember, 1920×1080, 16:9). Your libraries and presentations are not
                   affected.
                 </p>
                 <div className="toolbar" style={{ marginTop: 10 }}>
@@ -1066,7 +1134,7 @@ export function SettingsPage() {
       <ConfirmDialog
         open={pendingImport !== null}
         title="Restore this backup?"
-        message={`Importing “${pendingImport?.name ?? 'backup'}” will replace all current SHILOH data on this device.`}
+        message={`Importing “${pendingImport?.name ?? 'backup'}” will replace all current ORIENS data on this device.`}
         confirmLabel="Replace data & import"
         onCancel={() => setPendingImport(null)}
         onConfirm={() => void confirmImport()}

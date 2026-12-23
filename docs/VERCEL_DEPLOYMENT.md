@@ -1,6 +1,6 @@
-# Deploying SHILOH to Vercel
+# Deploying ORIENS to Vercel
 
-SHILOH is a static Vite + React + TypeScript application. It deploys to Vercel as a static site
+ORIENS is a static Vite + React + TypeScript application. It deploys to Vercel as a static site
 with no server, database, serverless functions or environment variables required.
 
 ## Vercel configuration
@@ -53,7 +53,7 @@ No duplicate output page is created — `#/output` remains the single audience r
 
 ## The live relay on static hosting (important)
 
-Vercel serves static files only; it does not run SHILOH's Node WebSocket relay
+Vercel serves static files only; it does not run ORIENS's Node WebSocket relay
 (`server/relay.mjs`, endpoints `/live` and `/live/media/:id`). The operator and output detect this
 automatically with a one-time health probe and fall back to same-browser sync without WebSocket
 retry noise.
@@ -121,8 +121,8 @@ share the same origin; no custom relay URL is needed.
   with an OBS-like user agent, not the real OBS CEF runtime.
 
 OBS WebSocket is optional and must stay local: enable it in OBS only on the local machine, do not
-port-forward it, and keep its password in OBS/SHILOH settings rather than in public environment
-variables. SHILOH never sends the OBS password anywhere except the OBS WebSocket address you
+port-forward it, and keep its password in OBS/ORIENS settings rather than in public environment
+variables. ORIENS never sends the OBS password anywhere except the OBS WebSocket address you
 configure.
 
 ## Data & origin change

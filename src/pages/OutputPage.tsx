@@ -38,7 +38,7 @@ export function OutputPage() {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'SHILOH Output';
+    document.title = 'ORIENS Output';
     const unsubscribe = client.subscribe((next) => setState(next));
     client.requestState();
     // Fallback polling of the stored snapshot in case BroadcastChannel is unavailable.
@@ -51,7 +51,12 @@ export function OutputPage() {
       if (event.key === 'f' || event.key === 'F') void toggleFullscreen();
     };
     const onMessage = (event: MessageEvent) => {
-      if (event.data && event.data.type === 'shiloh:request-output-state') client.requestState();
+      if (
+        event.data &&
+        (event.data.type === 'oriens:request-output-state' ||
+          event.data.type === 'shiloh:request-output-state')
+      )
+        client.requestState();
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('message', onMessage);
@@ -67,12 +72,9 @@ export function OutputPage() {
   }, [client, toggleFullscreen, isObsBrowser]);
 
   if (!state) {
-    return (
-      <div className="output-waiting">
-        <strong>SHILOH</strong>
-        <span>Waiting for the live presentation…</span>
-      </div>
-    );
+    // No content: the audience output stays fully transparent so an OBS
+    // Browser Source composites cleanly over cameras and other scenes.
+    return <div className="output-root" data-mode="hidden" aria-hidden="true" />;
   }
 
   return (

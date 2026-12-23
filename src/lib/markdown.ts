@@ -22,7 +22,7 @@ function tokenizePlain(text: string): InlineToken[] {
 }
 
 /**
- * Parse SHILOH's lightweight inline markdown: **bold**, *italic* / _italic_,
+ * Parse ORIENS's lightweight inline markdown: **bold**, *italic* / _italic_,
  * and automatic detection of Bible references so they can be styled in the
  * configured scripture reference colour.
  */

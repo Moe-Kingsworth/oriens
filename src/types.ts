@@ -1,5 +1,5 @@
 /**
- * SHILOH domain model.
+ * ORIENS domain model.
  * Business data lives in plain, serialisable structures so it can be
  * persisted locally and imported/exported as JSON.
  */
@@ -177,7 +177,7 @@ export interface Slide {
   kicker?: string;
   /** Main heading. */
   title?: string;
-  /** Main body text. Supports SHILOH's lightweight markdown. */
+  /** Main body text. Supports ORIENS's lightweight markdown. */
   body?: string;
   /** Scripture reference, formatted separately from scripture text. */
   reference?: string;
@@ -230,6 +230,8 @@ export interface TickerAppearance {
 
 export type LowerThirdLayoutId = 'bar' | 'card' | 'minimal';
 
+export type BroadcastBackgroundStyle = 'broadcast' | 'solid';
+
 export interface LowerThirdOptions {
   showPhoto: boolean;
   showName: boolean;
@@ -240,6 +242,8 @@ export interface LowerThirdOptions {
 
 export interface PresentationTheme {
   backgroundColor: string;
+  /** Use the original Oriens broadcast gradient backgrounds per slide layout, or the solid colour. */
+  backgroundStyle: BroadcastBackgroundStyle;
   backgroundImageId: ID | null;
   fontFamily: string;
   fontSize: number;
@@ -291,6 +295,8 @@ export interface AppSettings {
   lowerThird: LowerThirdOptions;
   /** Optional explicit live relay URL for static hosting (e.g. Vercel + local relay). */
   relayUrl: string;
+  /** Show the appearance sample slide in previews when nothing is live. */
+  previewShowSample: boolean;
 }
 
 /* ------------------------------- Live state ------------------------------ */

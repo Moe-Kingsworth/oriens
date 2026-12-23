@@ -3,6 +3,19 @@ import type { LiveLowerThird } from '../../types';
 import { hexToRgba } from '../../lib/color';
 import { MediaVisual } from './MediaVisual';
 
+/** Initials shown in the round photo frame when no photograph is available. */
+function initials(name: string): string {
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((word) => word[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || '—'
+  );
+}
+
 interface LowerThirdProps {
   lowerThird: LiveLowerThird;
   mediaTypes?: Record<string, string>;
@@ -15,7 +28,8 @@ interface LowerThirdProps {
 export function LowerThird({ lowerThird, mediaTypes = {} }: LowerThirdProps) {
   const { visible, options, appearance } = lowerThird;
   if (!visible) return null;
-  const showPhoto = options.showPhoto && Boolean(lowerThird.photoMediaId);
+  const hasPhoto = options.showPhoto && Boolean(lowerThird.photoMediaId);
+  const showPhoto = options.showPhoto && Boolean(lowerThird.name.trim() || lowerThird.photoMediaId);
   const showName = options.showName && Boolean(lowerThird.name.trim());
   const showTitle = options.showTitle && Boolean(lowerThird.title.trim());
   const showDescription = options.showDescription && Boolean(lowerThird.description.trim());
@@ -43,12 +57,16 @@ export function LowerThird({ lowerThird, mediaTypes = {} }: LowerThirdProps) {
       <div className="lt-panel">
         {showPhoto && (
           <div className="lt-photo">
-            <MediaVisual
-              mediaId={lowerThird.photoMediaId}
-              mime={photoMime}
-              alt={lowerThird.name}
-              allowVideo={false}
-            />
+            {hasPhoto ? (
+              <MediaVisual
+                mediaId={lowerThird.photoMediaId}
+                mime={photoMime}
+                alt={lowerThird.name}
+                allowVideo={false}
+              />
+            ) : (
+              <span aria-hidden="true">{initials(lowerThird.name)}</span>
+            )}
           </div>
         )}
         {hasText && (

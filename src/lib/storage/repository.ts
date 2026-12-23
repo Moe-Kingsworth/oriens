@@ -4,7 +4,7 @@ import type { AppData, BibleTranslation } from '../../types';
  * Persistence boundary. The app talks only to this interface so the storage
  * engine can be swapped (IndexedDB in the browser, in-memory in tests).
  */
-export interface ShilohRepository {
+export interface OriensRepository {
   loadData(): Promise<AppData | null>;
   saveData(data: AppData): Promise<void>;
   saveMediaBlob(id: string, blob: Blob): Promise<void>;
@@ -15,7 +15,13 @@ export interface ShilohRepository {
   deleteTranslation(id: string): Promise<void>;
 }
 
-const DB_NAME = 'shiloh-db';
+/**
+ * IndexedDB database name. Oriens keeps the existing database so all local
+ * user data (libraries, settings, media, translations, saved content) is
+ * preserved across the rebrand from SHILOH.
+ */
+export const DB_NAME = 'shiloh-db';
+export const LEGACY_DB_NAME = 'shiloh-db';
 const DB_VERSION = 1;
 const STORE_KV = 'kv';
 const STORE_TRANSLATIONS = 'translations';
@@ -37,7 +43,7 @@ function transactionDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
-export class IndexedDbRepository implements ShilohRepository {
+export class IndexedDbRepository implements OriensRepository {
   private dbPromise: Promise<IDBDatabase> | null = null;
 
   private open(): Promise<IDBDatabase> {
@@ -122,8 +128,11 @@ export class IndexedDbRepository implements ShilohRepository {
   }
 }
 
+/** @deprecated use OriensRepository */
+export type ShilohRepository = OriensRepository;
+
 /** In-memory repository used by tests and as a fallback if IndexedDB fails. */
-export class MemoryRepository implements ShilohRepository {
+export class MemoryRepository implements OriensRepository {
   private data: AppData | null = null;
   private blobs = new Map<string, Blob>();
   private translations = new Map<string, BibleTranslation>();
@@ -162,14 +171,14 @@ export class MemoryRepository implements ShilohRepository {
   }
 }
 
-let activeRepository: ShilohRepository | null = null;
+let activeRepository: OriensRepository | null = null;
 
-export function getRepository(): ShilohRepository {
+export function getRepository(): OriensRepository {
   if (!activeRepository) activeRepository = new IndexedDbRepository();
   return activeRepository;
 }
 
 /** Used by tests (or to switch to memory storage when IndexedDB is blocked). */
-export function setRepository(repository: ShilohRepository | null): void {
+export function setRepository(repository: OriensRepository | null): void {
   activeRepository = repository;
 }

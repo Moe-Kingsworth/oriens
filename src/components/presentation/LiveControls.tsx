@@ -2,13 +2,14 @@ import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore, getOutputUrl } from '../../store/obsStore';
 import { openOutputWindow } from '../../lib/output';
-import { modeLabel } from '../../lib/live/labels';
 import { toast } from '../../store/uiStore';
 import { Badge, Button, IconButton } from '../ui';
+import { modeLabel } from '../../lib/live/labels';
 
 /**
- * Primary live presentation controls: previous / next slide, blank screen,
- * hide/show, full-screen output and stop. Shared by Dashboard and headers.
+ * Primary live presentation controls: previous / next slide, blank/restore,
+ * hide/show, send to OBS, show/hide in OBS, full-screen output and clear.
+ * Shared by the OBS dock dashboard.
  */
 export function LiveControls({ showOutputButtons = true }: { showOutputButtons?: boolean }) {
   const mode = useLiveStore((s) => s.mode);
@@ -16,6 +17,7 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
   const index = useLiveStore((s) => s.index);
   const hasSlides = queueLength > 0;
   const obsStatus = useObsStore((s) => s.status);
+  const obsSourceReady = useObsStore((s) => s.sourceReady);
   const obsSourceVisible = useObsStore((s) => s.sourceVisible);
   const relayUrl = useAppStore((s) => s.data.settings.relayUrl);
 
@@ -28,6 +30,15 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
     if (!win) toast('The browser blocked the output window. Allow pop-ups for this page.', 'error');
   };
 
+  const sendToObs = () => {
+    void useObsStore
+      .getState()
+      .ensureSource(true)
+      .then((ok) => {
+        if (!ok) toast('OBS action failed. Check the OBS connection in Settings.', 'error');
+      });
+  };
+
   return (
     <div className="control-bar" role="group" aria-label="Live presentation controls">
       <IconButton
@@ -38,7 +49,6 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
         onClick={() => useLiveStore.getState().prev()}
       />
       <Button
-        variant="primary"
         icon="chevronRight"
         disabled={!hasSlides || index >= queueLength - 1}
         title="Next slide (Right arrow)"
@@ -46,17 +56,20 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
       >
         Next
       </Button>
-      <span className="small muted" style={{ minWidth: 58, textAlign: 'center' }}>
-        {hasSlides ? `${index + 1} / ${queueLength}` : '0 / 0'}
+      <span
+        className="mono"
+        style={{ minWidth: 42, textAlign: 'center', color: 'var(--text-muted)' }}
+      >
+        {hasSlides ? `${index + 1}/${queueLength}` : '0/0'}
       </span>
       <Button
-        icon="stop"
+        icon={mode === 'blank' ? 'play' : 'stop'}
         variant={mode === 'blank' ? 'primary' : 'secondary'}
         aria-pressed={mode === 'blank'}
-        title="Blank screen (B)"
+        title="Blank screen (B) — press again to restore"
         onClick={() => useLiveStore.getState().toggleBlank()}
       >
-        Blank
+        {mode === 'blank' ? 'Restore' : 'Blank'}
       </Button>
       {mode === 'hidden' ? (
         <Button
@@ -74,6 +87,31 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
         >
           Hide
         </Button>
+      )}
+      {obsStatus === 'connected' && (
+        <>
+          <Button
+            icon="radio"
+            title="Create/update the browser source in OBS and show it"
+            onClick={sendToObs}
+          >
+            {obsSourceReady ? 'Update OBS' : 'Send to OBS'}
+          </Button>
+          <Button
+            icon={obsSourceVisible ? 'eyeOff' : 'eye'}
+            title="Show or hide the browser source in the current OBS scene"
+            onClick={() => {
+              void useObsStore
+                .getState()
+                .setSourceVisible(!obsSourceVisible)
+                .then((ok) => {
+                  if (!ok) toast('OBS action failed. Check the connection in Settings.', 'error');
+                });
+            }}
+          >
+            {obsSourceVisible ? 'Hide in OBS' : 'Show in OBS'}
+          </Button>
+        </>
       )}
       {showOutputButtons && (
         <>
@@ -94,7 +132,7 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
         </>
       )}
       <Button
-        icon="stop"
+        icon="x"
         variant="ghost"
         title="Clear the live queue"
         disabled={!hasSlides}
@@ -105,21 +143,6 @@ export function LiveControls({ showOutputButtons = true }: { showOutputButtons?:
       >
         Clear
       </Button>
-      {obsStatus === 'connected' && showOutputButtons && (
-        <IconButton
-          icon={obsSourceVisible ? 'eyeOff' : 'radio'}
-          variant="secondary"
-          label={obsSourceVisible ? 'Hide browser source in OBS' : 'Show presentation in OBS'}
-          onClick={() => {
-            void useObsStore
-              .getState()
-              .setSourceVisible(!obsSourceVisible)
-              .then((ok) => {
-                if (!ok) toast('OBS action failed. Check the connection in Settings.', 'error');
-              });
-          }}
-        />
-      )}
       <span className="tiny dim" title={`Output URL: ${getOutputUrl(relayUrl)}`}>
         <Badge tone={mode === 'live' ? 'green' : mode === 'blank' ? 'gold' : 'neutral'}>
           {modeLabel(mode)}
