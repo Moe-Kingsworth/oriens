@@ -14,6 +14,7 @@ import { buildPreviewPresentation, usePreviewStore } from '../store/previewStore
 import { FeatureStyleEditor } from '../components/settings/FeatureStyleEditor';
 import { AnimationEditor } from '../components/settings/AnimationEditor';
 import { PresetsPanel } from '../components/settings/PresetsPanel';
+import { PastorCardSettings } from '../components/settings/PastorCardSettings';
 import { downloadTextFile, exportBackup, importBackup, readFileAsText } from '../lib/importExport';
 import { clearMediaUrlCache } from '../lib/media';
 import { isValidRelayUrl, normalizeRelayUrl } from '../lib/live/relayUrl';
@@ -53,6 +54,7 @@ type SettingsTab =
   | 'hymns'
   | 'notes'
   | 'testimony'
+  | 'pastor'
   | 'animations'
   | 'obs'
   | 'overlays'
@@ -368,6 +370,7 @@ export function SettingsPage() {
                 { value: 'hymns', label: 'Hymns' },
                 { value: 'notes', label: 'Notes' },
                 { value: 'testimony', label: 'Testimony' },
+                { value: 'pastor', label: 'Pastor Card' },
                 { value: 'animations', label: 'Animations' },
                 { value: 'obs', label: 'OBS output' },
                 { value: 'overlays', label: 'Lower 3rd & ticker' },
@@ -751,6 +754,8 @@ export function SettingsPage() {
           {tab === 'notes' && <FeatureStyleEditor key="notes" feature="notes" />}
 
           {tab === 'testimony' && <FeatureStyleEditor key="testimony" feature="testimony" />}
+
+          {tab === 'pastor' && <PastorCardSettings />}
 
           {tab === 'animations' && (
             <AnimationEditor feature={animationFeature} onFeatureChange={setAnimationFeature} />

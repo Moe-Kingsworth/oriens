@@ -9,6 +9,7 @@ import type {
 } from '../../types';
 import { bundledTranslationMetas, isBundledTranslationId } from '../bible/bundled';
 import { normalizeFeatureStyles, normalizePresets } from '../features';
+import { normalizeLowerThirdAppearance } from '../lowerThird';
 import {
   BRAND_BACKGROUND,
   LEGACY_BRAND_BACKGROUND,
@@ -90,7 +91,7 @@ export function normalizeAppData(raw: unknown): AppData {
   const theme: PresentationTheme = settings.theme;
   settings.theme = {
     ...theme,
-    lowerThird: { ...defaults.theme.lowerThird, ...(theme.lowerThird ?? {}) },
+    lowerThird: normalizeLowerThirdAppearance(theme.lowerThird),
     ticker: { ...defaults.theme.ticker, ...(theme.ticker ?? {}) },
   };
 

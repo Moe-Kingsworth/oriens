@@ -511,6 +511,10 @@ export function SpeakersPage() {
           </Card>
 
           <Card title="Lower third appearance">
+            <p className="small muted" style={{ marginBottom: 10 }}>
+              Complete card sizing — scale, dimensions, position, spacing, image and typography — is
+              in <strong>Settings → Pastor Card</strong>.
+            </p>
             <div className="form-grid">
               <ColorField
                 label="Panel background"
@@ -535,8 +539,8 @@ export function SpeakersPage() {
               <RangeField
                 label="Name font size"
                 value={appearance.fontSize}
-                min={24}
-                max={88}
+                min={16}
+                max={180}
                 unit="px"
                 onChange={(fontSize) => setAppearance({ fontSize })}
               />
@@ -544,7 +548,7 @@ export function SpeakersPage() {
                 label="Corner radius"
                 value={appearance.radius}
                 min={0}
-                max={36}
+                max={120}
                 unit="px"
                 onChange={(radius) => setAppearance({ radius })}
               />

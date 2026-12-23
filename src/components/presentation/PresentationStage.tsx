@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { LiveState } from '../../types';
 import { cx } from '../../lib/cx';
 import { LowerThird } from './LowerThird';
@@ -78,14 +78,18 @@ export function PresentationStage({
       >
         <div
           className={cx('stage-canvas', `stage-mode-${state.mode}`)}
-          style={{
-            width: display.width,
-            height: display.height,
-            transform: `scale(${effectiveScale})`,
-            transformOrigin: 'top left',
-            fontFamily: theme.fontFamily,
-            visibility: showCanvas ? 'visible' : 'hidden',
-          }}
+          style={
+            {
+              width: display.width,
+              height: display.height,
+              transform: `scale(${effectiveScale})`,
+              transformOrigin: 'top left',
+              fontFamily: theme.fontFamily,
+              visibility: showCanvas ? 'visible' : 'hidden',
+              '--stage-w': `${display.width}px`,
+              '--stage-h': `${display.height}px`,
+            } as CSSProperties
+          }
         >
           {state.mode === 'blank' && <div className="stage-blank" aria-hidden="true" />}
           {state.mode === 'live' && state.slide && (

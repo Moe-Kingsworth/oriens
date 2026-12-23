@@ -75,45 +75,64 @@ export function TestimoniesPage() {
   }, [slides.length]);
 
   // Keep Preview in sync while the selected testimony is edited inline.
+  // Only the testimonies already in the Preview deck are rebuilt; the deck is
+  // never expanded to unrelated testimonies, and the active slide is kept.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'testimony' || preview.slides.length === 0) return;
-    const allSlides = testimonies.flatMap((t) => testimonyToFeatureSlides(t));
-    if (allSlides.length === 0) return;
-    const currentId = preview.slides[preview.index]?.source?.refId;
-    const freshIndex = currentId
-      ? Math.max(
-          0,
-          testimonies
-            .slice(
-              0,
-              Math.max(
-                0,
-                testimonies.findIndex((t) => t.id === currentId),
-              ),
-            )
-            .reduce((sum, t) => sum + testimonyToFeatureSlides(t).length, 0),
-        )
-      : 0;
-    usePreviewStore.getState().updateSlides(allSlides);
-    usePreviewStore.getState().goTo(Math.min(freshIndex, allSlides.length - 1));
+
+    const deckIds: string[] = [];
+    for (const slide of preview.slides) {
+      const refId = slide.source?.refId;
+      if (refId && !deckIds.includes(refId)) deckIds.push(refId);
+    }
+    if (deckIds.length === 0) return;
+
+    let activeOffsetWithinRef = 0;
+    const activeSlide = preview.slides[preview.index];
+    const activeRefId = activeSlide?.source?.refId;
+    if (activeRefId) {
+      for (let i = 0; i < preview.index; i += 1) {
+        if (preview.slides[i]?.source?.refId === activeRefId) activeOffsetWithinRef += 1;
+      }
+    }
+
+    const lists = deckIds.map((id) => {
+      const testimony = testimonies.find((t) => t.id === id);
+      return testimony ? testimonyToFeatureSlides(testimony) : [];
+    });
+    const nextSlides = lists.flat();
+    if (nextSlides.length === 0) {
+      // Every testimony in the deck was removed; clear only the Preview deck.
+      usePreviewStore.getState().clearPreview();
+      return;
+    }
+
+    if (activeRefId && deckIds.includes(activeRefId)) {
+      const refIndex = deckIds.indexOf(activeRefId);
+      let base = 0;
+      for (let i = 0; i < refIndex; i += 1) base += lists[i].length;
+      const maxLocal = Math.max(0, lists[refIndex].length - 1);
+      const clampedLocal = Math.min(activeOffsetWithinRef, maxLocal);
+      const nextIndex = base + clampedLocal;
+      usePreviewStore.getState().updateSlides(nextSlides);
+      usePreviewStore.getState().goTo(Math.min(nextIndex, nextSlides.length - 1));
+      return;
+    }
+
+    usePreviewStore.getState().updateSlides(nextSlides);
+    usePreviewStore.getState().goTo(Math.min(preview.index, nextSlides.length - 1));
   }, [testimonies]);
 
   const previewTestimony = (testimony: Testimony, startIndex = 0) => {
-    const queue = filtered.some((t) => t.id === testimony.id) ? filtered : testimonies;
-    const queueIndex = Math.max(
-      0,
-      queue.findIndex((t) => t.id === testimony.id),
-    );
-    const lists = queue.map((t) => testimonyToFeatureSlides(t));
-    const allSlides = lists.flat();
-    let offset = 0;
-    for (let i = 0; i < queueIndex; i += 1) offset += lists[i]?.length ?? 0;
+    // Selecting an individual testimony previews only that testimony.
+    const slides = testimonyToFeatureSlides(testimony);
+    if (slides.length === 0) return;
     usePreviewStore.getState().setPreview({
-      slides: allSlides.length > 0 ? allSlides : testimonyToFeatureSlides(testimony),
-      title: 'Testimony',
+      slides,
+      title: testimony.title?.trim() || testimony.testifierName || 'Testimony',
       feature: 'testimony',
-      index: Math.max(0, offset + startIndex),
+      index: Math.max(0, Math.min(startIndex, slides.length - 1)),
     });
   };
 
@@ -212,17 +231,17 @@ export function TestimoniesPage() {
     }
   };
 
-  const addToProgramme = () => {
-    if (!selected) return;
+  const addToProgramme = (testimony: Testimony | null = selected) => {
+    if (!testimony) return;
     if (!activeProgrammeId || !programmes.some((p) => p.id === activeProgrammeId)) {
       toast('Select an active programme first (Programme page or Dashboard).', 'error');
       return;
     }
-    const label = selected.title?.trim() || selected.testifierName || 'Testimony';
+    const label = testimony.title?.trim() || testimony.testifierName || 'Testimony';
     useAppStore.getState().addProgrammeItem(activeProgrammeId, {
       kind: 'testimony',
       title: `${label} — Testimony`,
-      refId: selected.id,
+      refId: testimony.id,
     });
     toast('Added to the active service programme.');
   };
@@ -329,10 +348,7 @@ export function TestimoniesPage() {
                         icon="calendar"
                         label={`Add ${t.title?.trim() || t.testifierName || 'testimony'} to programme`}
                         variant="secondary"
-                        onClick={() => {
-                          setSelectedId(t.id);
-                          addToProgramme();
-                        }}
+                        onClick={() => addToProgramme(t)}
                       />
                       <IconButton
                         icon="trash"
@@ -358,7 +374,7 @@ export function TestimoniesPage() {
                 description="Changes save automatically and update Preview instantly. Optional fields can be left empty."
                 actions={
                   <>
-                    <Button size="sm" icon="calendar" onClick={addToProgramme}>
+                    <Button size="sm" icon="calendar" onClick={() => addToProgramme(selected)}>
                       Add to programme
                     </Button>
                     <Button size="sm" icon="copy" onClick={() => handleDuplicate(selected)}>

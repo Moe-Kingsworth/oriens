@@ -111,9 +111,24 @@ the media library). Click **Show lower third** to display the graphic over the p
 
 Under **Elements & layout**, use presets (**Pastor name only**, **Photograph only**, **Name and
 title**, **Photo, name and title**) or toggle photo, name, title and description independently to
-build a custom layout. Choose **Bar**, **Card** or **Minimal** style. Adjust panel, name, title and
-accent colours, font size, corner radius and horizontal position. The live preview reflects your
+build a custom layout. Choose **Bar**, **Card** or **Minimal** style. The page preview reflects your
 changes.
+
+### Pastor Name, Title & Image sizing (Settings → Pastor Card)
+
+The complete Pastor Name, Title & Image composition (image, name, title, container, internal
+spacing and position) is resized from the dedicated **Settings → Pastor Card** section, not inside
+the production panel:
+
+- **Overall card scale**, **card width (%)**, **card height (%)**, **card maximum width/height (%)**,
+  optional **aspect-ratio lock**, horizontal/vertical position, offsets and internal padding/spacing.
+- **Image** width, height, aspect lock, fit (cover/contain/fill), position, border radius and shape
+  (circle/rounded/square) without distorting the photograph.
+- **Text** name font size/weight/colour, title font size/weight/colour, alignment and line spacing.
+- A **live visual preview** uses the same canvas scaling and renderer as the presentation, so the
+  card size shown matches Preview, Live and the OBS browser-source output at any supported display
+  resolution. All sizing persists across reloads and is independent of the Bible, Prayers,
+  Announcements, Hymns, Notes and Testimony settings.
 
 ## Sermon notes
 
@@ -139,8 +154,10 @@ Testimony is a full production feature alongside Bible, Prayers, Announcements, 
   notes in the private field — they are never projected.
 - Each testimony becomes one or more numbered fullscreen slides (title slide plus readable content
   slides) with the reference outlined slide number at the bottom right.
-- Select individual slides, preview them in **Testimony Preview**, then press **Send to Live** when
-  ready. Preview and Live stay independent.
+- Selecting a testimony previews only that testimony; editing it updates the same Preview deck and
+  keeps the active slide. Select individual slides, preview them in **Testimony Preview**, then
+  press **Send to Live** when ready. Preview and Live stay independent.
+- Each row's **Add to programme** action adds that specific testimony to the active programme.
 - Search, duplicate, reorder and delete testimonies from the list. **Add to programme** inserts the
   testimony into the active service programme.
 - Testimony styling (typography, background, layout, outlined slide number, animation) is
@@ -174,6 +191,9 @@ slide editors and theme backgrounds.
   colour and typography controls.
 - **Presets** — saved presentation configurations (Sunday Service, Midweek Service, CHOP, Special
   Programme, Custom): create, rename, edit, duplicate, apply and delete presets.
+- **Pastor Card** — complete sizing and appearance for the Pastor Name, Title & Image lower third
+  (overall scale, width/height, maximums, aspect lock, positioning, padding/spacing, image and text
+  controls) with an immediate live visual preview at the configured canvas resolution.
 - **Bible / Prayers / Announcements / Hymns / Notes / Testimony** — independent presentation
   appearance for each feature: typography, background (broadcast graphic, solid colour, gradient,
   uploaded image or video with opacity, blur, scaling, positioning, overlay and video controls),
@@ -185,7 +205,7 @@ slide editors and theme backgrounds.
   changes.
 - **OBS output** — display resolution/aspect ratio, default slide layout, OBS Studio connection,
   audience output URL, optional live relay URL for static hosting such as Vercel, and guide.
-- **Lower 3rd & ticker** — appearance settings for speaker lower thirds and the ticker.
+- **Lower 3rd & ticker** — ticker appearance settings (speaker lower-third appearance and sizing are in Pastor Card).
 - **Data & backup** — library overview, export/import full backup, restore default settings.
 
 The preview panel shows the current output, the selected feature’s live Preview content, or a

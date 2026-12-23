@@ -50,8 +50,12 @@ output in a browser window or an OBS Studio Browser Source.
   position that updates live without interrupting the current slide.
 - **Speakers & lower thirds** — speaker photos from upload or the media library, name, ministerial
   title, description, independent show/hide toggles for every element, presets (pastor name only,
-  photograph only, name and title, photo/name/title), three layout styles (bar, card, minimal) and
-  full colour/size/position/radius appearance controls.
+  photograph only, name and title, photo/name/title), and three layout styles (bar, card, minimal).
+  The complete **Pastor Name, Title & Image** composition is resized in **Settings → Pastor Card**:
+  overall card scale, independent card width/height, maximums, aspect-ratio lock, horizontal/vertical
+  positioning, offsets, internal padding and spacing, image size/fit/position/radius/shape, and name
+  and title font size/weight/colour/alignment/line spacing, with an immediate live visual preview.
+  Sizing is canvas-relative and identical in Preview, Live and OBS output at every resolution.
 - **Sermon notes** — formatted notes with lightweight markdown (`**bold**`, `*italic*`,
   `# heading`, `- bullet`), automatic Bible-reference detection coloured separately (configurable),
   per-section projection, and multi-slide splitting with formatting preserved.
@@ -78,8 +82,8 @@ output in a browser window or an OBS Studio Browser Source.
   until explicitly closed, listing all six production features (Bible, Prayers, Announcements,
   Hymns, Notes, Testimony).
 - **Global appearance, feature settings, presets & Light Mode** — a dedicated Settings page with
-  sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Animations
-  and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
+  sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Pastor
+  Card, Animations and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
   opacity, blur, positioning, scaling, overlay, video speed/loop), layout, outlined slide number,
   reference highlighting and animation are configured independently. Saved presets include Sunday
   Service, Midweek Service, CHOP, Special Programme and Custom, and can be created, renamed,

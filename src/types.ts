@@ -394,14 +394,61 @@ export interface Presentation {
 
 /* ------------------------------ Appearance ------------------------------- */
 
+export type LowerThirdImageFit = 'cover' | 'contain' | 'fill';
+export type LowerThirdImageShape = 'circle' | 'rounded' | 'square';
+export type LowerThirdVerticalPosition = 'top' | 'middle' | 'bottom';
+
 export interface LowerThirdAppearance {
   backgroundColor: string;
   textColor: string;
   titleColor: string;
   accentColor: string;
+  /** Pastor name font size in design pixels at a 1080-high canvas. */
   fontSize: number;
   position: 'left' | 'center' | 'right';
   radius: number;
+
+  /* Complete composition sizing (canvas-relative so every OBS resolution matches) */
+  cardScale: number;
+  /** Card width as a percentage of the canvas width. 0 = automatic. */
+  cardWidth: number;
+  /** Card height as a percentage of the canvas height. 0 = automatic. */
+  cardHeight: number;
+  /** Maximum card width as a percentage of the canvas width. */
+  cardMaxWidth: number;
+  /** Maximum card height as a percentage of the canvas height. */
+  cardMaxHeight: number;
+  /** Card width:height ratio in canvas pixels, used when aspect ratio is locked. */
+  cardAspectRatio: number;
+  lockAspectRatio: boolean;
+  verticalPosition: LowerThirdVerticalPosition;
+  /** Horizontal offset from the anchor, percentage of the canvas width. */
+  offsetX: number;
+  /** Vertical offset from the anchor, percentage of the canvas height. */
+  offsetY: number;
+  /** Internal horizontal padding, design pixels at a 1080-high canvas. */
+  paddingX: number;
+  /** Internal vertical padding, design pixels at a 1080-high canvas. */
+  paddingY: number;
+  /** Space between image and text, design pixels at a 1080-high canvas. */
+  contentGap: number;
+
+  /* Image customization */
+  imageWidth: number;
+  imageHeight: number;
+  imageAspectLock: boolean;
+  imageFit: LowerThirdImageFit;
+  imagePositionX: number;
+  imagePositionY: number;
+  imageRadius: number;
+  imageShape: LowerThirdImageShape;
+
+  /* Text customization */
+  nameFontWeight: number;
+  titleFontSize: number;
+  titleFontWeight: number;
+  textAlign: 'left' | 'center' | 'right';
+  lineHeight: number;
 }
 
 export interface TickerAppearance {

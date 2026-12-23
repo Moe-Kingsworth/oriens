@@ -32,6 +32,7 @@ import type {
 import { isBundledTranslationId } from '../lib/bible/bundled';
 import { defaultData, makeTheme, THEME_PRESETS } from '../lib/defaults';
 import { cloneFeatureStyles, createPreset } from '../lib/features';
+import { applyCardAspectLock, applyImageAspectLock } from '../lib/lowerThird';
 import { newId, nowIso } from '../lib/id';
 import { invalidateMediaUrl } from '../lib/media';
 import { normalizeAppData } from '../lib/storage/normalize';
@@ -239,17 +240,24 @@ export const useAppStore = create<AppStore>((set) => ({
   },
 
   updateLowerThirdAppearance: (patch) =>
-    mutate((d) => ({
-      ...d,
-      settings: {
-        ...d.settings,
-        themeId: 'custom',
-        theme: {
-          ...d.settings.theme,
-          lowerThird: { ...d.settings.theme.lowerThird, ...patch },
+    mutate((d) => {
+      const current = d.settings.theme.lowerThird;
+      // Apply aspect-ratio locks using the current display resolution.
+      const cardLocked = applyCardAspectLock(current, patch, d.settings.display);
+      // Compute the image ratio from the existing image dimensions, not the patch.
+      const imageLocked = applyImageAspectLock(current, patch);
+      return {
+        ...d,
+        settings: {
+          ...d.settings,
+          themeId: 'custom',
+          theme: {
+            ...d.settings.theme,
+            lowerThird: { ...current, ...cardLocked, ...imageLocked },
+          },
         },
-      },
-    })),
+      };
+    }),
 
   updateTickerAppearance: (patch) =>
     mutate((d) => ({
