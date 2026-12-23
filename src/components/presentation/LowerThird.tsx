@@ -1,6 +1,9 @@
 import type { CSSProperties } from 'react';
-import type { LiveLowerThird } from '../../types';
+import type { FeatureStyleSettings, LiveLowerThird } from '../../types';
 import { hexToRgba } from '../../lib/color';
+import { cx } from '../../lib/cx';
+import { makeFeatureStyle } from '../../lib/features';
+import { FeatureBackground } from './FeatureBackground';
 import { MediaVisual } from './MediaVisual';
 
 /** Initials shown in the round photo frame when no photograph is available. */
@@ -25,9 +28,98 @@ interface LowerThirdProps {
  * Speaker lower-third overlay. Every element (photo, name, title, description)
  * can be shown or hidden independently through the configured options.
  */
+function NoteLowerThird({
+  lowerThird,
+  mediaTypes,
+}: {
+  lowerThird: LiveLowerThird;
+  mediaTypes: Record<string, string>;
+}) {
+  const style: FeatureStyleSettings = lowerThird.noteStyle ?? makeFeatureStyle('notes');
+  const heading = (lowerThird.noteHeading ?? '').trim();
+  const text = (lowerThird.noteText ?? '').trim();
+  if (!heading && !text) return null;
+  const showNumber = style.slideNumberEnabled && Boolean(lowerThird.noteSlideNumber);
+  const animation = lowerThird.noteAnimation ?? style.animation;
+  const animationAttr = animation.type === 'none' ? 'none' : animation.type;
+  const outline = hexToRgba(style.slideNumberOutlineColor, style.slideNumberOutlineOpacity);
+  const lightOutline = hexToRgba(
+    style.slideNumberLightOutlineColor,
+    style.slideNumberLightOutlineOpacity,
+  );
+  const layout = style.lowerThirdLayout ?? 'bar';
+  const horizontal = style.lowerThirdHorizontal ?? 'left';
+
+  const vars = {
+    '--feature-body-font': style.fontFamily,
+    '--feature-heading-font': style.headingFontFamily,
+    '--feature-text-color': style.textColor,
+    '--feature-weight': String(style.fontWeight),
+    '--feature-line-height': String(style.lineHeight),
+    '--feature-letter-spacing': `${style.letterSpacing}em`,
+    '--feature-align': style.textAlign,
+    '--feature-transform': style.textTransform,
+    '--anim-duration': `${animation.durationMs}ms`,
+    '--anim-easing': animation.easing,
+    '--note-padding': `${style.lowerThirdPadding}px`,
+    '--note-radius': `${style.lowerThirdRadius}px`,
+    '--num-fill':
+      style.slideNumberTextColor && style.slideNumberTextColor !== 'transparent'
+        ? style.slideNumberTextColor
+        : 'transparent',
+    '--num-outline': outline,
+    '--num-light-outline': lightOutline,
+    '--num-outline-width': `${style.slideNumberOutlineWidth}px`,
+    '--num-size': `${style.slideNumberSize}cqw`,
+    '--num-right': `${style.slideNumberRight}%`,
+    '--num-bottom': `${style.slideNumberBottom}%`,
+  } as CSSProperties;
+
+  return (
+    <div
+      className={cx(
+        'lower-third',
+        'note-lower-third',
+        `note-lt-${layout}`,
+        `note-lt-pos-${horizontal}`,
+      )}
+      style={{ bottom: `${style.lowerThirdBottom}%` }}
+      role="presentation"
+      aria-label="Notes lower third"
+    >
+      <div
+        className={cx(
+          'note-lt-panel',
+          showNumber && 'show-slide-number',
+          style.textAlign === 'center' && 'note-lt-center',
+        )}
+        style={{ ...vars, width: `${style.lowerThirdWidth}%`, fontSize: `${style.fontSize}px` }}
+        data-n={lowerThird.noteSlideNumber}
+        data-animation={animationAttr}
+      >
+        <FeatureBackground style={style} mediaTypes={mediaTypes} kind="note-panel" />
+        <div className="note-lt-content">
+          <span className="ref-lb">Notes</span>
+          {heading && <div className="note-lt-heading">{heading}</div>}
+          {text && <div className="note-lt-text">{text}</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function LowerThird({ lowerThird, mediaTypes = {} }: LowerThirdProps) {
   const { visible, options, appearance } = lowerThird;
   if (!visible) return null;
+  if (lowerThird.kind === 'note') {
+    return (
+      <NoteLowerThird
+        key={`${lowerThird.noteIndex ?? 0}-${lowerThird.noteSlideNumber ?? ''}-${lowerThird.noteHeading ?? ''}-${lowerThird.noteText ?? ''}`}
+        lowerThird={lowerThird}
+        mediaTypes={mediaTypes}
+      />
+    );
+  }
   const hasPhoto = options.showPhoto && Boolean(lowerThird.photoMediaId);
   const showPhoto = options.showPhoto && Boolean(lowerThird.name.trim() || lowerThird.photoMediaId);
   const showName = options.showName && Boolean(lowerThird.name.trim());

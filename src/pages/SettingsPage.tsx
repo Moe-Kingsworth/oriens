@@ -1,6 +1,19 @@
 import { useMemo, useRef, useState } from 'react';
-import type { DisplaySettings, Slide, SlideLayout } from '../types';
+import type { DisplaySettings, FeatureKey, Hymn, Slide, SlideLayout } from '../types';
 import { DISPLAY_PRESETS, FONT_FAMILIES, THEME_PRESETS, defaultSettings } from '../lib/defaults';
+import { FEATURE_LABELS } from '../lib/features';
+import {
+  announcementToFeatureSlide,
+  biblePassageToFeatureSlides,
+  hymnToFeatureSlides,
+  noteToFullscreenSlide,
+  prayerToSlide,
+  testimonyToFeatureSlides,
+} from '../lib/slides/features';
+import { buildPreviewPresentation, usePreviewStore } from '../store/previewStore';
+import { FeatureStyleEditor } from '../components/settings/FeatureStyleEditor';
+import { AnimationEditor } from '../components/settings/AnimationEditor';
+import { PresetsPanel } from '../components/settings/PresetsPanel';
 import { downloadTextFile, exportBackup, importBackup, readFileAsText } from '../lib/importExport';
 import { clearMediaUrlCache } from '../lib/media';
 import { isValidRelayUrl, normalizeRelayUrl } from '../lib/live/relayUrl';
@@ -31,7 +44,19 @@ import { SLIDE_LAYOUTS } from '../lib/slides/layouts';
 import { createSlide } from '../lib/slides/generate';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 
-type SettingsTab = 'appearance' | 'display' | 'overlays' | 'output' | 'obs' | 'data';
+type SettingsTab =
+  | 'general'
+  | 'presets'
+  | 'bible'
+  | 'prayers'
+  | 'announcements'
+  | 'hymns'
+  | 'notes'
+  | 'testimony'
+  | 'animations'
+  | 'obs'
+  | 'overlays'
+  | 'data';
 
 const SAMPLE_SLIDE: Slide = createSlide('scripture', {
   kicker: 'SUNDAY SERVICE',
@@ -65,7 +90,9 @@ export function SettingsPage() {
   const liveState = useLiveStore((s) => s.liveState);
   const relayConnected = useLiveStore((s) => s.relayConnected);
   const obs = useObsStore();
-  const [tab, setTab] = useState<SettingsTab>('appearance');
+  const [tab, setTab] = useState<SettingsTab>('general');
+  const [animationFeature, setAnimationFeature] = useState<FeatureKey>('announcements');
+  const preview = usePreviewStore();
   const [includeMedia, setIncludeMedia] = useState(true);
   const [includeTranslations, setIncludeTranslations] = useState(true);
   const [exporting, setExporting] = useState(false);
@@ -102,6 +129,138 @@ export function SettingsPage() {
     }),
     [liveState, settings.previewShowSample],
   );
+
+  const activeFeature: FeatureKey | null =
+    tab === 'bible'
+      ? 'bible'
+      : tab === 'prayers'
+        ? 'prayers'
+        : tab === 'announcements'
+          ? 'announcements'
+          : tab === 'hymns'
+            ? 'hymns'
+            : tab === 'notes'
+              ? 'notes'
+              : tab === 'testimony'
+                ? 'testimony'
+                : tab === 'animations'
+                  ? animationFeature
+                  : null;
+
+  const settingsPreviewState = useMemo(() => {
+    if (!activeFeature) return previewState;
+    if (preview.slides.length > 0 && preview.feature === activeFeature) {
+      return buildPreviewPresentation(preview, settings, data.media, liveState);
+    }
+    let sample: Slide | null = null;
+    if (activeFeature === 'bible') {
+      sample =
+        biblePassageToFeatureSlides({
+          reference: 'John 3:16',
+          verses: [
+            {
+              number: 16,
+              text: 'For God so loved the world, that he gave his only begotten Son, that whosoever believeth in him should not perish, but have everlasting life.',
+            },
+          ],
+          translationLabel: 'KJV',
+        })[0] ?? null;
+    } else if (activeFeature === 'prayers') {
+      sample = prayerToSlide({
+        id: 'settings-sample-prayer',
+        title: 'Pray for the Church',
+        text: 'Father, we pray for unity and love among Your people, that Your house may be a house of prayer for all nations.',
+        reference: 'Ephesians 4:1-3',
+        scriptureText:
+          'Walk worthy of the vocation wherewith ye are called, with all lowliness and meekness.',
+        createdAt: '',
+        updatedAt: '',
+      });
+    } else if (activeFeature === 'announcements') {
+      sample = {
+        ...announcementToFeatureSlide(
+          {
+            id: 'settings-sample-announcement',
+            title: 'Thanksgiving <em>Service</em>',
+            description: 'Join us next Sunday at 9 AM for our thanksgiving service.',
+            label: 'This Week',
+            subtitle: 'All are welcome',
+            slideType: 'content',
+            bgVariant: 2,
+            items: [
+              { label: 'Date', description: 'Sunday · 9:00 AM' },
+              { label: 'Venue', description: 'Main Auditorium' },
+            ],
+            date: '',
+            expiryDate: '',
+            urgent: false,
+            createdAt: '',
+            updatedAt: '',
+          },
+          0,
+        ),
+      };
+    } else if (activeFeature === 'hymns') {
+      const sampleHymn: Hymn = {
+        id: 'settings-sample-hymn',
+        title: 'Amazing Grace',
+        author: 'John Newton',
+        composer: 'New Britain',
+        verses: [
+          'Amazing grace! how sweet the sound\nThat saved a wretch like me!\nI once was lost, but now am found,\nWas blind, but now I see.',
+        ],
+        refrain: '',
+        tags: [],
+        collection: '',
+        createdAt: '',
+        updatedAt: '',
+      };
+      sample = hymnToFeatureSlides(sampleHymn, { hymnNumber: 1 })[1] ?? null;
+    } else if (activeFeature === 'notes') {
+      sample = noteToFullscreenSlide(
+        {
+          id: 'settings-sample-note',
+          heading: 'Faith pleases God',
+          text: 'But without faith it is impossible to please him: for he that cometh to God must believe that he is.',
+          createdAt: '',
+          updatedAt: '',
+        },
+        0,
+        1,
+      );
+    } else if (activeFeature === 'testimony') {
+      sample =
+        testimonyToFeatureSlides({
+          id: 'settings-sample-testimony',
+          kind: 'ordinary',
+          title: 'Healed by His grace',
+          content:
+            'The Lord touched my life in a way I will never forget. He gave me strength when I had none and restored my joy.',
+          scriptureReference: 'Psalm 103:2-3',
+          testifierName: 'Sister Grace',
+          details: '',
+          documentMediaIds: [],
+          imageMediaIds: [],
+          slides: [],
+          createdAt: '',
+          updatedAt: '',
+        })[0] ?? null;
+    }
+    if (!sample) return previewState;
+    return buildPreviewPresentation(
+      {
+        slides: [sample],
+        index: 0,
+        title: 'Appearance preview',
+        feature: activeFeature,
+        format: activeFeature === 'notes' ? 'lower-third' : 'fullscreen',
+        contentKey: `settings-sample-${activeFeature}`,
+      },
+      settings,
+      data.media,
+      liveState,
+    );
+  }, [activeFeature, preview, previewState, settings, data.media, liveState]);
 
   const copyOutputUrl = async () => {
     try {
@@ -190,7 +349,7 @@ export function SettingsPage() {
     <div className="page">
       <PageHeader
         title="Settings"
-        subtitle="Configure the presentation appearance, display format, lower thirds, ticker, OBS Studio connection and data backups."
+        subtitle="Configure interface appearance, independent customization for Bible, Prayers, Announcements, Hymns and Notes, animations, saved presets, OBS output and data backups."
       />
 
       <div className="settings-layout">
@@ -201,18 +360,66 @@ export function SettingsPage() {
               onChange={setTab}
               ariaLabel="Settings sections"
               options={[
-                { value: 'appearance', label: 'Appearance' },
-                { value: 'display', label: 'Display' },
+                { value: 'general', label: 'General' },
+                { value: 'presets', label: 'Presets' },
+                { value: 'bible', label: 'Bible' },
+                { value: 'prayers', label: 'Prayers' },
+                { value: 'announcements', label: 'Announcements' },
+                { value: 'hymns', label: 'Hymns' },
+                { value: 'notes', label: 'Notes' },
+                { value: 'testimony', label: 'Testimony' },
+                { value: 'animations', label: 'Animations' },
+                { value: 'obs', label: 'OBS output' },
                 { value: 'overlays', label: 'Lower 3rd & ticker' },
-                { value: 'output', label: 'Output & preview' },
-                { value: 'obs', label: 'OBS Studio' },
                 { value: 'data', label: 'Data & backup' },
               ]}
             />
           </div>
 
-          {tab === 'appearance' && (
+          {tab === 'general' && (
             <>
+              <Card
+                title="Interface theme"
+                description="Choose the operator interface theme. Light Mode uses the warm neutral church website palette — it is not a generic white inversion. The OBS presentation output keeps its own configured presentation theme independently."
+              >
+                <div className="interface-theme-picker">
+                  <button
+                    type="button"
+                    className={`interface-theme-card dark${settings.uiTheme === 'dark' ? ' active' : ''}`}
+                    onClick={() => useAppStore.getState().setUiTheme('dark')}
+                    aria-pressed={settings.uiTheme === 'dark'}
+                  >
+                    <span className="interface-swatch" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>
+                      <strong>Dark Mode</strong>
+                      <small>Oriens ember dark brown, charcoal and orange-red accents.</small>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`interface-theme-card light${settings.uiTheme === 'light' ? ' active' : ''}`}
+                    onClick={() => useAppStore.getState().setUiTheme('light')}
+                    aria-pressed={settings.uiTheme === 'light'}
+                  >
+                    <span className="interface-swatch" aria-hidden="true">
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                    <span>
+                      <strong>Light Mode</strong>
+                      <small>
+                        Church website warm parchment surfaces, dark ink and orange-red accents.
+                      </small>
+                    </span>
+                  </button>
+                </div>
+              </Card>
+
               <Card
                 title="Presentation themes"
                 description="Choose a starting point for your church presentation appearance, then fine-tune it below."
@@ -415,7 +622,7 @@ export function SettingsPage() {
             </>
           )}
 
-          {tab === 'display' && (
+          {tab === 'obs' && (
             <>
               <Card
                 title="Display resolution & aspect ratio"
@@ -527,6 +734,26 @@ export function SettingsPage() {
                 </Field>
               </Card>
             </>
+          )}
+
+          {tab === 'presets' && <PresetsPanel />}
+
+          {tab === 'bible' && <FeatureStyleEditor key="bible" feature="bible" />}
+
+          {tab === 'prayers' && <FeatureStyleEditor key="prayers" feature="prayers" />}
+
+          {tab === 'announcements' && (
+            <FeatureStyleEditor key="announcements" feature="announcements" />
+          )}
+
+          {tab === 'hymns' && <FeatureStyleEditor key="hymns" feature="hymns" />}
+
+          {tab === 'notes' && <FeatureStyleEditor key="notes" feature="notes" />}
+
+          {tab === 'testimony' && <FeatureStyleEditor key="testimony" feature="testimony" />}
+
+          {tab === 'animations' && (
+            <AnimationEditor feature={animationFeature} onFeatureChange={setAnimationFeature} />
           )}
 
           {tab === 'overlays' && (
@@ -888,7 +1115,7 @@ export function SettingsPage() {
             </>
           )}
 
-          {tab === 'output' && (
+          {tab === 'obs' && (
             <>
               <Card
                 title="Audience output"
@@ -1108,24 +1335,41 @@ export function SettingsPage() {
 
         <div className="sticky-preview">
           <Card
-            title="Live preview"
-            description="Reflects the current appearance. When a service is live, this shows the actual output."
+            title={activeFeature ? `${FEATURE_LABELS[activeFeature]} preview` : 'Output preview'}
+            description={
+              activeFeature
+                ? 'Reflects the current feature settings instantly. Live output only changes when you send a new Preview to Live.'
+                : 'Reflects the current appearance. When a service is live, this shows the actual output.'
+            }
           >
             <div className="live-frame">
-              <PresentationStage state={previewState} variant="preview" />
+              <PresentationStage state={settingsPreviewState} variant="preview" />
             </div>
             <div className="row-wrap" style={{ marginTop: 10 }}>
-              <Badge tone="gold">
-                {THEME_PRESETS.find((p) => p.id === settings.themeId)?.name ?? 'Custom theme'}
-              </Badge>
-              <Badge>
-                {settings.display.width} × {settings.display.height}
-              </Badge>
-              <Badge>{theme.fontSize}px</Badge>
+              {activeFeature ? (
+                <>
+                  <Badge tone="gold">{FEATURE_LABELS[activeFeature]}</Badge>
+                  <Badge>{settings.featureStyles[activeFeature].backgroundType} background</Badge>
+                  <Badge>{settings.featureStyles[activeFeature].fontSize}px</Badge>
+                  <Badge>{settings.featureStyles[activeFeature].animation.type}</Badge>
+                </>
+              ) : (
+                <>
+                  <Badge tone="gold">
+                    {THEME_PRESETS.find((p) => p.id === settings.themeId)?.name ?? 'Custom theme'}
+                  </Badge>
+                  <Badge>
+                    {settings.display.width} × {settings.display.height}
+                  </Badge>
+                  <Badge>{theme.fontSize}px</Badge>
+                </>
+              )}
+              <Badge>{settings.uiTheme === 'light' ? 'Light interface' : 'Dark interface'}</Badge>
             </div>
             <p className="tiny dim" style={{ marginTop: 8 }}>
-              Font: {FONT_FAMILIES.find((f) => f.stack === theme.fontFamily)?.label ?? 'Custom'} ·
-              sample slide shown when nothing is live.
+              {activeFeature
+                ? 'Shows your current Preview content for this feature when available, otherwise a sample slide. Output theme stays independent of the operator interface theme.'
+                : `Font: ${FONT_FAMILIES.find((f) => f.stack === theme.fontFamily)?.label ?? 'Custom'} · sample slide shown when nothing is live.`}
             </p>
           </Card>
         </div>

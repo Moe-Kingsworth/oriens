@@ -6,6 +6,143 @@
 
 export type ID = string;
 
+/* ---------------------------- Feature customization ----------------------- */
+
+export type FeatureKey = 'bible' | 'prayers' | 'announcements' | 'hymns' | 'notes' | 'testimony';
+
+export type AnimationType =
+  | 'none'
+  | 'fade'
+  | 'slide-left'
+  | 'slide-right'
+  | 'slide-up'
+  | 'slide-down'
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'dissolve';
+
+export type AnimationApplyMode = 'every-slide' | 'content-change';
+
+export interface AnimationSettings {
+  type: AnimationType;
+  durationMs: number;
+  easing: string;
+  applyMode: AnimationApplyMode;
+}
+
+export type BackgroundType = 'broadcast' | 'solid' | 'gradient' | 'image' | 'video';
+export type BackgroundFit = 'cover' | 'contain' | 'fill';
+export type FeatureTextTransform = 'none' | 'uppercase' | 'lowercase' | 'capitalize';
+export type HorizontalAlign = 'left' | 'center' | 'right';
+export type ReferenceHighlightStyle = 'pill' | 'box' | 'underline' | 'bar' | 'tag' | 'none';
+
+/**
+ * Independent presentation customization for each production feature.
+ * Defaults reproduce the church website / OBS reference visual language;
+ * every aspect can be customised from Settings without cluttering the
+ * production panels.
+ */
+export interface FeatureStyleSettings {
+  /* Typography */
+  fontFamily: string;
+  headingFontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  lineHeight: number;
+  letterSpacing: number;
+  textAlign: HorizontalAlign;
+  textColor: string;
+  textTransform: FeatureTextTransform;
+
+  /* Background */
+  backgroundType: BackgroundType;
+  backgroundColor: string;
+  gradientFrom: string;
+  gradientTo: string;
+  gradientAngle: number;
+  backgroundMediaId: ID | null;
+  backgroundOpacity: number;
+  backgroundBlur: number;
+  backgroundFit: BackgroundFit;
+  backgroundScale: number;
+  backgroundPositionX: number;
+  backgroundPositionY: number;
+  overlayColor: string;
+  overlayOpacity: number;
+  videoPlaybackRate: number;
+  videoLoop: boolean;
+
+  /* Layout */
+  contentHorizontal: HorizontalAlign;
+  contentVertical: 'top' | 'center' | 'bottom';
+  contentWidth: number;
+  contentPadding: number;
+  contentOffsetX: number;
+  contentOffsetY: number;
+
+  /* Bible / prayer reference appearance */
+  referenceHighlightEnabled: boolean;
+  referencePosition: 'top' | 'bottom';
+  referenceFontSize: number;
+  /** Always bold; kept as a fixed value so the reference is never de-emphasised. */
+  referenceFontWeight: 700;
+  referenceTextColor: string;
+  referenceHighlightStyle: ReferenceHighlightStyle;
+
+  /* Outlined slide number (Announcements, Hymns, Notes) */
+  slideNumberEnabled: boolean;
+  slideNumberTextColor: string;
+  slideNumberOutlineColor: string;
+  slideNumberOutlineOpacity: number;
+  slideNumberLightOutlineColor: string;
+  slideNumberLightOutlineOpacity: number;
+  slideNumberOutlineWidth: number;
+  slideNumberSize: number;
+  slideNumberRight: number;
+  slideNumberBottom: number;
+
+  /* Notes lower-third */
+  lowerThirdLayout: LowerThirdLayoutId;
+  lowerThirdHorizontal: HorizontalAlign;
+  lowerThirdWidth: number;
+  lowerThirdBottom: number;
+  lowerThirdPadding: number;
+  lowerThirdRadius: number;
+
+  /* Animation */
+  animation: AnimationSettings;
+}
+
+export interface StylePreset {
+  id: ID;
+  name: string;
+  description: string;
+  featureStyles: Record<FeatureKey, FeatureStyleSettings>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Note {
+  id: ID;
+  heading: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Prayer {
+  id: ID;
+  title: string;
+  /** Prayer text written by the operator. */
+  text: string;
+  /** Scripture reference shown alongside the prayer. */
+  reference: string;
+  /** Bible text for the reference. */
+  scriptureText: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /* ----------------------------- Library items ----------------------------- */
 
 export interface Hymn {
@@ -35,6 +172,11 @@ export interface PrayerCategory {
   points: PrayerPoint[];
 }
 
+export interface AnnouncementItem {
+  label: string;
+  description: string;
+}
+
 export interface Announcement {
   id: ID;
   title: string;
@@ -43,6 +185,16 @@ export interface Announcement {
   expiryDate: string;
   imageMediaId?: ID;
   urgent: boolean;
+  /** Small uppercase eyebrow label (reference: `.lb`). */
+  label?: string;
+  /** Optional supporting line below the slide body (reference: `.sb2`). */
+  subtitle?: string;
+  /** Reference slide alignment: title / content / closing. */
+  slideType?: 'title' | 'content' | 'close';
+  /** Background variant 1–5 from the reference announcement presentation. */
+  bgVariant?: 1 | 2 | 3 | 4 | 5;
+  /** Optional schedule/detail rows (reference: `.its2` / `.it2`). */
+  items?: AnnouncementItem[];
   createdAt: string;
   updatedAt: string;
 }
@@ -86,6 +238,14 @@ export interface TestimonySlide {
 export interface Testimony {
   id: ID;
   kind: TestimonyKind;
+  /** Public testimony title (optional; falls back to the testifier's name). */
+  title?: string;
+  /** Public testimony content shown on the fullscreen slides. */
+  content?: string;
+  /** Optional scripture reference shown with the testimony. */
+  scriptureReference?: string;
+  /** Optional image projected on the title slide. */
+  imageMediaId?: ID;
   testifierName: string;
   /** Private details for the operator. Never projected. */
   details: string;
@@ -196,6 +356,31 @@ export interface Slide {
   notes?: string;
   /** Where this slide was generated from. */
   source?: { kind: string; refId?: ID; label?: string };
+  /** Production feature that owns this slide (enables independent customization). */
+  feature?: FeatureKey;
+  /** Reference background variant 1–5 (announcements). */
+  bgVariant?: 1 | 2 | 3 | 4 | 5;
+  /** Reference announcement slide type. */
+  slideType?: 'title' | 'content' | 'close';
+  /** Zero-padded slide number for the outlined bottom-right design ("01", "02"…). */
+  slideNumber?: string;
+  /** Frozen feature style snapshot used for live output (preview resolves current settings). */
+  featureStyle?: FeatureStyleSettings;
+  /** Frozen animation snapshot used for live output. */
+  animation?: AnimationSettings;
+  /** Scripture / Bible text displayed with a prayer point. */
+  scripture?: string;
+  /** Optional detail rows (reference announcement `.its2`). */
+  items?: AnnouncementItem[];
+  /** Optional supporting line (reference `.sb2`). */
+  subtitle?: string;
+  /** Hymn presentation metadata. */
+  hymn?: {
+    frame: 'title' | 'verse' | 'refrain';
+    verseNumber?: number;
+    hymnNumber?: number;
+    hasRefrain?: boolean;
+  };
 }
 
 export interface Presentation {
@@ -297,6 +482,13 @@ export interface AppSettings {
   relayUrl: string;
   /** Show the appearance sample slide in previews when nothing is live. */
   previewShowSample: boolean;
+  /** Operator interface theme. Independent from the OBS presentation theme. */
+  uiTheme: 'dark' | 'light';
+  /** Independent customization for Bible, Prayers, Announcements, Hymns, Notes and Testimony. */
+  featureStyles: Record<FeatureKey, FeatureStyleSettings>;
+  /** Saved reusable configurations. */
+  presets: StylePreset[];
+  activePresetId: string | null;
 }
 
 /* ------------------------------- Live state ------------------------------ */
@@ -305,10 +497,21 @@ export type OutputMode = 'live' | 'blank' | 'hidden';
 
 export interface LiveLowerThird {
   visible: boolean;
+  /** Speaker card (default) or a pastor's note lower third. */
+  kind?: 'speaker' | 'note';
   name: string;
   title: string;
   description: string;
   photoMediaId?: ID;
+  /* Note lower-third fields */
+  noteHeading?: string;
+  noteText?: string;
+  noteIndex?: number;
+  noteTotal?: number;
+  noteSlideNumber?: string;
+  noteStyle?: FeatureStyleSettings;
+  noteAnimation?: AnimationSettings;
+  noteFormat?: 'lower-third' | 'fullscreen';
   options: LowerThirdOptions;
   appearance: LowerThirdAppearance;
 }
@@ -328,6 +531,8 @@ export interface LiveState {
   index: number;
   total: number;
   sourceTitle: string;
+  /** Changes only when a new presentation/content set is sent (used by content-change animations). */
+  contentKey?: string;
   theme: PresentationTheme;
   display: DisplaySettings;
   /** MIME types for media referenced by this state (for image vs video rendering). */
@@ -384,7 +589,12 @@ export interface ManualPassage {
 export interface AppData {
   schemaVersion: 1;
   hymns: Hymn[];
+  /** Legacy category storage kept for backward compatibility/migration only. */
   prayerCategories: PrayerCategory[];
+  /** Flat prayer list used by the prayer production panel. */
+  prayers: Prayer[];
+  /** Notes shown as lower thirds. */
+  notes: Note[];
   announcements: Announcement[];
   speakers: Speaker[];
   sermons: Sermon[];

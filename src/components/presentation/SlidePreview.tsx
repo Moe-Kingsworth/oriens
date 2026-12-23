@@ -9,19 +9,28 @@ import { PresentationStage } from './PresentationStage';
 export function SlidePreview({ slide }: { slide: Slide | null }) {
   const settings = useAppStore((s) => s.data.settings);
   const media = useAppStore((s) => s.data.media);
+  const styledSlide: Slide | null =
+    slide && slide.feature
+      ? {
+          ...slide,
+          featureStyle: slide.featureStyle ?? settings.featureStyles[slide.feature],
+        }
+      : slide;
   const mediaTypes: Record<string, string> = {};
   const wanted = new Set<string>();
   if (settings.theme.backgroundImageId) wanted.add(settings.theme.backgroundImageId);
-  if (slide?.mediaId) wanted.add(slide.mediaId);
-  if (slide?.backgroundMediaId) wanted.add(slide.backgroundMediaId);
+  if (styledSlide?.mediaId) wanted.add(styledSlide.mediaId);
+  if (styledSlide?.backgroundMediaId) wanted.add(styledSlide.backgroundMediaId);
+  if (styledSlide?.featureStyle?.backgroundMediaId)
+    wanted.add(styledSlide.featureStyle.backgroundMediaId);
   for (const asset of media) {
     if (wanted.has(asset.id)) mediaTypes[asset.id] = asset.mime;
   }
   const state: LiveState = {
     revision: 0,
     updatedAt: 0,
-    mode: slide ? 'live' : 'hidden',
-    slide,
+    mode: styledSlide ? 'live' : 'hidden',
+    slide: styledSlide,
     index: 0,
     total: 0,
     sourceTitle: '',

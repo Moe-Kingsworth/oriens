@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { PrayerCategory, PrayerPoint } from '../types';
-import { prayerPointToSlides } from '../lib/slides/generate';
+import type { Prayer } from '../types';
+import { prayerToSlide, prayersToSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
-import { useLiveStore } from '../store/liveStore';
+import { usePreviewStore } from '../store/previewStore';
 import { toast } from '../store/uiStore';
 import {
-  Badge,
   Button,
   Card,
   ConfirmDialog,
@@ -15,133 +14,187 @@ import {
   Input,
   Modal,
   PageHeader,
+  SearchInput,
   Textarea,
 } from '../components/ui';
+import { PreviewPanel } from '../components/presentation/PreviewPanel';
 import { SlidePreview } from '../components/presentation/SlidePreview';
 
-const EMPTY_DRAFT = { title: '', description: '', reference: '', scriptureText: '' };
+const EMPTY_DRAFT = { title: '', text: '', reference: '', scriptureText: '' };
 
 export function PrayerPage() {
-  const categories = useAppStore((s) => s.data.prayerCategories);
+  const prayers = useAppStore((s) => s.data.prayers);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const programmes = useAppStore((s) => s.data.programmes);
-  const refColor = useAppStore((s) => s.data.settings.theme.scriptureRefColor);
-  const [activeCategoryId, setActiveCategoryId] = useState<string>(categories[0]?.id ?? '');
-  const [addCategoryOpen, setAddCategoryOpen] = useState(false);
-  const [newCategoryName, setNewCategoryName] = useState('');
-  const [deleteCategoryTarget, setDeleteCategoryTarget] = useState<PrayerCategory | null>(null);
-  const [deletePointTarget, setDeletePointTarget] = useState<PrayerPoint | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [selectedId, setSelectedId] = useState<string | null>(prayers[0]?.id ?? null);
   const [editorOpen, setEditorOpen] = useState(false);
-  const [editingPointId, setEditingPointId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [deleteTarget, setDeleteTarget] = useState<Prayer | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return prayers;
+    return prayers.filter((p) =>
+      [p.title, p.text, p.reference, p.scriptureText].join('\n').toLowerCase().includes(q),
+    );
+  }, [prayers, search]);
+
+  const selectedIndex = filtered.findIndex((p) => p.id === selectedId);
+  const selected = prayers.find((p) => p.id === selectedId) ?? null;
 
   useEffect(() => {
-    if (categories.length === 0) {
-      setActiveCategoryId('');
-      return;
-    }
-    if (!categories.some((c) => c.id === activeCategoryId)) {
-      setActiveCategoryId(categories[0].id);
-    }
-  }, [categories, activeCategoryId]);
+    if (selected) return;
+    if (filtered.length > 0) setSelectedId(filtered[0].id);
+    else setSelectedId(null);
+  }, [selected, filtered]);
 
-  const activeCategory = categories.find((c) => c.id === activeCategoryId) ?? null;
+  const draftSlide = useMemo(
+    () =>
+      prayerToSlide({
+        id: editingId ?? 'draft',
+        title: draft.title,
+        text: draft.text,
+        reference: draft.reference,
+        scriptureText: draft.scriptureText,
+        createdAt: '',
+        updatedAt: '',
+      }),
+    [draft, editingId],
+  );
 
-  const draftSlides = useMemo(() => {
-    if (!activeCategory) return [];
-    return prayerPointToSlides(activeCategory.name, {
-      id: 'draft',
-      ...draft,
+  const sendQueueToPreview = (startIndex = 0, queue: Prayer[] = filtered) => {
+    if (queue.length === 0) return;
+    const slides = prayersToSlides(queue);
+    usePreviewStore.getState().setPreview({
+      slides,
+      title: 'Prayer Points',
+      feature: 'prayers',
+      index: Math.max(0, Math.min(startIndex, slides.length - 1)),
     });
-  }, [activeCategory, draft]);
-
-  const presentPoint = (category: PrayerCategory, point: PrayerPoint) => {
-    const slides = prayerPointToSlides(category.name, point);
-    useLiveStore.getState().presentSlides(slides, point.title || category.name);
-    toast(
-      `Presenting: ${point.title || 'Prayer Point'} (${slides.length} slide${slides.length === 1 ? '' : 's'})`,
-    );
   };
 
-  const openNewPoint = () => {
-    setEditingPointId(null);
+  const previewPrayer = (prayer: Prayer) => {
+    const queue = filtered.some((p) => p.id === prayer.id) ? filtered : prayers;
+    const queueIndex = Math.max(
+      0,
+      queue.findIndex((p) => p.id === prayer.id),
+    );
+    const offset = queue
+      .slice(0, queueIndex)
+      .reduce((sum, p) => sum + prayersToSlides([p]).length, 0);
+    usePreviewStore.getState().setPreview({
+      slides: prayersToSlides(queue),
+      title: 'Prayer Points',
+      feature: 'prayers',
+      index: offset,
+    });
+  };
+
+  const selectPrayer = (prayer: Prayer) => {
+    setSelectedId(prayer.id);
+    previewPrayer(prayer);
+  };
+
+  const openNewPrayer = () => {
+    setEditingId(null);
     setDraft(EMPTY_DRAFT);
     setEditorOpen(true);
   };
 
-  const openEditPoint = (point: PrayerPoint) => {
-    setEditingPointId(point.id);
+  const openEditPrayer = (prayer: Prayer) => {
+    setEditingId(prayer.id);
     setDraft({
-      title: point.title,
-      description: point.description,
-      reference: point.reference,
-      scriptureText: point.scriptureText,
+      title: prayer.title,
+      text: prayer.text,
+      reference: prayer.reference,
+      scriptureText: prayer.scriptureText,
     });
     setEditorOpen(true);
   };
 
-  const handleSavePoint = (andPresent: boolean) => {
-    if (!activeCategory) return;
-    if (
-      !draft.title.trim() &&
-      !draft.description.trim() &&
-      !draft.reference.trim() &&
-      !draft.scriptureText.trim()
-    ) {
-      toast('Add a title, description, reference or scripture text first.', 'error');
+  const handleSave = (andPreview = false) => {
+    if (!draft.title.trim() && !draft.text.trim() && !draft.reference.trim()) {
+      toast('Enter a prayer title, prayer text or scripture reference first.', 'error');
       return;
     }
     const store = useAppStore.getState();
-    let pointId = editingPointId;
-    if (editingPointId) {
-      store.updatePrayerPoint(activeCategory.id, editingPointId, draft);
+    let saved: Prayer | null = null;
+    if (editingId) {
+      store.updatePrayer(editingId, draft);
+      saved = useAppStore.getState().data.prayers.find((p) => p.id === editingId) ?? null;
     } else {
-      const created = store.addPrayerPoint(activeCategory.id, draft);
-      pointId = created?.id ?? null;
+      saved = store.addPrayer({ ...draft, title: draft.title.trim() || 'Prayer Point' });
     }
     setEditorOpen(false);
-    toast(editingPointId ? 'Prayer point updated.' : 'Prayer point added.');
-    if (andPresent && pointId) {
-      const updatedCategory = useAppStore
-        .getState()
-        .data.prayerCategories.find((c) => c.id === activeCategory.id);
-      const point = updatedCategory?.points.find((p) => p.id === pointId);
-      if (updatedCategory && point) presentPoint(updatedCategory, point);
-    }
-  };
-
-  const handleAddCategory = () => {
-    const created = useAppStore
-      .getState()
-      .addPrayerCategory(newCategoryName.trim() || 'New Category');
-    setNewCategoryName('');
-    setAddCategoryOpen(false);
-    setActiveCategoryId(created.id);
-    toast('Category added.');
-  };
-
-  const handleRestoreDefaults = () => {
-    const existingNames = new Set(categories.map((c) => c.name.trim().toLowerCase()));
-    for (let n = 1; n <= 5; n++) {
-      const name = `Intercession ${n}`;
-      if (!existingNames.has(name.toLowerCase())) {
-        useAppStore.getState().addPrayerCategory(name);
+    if (saved) {
+      setSelectedId(saved.id);
+      const currentPreview = usePreviewStore.getState();
+      if (
+        andPreview ||
+        (currentPreview.feature === 'prayers' && currentPreview.slides.length > 0)
+      ) {
+        const latestFiltered = (() => {
+          const q = search.trim().toLowerCase();
+          const list = useAppStore.getState().data.prayers;
+          if (!q) return list;
+          return list.filter((p) =>
+            [p.title, p.text, p.reference, p.scriptureText].join('\n').toLowerCase().includes(q),
+          );
+        })();
+        const queue = latestFiltered.some((p) => p.id === saved.id) ? latestFiltered : [saved];
+        const start = queue
+          .slice(
+            0,
+            Math.max(
+              0,
+              queue.findIndex((p) => p.id === saved.id),
+            ),
+          )
+          .reduce((sum, p) => sum + prayersToSlides([p]).length, 0);
+        sendQueueToPreview(start, queue);
       }
     }
-    toast('Default intercession categories restored.');
+    toast(editingId ? 'Prayer updated.' : 'Prayer created.');
   };
 
-  const addToProgramme = (category: PrayerCategory, point: PrayerPoint) => {
-    if (!activeProgrammeId) {
+  const handleDuplicate = (prayer: Prayer) => {
+    const copy = useAppStore.getState().duplicatePrayer(prayer.id);
+    if (copy) {
+      setSelectedId(copy.id);
+      toast('Prayer duplicated.');
+    }
+  };
+
+  const handleDelete = () => {
+    if (!deleteTarget) return;
+    const targetId = deleteTarget.id;
+    useAppStore.getState().deletePrayer(targetId);
+    setDeleteTarget(null);
+    setSelectedId(null);
+    const preview = usePreviewStore.getState();
+    if (preview.feature === 'prayers') {
+      const remaining = useAppStore.getState().data.prayers;
+      if (remaining.length > 0) {
+        usePreviewStore.getState().updateSlides(prayersToSlides(remaining));
+      } else {
+        preview.clearPreview();
+      }
+    }
+    toast('Prayer deleted.');
+  };
+
+  const addToProgramme = (prayer: Prayer) => {
+    if (!activeProgrammeId || !programmes.some((p) => p.id === activeProgrammeId)) {
       toast('Select an active programme first in Service Programme or on the Dashboard.', 'error');
       return;
     }
-    if (!programmes.some((p) => p.id === activeProgrammeId)) return;
     useAppStore.getState().addProgrammeItem(activeProgrammeId, {
       kind: 'prayer',
-      title: point.title || 'Prayer Point',
-      refId: point.id,
-      note: category.name,
+      title: prayer.title || 'Prayer Point',
+      refId: prayer.id,
     });
     toast('Added to the active service programme.');
   };
@@ -149,297 +202,278 @@ export function PrayerPage() {
   return (
     <div className="page">
       <PageHeader
-        title="Prayer Points & Intercessions"
-        subtitle="Organise intercessions into categories, write prayer points with scripture, and project them slide by slide."
+        title="Prayers"
+        subtitle="Write individual prayers and present them one slide at a time through Preview."
         actions={
           <>
-            <Button icon="plus" onClick={() => setAddCategoryOpen(true)}>
-              Add category
+            <Button
+              icon="play"
+              disabled={filtered.length === 0}
+              onClick={() => sendQueueToPreview(0)}
+            >
+              Send all to Preview
             </Button>
-            <Button variant="primary" icon="plus" disabled={!activeCategory} onClick={openNewPoint}>
-              Add prayer point
+            <Button variant="primary" icon="plus" onClick={openNewPrayer}>
+              New prayer
             </Button>
           </>
         }
       />
 
-      {categories.length === 0 ? (
-        <Card>
-          <EmptyState
-            icon="pray"
-            title="No prayer categories"
-            message="The default setup includes five intercession categories (Intercession 1–5) that you can rename freely. Restore them below or add your own."
-            action={
-              <Button variant="primary" icon="refresh" onClick={handleRestoreDefaults}>
-                Restore default intercession categories
+      <div className="production-grid">
+        <Card title={`Prayers (${filtered.length})`} className="production-list-card">
+          <div className="col">
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Search prayers…"
+              ariaLabel="Search prayers"
+            />
+            {filtered.length === 0 ? (
+              <EmptyState
+                compact
+                icon="pray"
+                title={prayers.length === 0 ? 'No prayers yet' : 'No matching prayers'}
+                message={
+                  prayers.length === 0
+                    ? 'Create a prayer with a title, prayer text, scripture reference and Bible text.'
+                    : 'Change the search above.'
+                }
+                action={
+                  prayers.length === 0 ? (
+                    <Button variant="primary" icon="plus" onClick={openNewPrayer}>
+                      New prayer
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="list list-scroll">
+                {filtered.map((prayer, index) => (
+                  <div
+                    key={prayer.id}
+                    className={`list-item production-list-item${prayer.id === selectedId ? ' active' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="production-item-main"
+                      onClick={() => selectPrayer(prayer)}
+                    >
+                      <span className="production-item-index mono">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
+                      <span className="grow">
+                        <span className="list-item-title truncate">
+                          {prayer.title || '(untitled prayer)'}
+                        </span>
+                        <span className="list-item-sub clamp-2">
+                          {prayer.text || prayer.scriptureText || 'No prayer text yet'}
+                        </span>
+                        {prayer.reference && <span className="tiny gold">{prayer.reference}</span>}
+                      </span>
+                    </button>
+                    <div className="production-item-actions">
+                      <IconButton
+                        icon="edit"
+                        label={`Edit ${prayer.title || 'prayer'}`}
+                        variant="secondary"
+                        onClick={() => openEditPrayer(prayer)}
+                      />
+                      <IconButton
+                        icon="copy"
+                        label={`Duplicate ${prayer.title || 'prayer'}`}
+                        variant="secondary"
+                        onClick={() => handleDuplicate(prayer)}
+                      />
+                      <IconButton
+                        icon="chevronUp"
+                        label={`Move ${prayer.title || 'prayer'} up`}
+                        variant="secondary"
+                        disabled={index === 0}
+                        onClick={() => {
+                          useAppStore.getState().movePrayer(prayer.id, -1);
+                        }}
+                      />
+                      <IconButton
+                        icon="chevronDown"
+                        label={`Move ${prayer.title || 'prayer'} down`}
+                        variant="secondary"
+                        disabled={index === filtered.length - 1}
+                        onClick={() => {
+                          useAppStore.getState().movePrayer(prayer.id, 1);
+                        }}
+                      />
+                      <IconButton
+                        icon="calendar"
+                        label={`Add ${prayer.title || 'prayer'} to programme`}
+                        variant="secondary"
+                        onClick={() => addToProgramme(prayer)}
+                      />
+                      <IconButton
+                        icon="trash"
+                        label={`Delete ${prayer.title || 'prayer'}`}
+                        variant="danger"
+                        onClick={() => setDeleteTarget(prayer)}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+
+        <div className="col col-gap-lg">
+          <PreviewPanel feature="prayers" title="Prayer Preview" />
+
+          <Card
+            title="Prayer slide previews"
+            description="Each prayer is its own presentation slide. Select a slide to send it to Preview."
+            actions={
+              <Button
+                size="sm"
+                icon="play"
+                disabled={filtered.length === 0}
+                onClick={() => sendQueueToPreview(0)}
+              >
+                Preview all
               </Button>
             }
-          />
-        </Card>
-      ) : (
-        <>
-          <div className="row-wrap" role="tablist" aria-label="Prayer categories">
-            {categories.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                role="tab"
-                aria-selected={c.id === activeCategoryId}
-                className={`chip${c.id === activeCategoryId ? ' active' : ''}`}
-                onClick={() => setActiveCategoryId(c.id)}
-              >
-                {c.name}
-                <span className="badge">{c.points.length}</span>
-              </button>
-            ))}
-          </div>
+          >
+            {filtered.length === 0 ? (
+              <EmptyState compact icon="pray" title="No prayer slides yet" />
+            ) : (
+              <div className="slide-preview-grid">
+                {filtered.map((prayer, index) => (
+                  <button
+                    key={prayer.id}
+                    type="button"
+                    className={`slide-preview-card${prayer.id === selectedId ? ' active' : ''}`}
+                    onClick={() => selectPrayer(prayer)}
+                    aria-label={`Send prayer slide ${prayer.title || 'Prayer Point'} to Preview`}
+                  >
+                    <span className="slide-preview-card-head">
+                      <span className="mono">{String(index + 1).padStart(2, '0')}</span>
+                      <span className="truncate">{prayer.title || 'Prayer Point'}</span>
+                    </span>
+                    <span className="stage-frame slide-preview-thumb">
+                      <SlidePreview slide={prayerToSlide(prayer)} />
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </Card>
 
-          {activeCategory && (
-            <>
-              <Card>
-                <div className="row-wrap" style={{ alignItems: 'flex-end' }}>
-                  <Field label="Category name" className="grow" style={{ minWidth: 240 }}>
-                    <Input
-                      value={activeCategory.name}
-                      aria-label="Edit category name"
-                      onChange={(e) =>
-                        useAppStore
-                          .getState()
-                          .renamePrayerCategory(activeCategory.id, e.target.value)
-                      }
-                    />
-                  </Field>
-                  <div className="row">
-                    <Badge tone="gold">
-                      {activeCategory.points.length} point
-                      {activeCategory.points.length === 1 ? '' : 's'}
-                    </Badge>
-                    <Button
-                      variant="danger"
-                      icon="trash"
-                      onClick={() => setDeleteCategoryTarget(activeCategory)}
-                    >
-                      Delete category
-                    </Button>
+          {selected && (
+            <Card
+              title="Selected prayer"
+              actions={
+                <>
+                  <Button size="sm" icon="edit" onClick={() => openEditPrayer(selected)}>
+                    Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon="play"
+                    onClick={() => previewPrayer(selected)}
+                  >
+                    Send to Preview
+                  </Button>
+                </>
+              }
+            >
+              <div className="col col-gap-sm">
+                <div className="selected-title">{selected.title || 'Prayer Point'}</div>
+                {selected.text && <p className="selected-text">{selected.text}</p>}
+                {(selected.reference || selected.scriptureText) && (
+                  <div className="selected-scripture">
+                    {selected.reference && (
+                      <span className="gold strong">{selected.reference}</span>
+                    )}
+                    {selected.scriptureText && <q>{selected.scriptureText}</q>}
                   </div>
-                </div>
-                <p className="tiny dim" style={{ marginTop: 8 }}>
-                  Category names are fully editable — e.g. “Intercession 1 — The Church”, “Nation”,
-                  “Leaders”.
-                </p>
-              </Card>
-
-              {activeCategory.points.length === 0 ? (
-                <Card>
-                  <EmptyState
-                    icon="pray"
-                    title={`No prayer points in ${activeCategory.name}`}
-                    message="Add a prayer point with a title, description, Bible reference and scripture text. Long points are split across multiple slides automatically."
-                    action={
-                      <Button variant="primary" icon="plus" onClick={openNewPoint}>
-                        Add prayer point
-                      </Button>
-                    }
-                  />
-                </Card>
-              ) : (
-                <div className="col col-gap-lg">
-                  {activeCategory.points.map((point) => {
-                    const slideCount = prayerPointToSlides(activeCategory.name, point).length;
-                    return (
-                      <div className="prayer-point" key={point.id}>
-                        <div className="row-between" style={{ alignItems: 'flex-start' }}>
-                          <div className="grow">
-                            <div className="row-wrap">
-                              <span className="prayer-point-title">
-                                {point.title || '(untitled point)'}
-                              </span>
-                              {point.reference.trim() && (
-                                <Badge tone="gold">{point.reference}</Badge>
-                              )}
-                              <Badge icon="slides">
-                                {slideCount} slide{slideCount === 1 ? '' : 's'}
-                              </Badge>
-                            </div>
-                          </div>
-                          <div className="row">
-                            <Button
-                              size="sm"
-                              variant="primary"
-                              icon="play"
-                              onClick={() => presentPoint(activeCategory, point)}
-                            >
-                              Present
-                            </Button>
-                            <IconButton
-                              icon="calendar"
-                              label="Add to active service programme"
-                              onClick={() => addToProgramme(activeCategory, point)}
-                            />
-                            <IconButton
-                              icon="edit"
-                              label="Edit prayer point"
-                              onClick={() => openEditPoint(point)}
-                            />
-                            <IconButton
-                              icon="trash"
-                              label="Delete prayer point"
-                              variant="danger"
-                              onClick={() => setDeletePointTarget(point)}
-                            />
-                          </div>
-                        </div>
-                        {point.description && (
-                          <p
-                            className="small"
-                            style={{ whiteSpace: 'pre-wrap', color: 'var(--text)' }}
-                          >
-                            {point.description}
-                          </p>
-                        )}
-                        {(point.reference || point.scriptureText) && (
-                          <div className="small" style={{ color: 'var(--text-muted)' }}>
-                            {point.reference && (
-                              <span style={{ color: refColor, fontWeight: 600 }}>
-                                {point.reference}
-                              </span>
-                            )}
-                            {point.scriptureText && <span> — {point.scriptureText}</span>}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </>
+                )}
+                {selectedIndex >= 0 && (
+                  <span className="tiny dim">
+                    Slide {selectedIndex + 1} of {filtered.length} in the current list
+                  </span>
+                )}
+              </div>
+            </Card>
           )}
-        </>
-      )}
-
-      <Modal
-        open={addCategoryOpen}
-        title="Add intercession category"
-        onClose={() => setAddCategoryOpen(false)}
-        size="sm"
-        footer={
-          <>
-            <Button onClick={() => setAddCategoryOpen(false)}>Cancel</Button>
-            <Button variant="primary" icon="plus" onClick={handleAddCategory}>
-              Add category
-            </Button>
-          </>
-        }
-      >
-        <Field label="Category name">
-          <Input
-            autoFocus
-            value={newCategoryName}
-            onChange={(e) => setNewCategoryName(e.target.value)}
-            placeholder="e.g. Intercession 6 — Missions"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleAddCategory();
-            }}
-          />
-        </Field>
-      </Modal>
+        </div>
+      </div>
 
       <Modal
         open={editorOpen}
-        title={editingPointId ? 'Edit prayer point' : 'Add prayer point'}
+        title={editingId ? 'Edit prayer' : 'New prayer'}
         onClose={() => setEditorOpen(false)}
         size="lg"
         footer={
           <>
             <Button onClick={() => setEditorOpen(false)}>Cancel</Button>
-            <Button icon="play" onClick={() => handleSavePoint(true)}>
-              Save & present
+            <Button icon="play" onClick={() => handleSave(true)}>
+              Save &amp; preview
             </Button>
-            <Button variant="primary" icon="check" onClick={() => handleSavePoint(false)}>
-              Save prayer point
+            <Button variant="primary" icon="check" onClick={() => handleSave(false)}>
+              Save prayer
             </Button>
           </>
         }
       >
-        <div className="form-grid">
-          <Field label="Title" className="span-2">
-            <Input
-              autoFocus
-              value={draft.title}
-              onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-              placeholder="e.g. Pray for wisdom for church leaders"
-            />
-          </Field>
-          <Field
-            label="Description / prayer guide"
-            className="span-2"
-            hint="Long descriptions are automatically split into multiple presentation slides."
-          >
-            <Textarea
-              rows={6}
-              value={draft.description}
-              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
-              placeholder="Write the prayer points and prompts for the congregation…"
-            />
-          </Field>
-          <Field label="Bible reference">
-            <Input
-              value={draft.reference}
-              onChange={(e) => setDraft({ ...draft, reference: e.target.value })}
-              placeholder="e.g. James 1:5"
-            />
-          </Field>
-          <Field label="Scripture text">
-            <Input
-              value={draft.scriptureText}
-              onChange={(e) => setDraft({ ...draft, scriptureText: e.target.value })}
-              placeholder="Paste or type the verse text"
-            />
-          </Field>
-          <div className="span-2">
-            <div className="row-between" style={{ marginBottom: 6 }}>
-              <span className="section-label" style={{ marginBottom: 0 }}>
-                Slide preview
-              </span>
-              <Badge tone="gold" icon="slides">
-                {draftSlides.length} slide{draftSlides.length === 1 ? '' : 's'} generated
-              </Badge>
+        <div className="editor-with-preview">
+          <div className="col col-gap-lg">
+            <Field label="Prayer title">
+              <Input
+                value={draft.title}
+                onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
+                placeholder="e.g. Pray for the church family"
+              />
+            </Field>
+            <Field label="Prayer text">
+              <Textarea
+                rows={6}
+                value={draft.text}
+                onChange={(e) => setDraft((d) => ({ ...d, text: e.target.value }))}
+                placeholder="Write the prayer point in the words the congregation should pray."
+              />
+            </Field>
+            <div className="form-grid">
+              <Field label="Scripture reference">
+                <Input
+                  value={draft.reference}
+                  onChange={(e) => setDraft((d) => ({ ...d, reference: e.target.value }))}
+                  placeholder="e.g. Ephesians 4:1-3"
+                />
+              </Field>
+              <Field label="Bible text" className="span-2">
+                <Textarea
+                  rows={3}
+                  value={draft.scriptureText}
+                  onChange={(e) => setDraft((d) => ({ ...d, scriptureText: e.target.value }))}
+                  placeholder="Bible text for the reference."
+                />
+              </Field>
             </div>
+          </div>
+          <div className="editor-preview">
+            <span className="section-label">Slide preview</span>
             <div className="stage-frame">
-              <SlidePreview slide={draftSlides[0] ?? null} />
+              <SlidePreview slide={draftSlide} />
             </div>
           </div>
         </div>
       </Modal>
 
       <ConfirmDialog
-        open={deletePointTarget !== null}
-        title="Delete prayer point?"
-        message={`"${deletePointTarget?.title || 'Untitled point'}" will be removed from this category.`}
-        confirmLabel="Delete point"
-        onCancel={() => setDeletePointTarget(null)}
-        onConfirm={() => {
-          if (activeCategory && deletePointTarget) {
-            useAppStore.getState().deletePrayerPoint(activeCategory.id, deletePointTarget.id);
-            toast('Prayer point deleted.');
-          }
-          setDeletePointTarget(null);
-        }}
-      />
-
-      <ConfirmDialog
-        open={deleteCategoryTarget !== null}
-        title="Delete category?"
-        message={`"${deleteCategoryTarget?.name ?? ''}" and all ${deleteCategoryTarget?.points.length ?? 0} prayer point(s) in it will be removed.`}
-        confirmLabel="Delete category"
-        onCancel={() => setDeleteCategoryTarget(null)}
-        onConfirm={() => {
-          if (deleteCategoryTarget) {
-            useAppStore.getState().deletePrayerCategory(deleteCategoryTarget.id);
-            toast('Category deleted.');
-          }
-          setDeleteCategoryTarget(null);
-        }}
+        open={deleteTarget !== null}
+        title="Delete prayer?"
+        message={`"${deleteTarget?.title ?? 'This prayer'}" will be removed.`}
+        confirmLabel="Delete prayer"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
       />
     </div>
   );

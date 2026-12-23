@@ -23,20 +23,23 @@ output in a browser window or an OBS Studio Browser Source.
   conventions and custom service types. Sections, hymns, Bible readings, prayer points, sermons,
   announcements, testimonies, speakers and the ticker can be reordered (drag-and-drop or arrows)
   and sent live.
-- **Prayer points & intercessions** — exactly five default categories named _Intercession 1_ to
-  _Intercession 5_ (fully renameable, no weekday assumptions), multiple prayer points per category
-  with title, description, Bible reference and scripture text, individual projection and automatic
-  multi-slide splitting for long points.
+- **Prayers** — a flat prayer list with title, prayer text, Bible reference and scripture text
+  (no forced categories, no CHOP schedules or date ranges). Create, edit, duplicate, reorder,
+  delete and search; long prayers split into readable slides, each previewed before sending Live.
 - **Bible & scripture** — all 66 books with **13 bundled public-domain translations including the
-  King James Version as the default**, working offline. Old/New Testament navigation, quick search
-  by the first three letters, reference jump (`John 3:16-18`), verse ranges, **full-text search**
-  (case-insensitive AND with quoted phrases), chapter navigation, instant translation switching
-  while reading and projecting, manual passage entry, separate scripture-reference styling,
-  per-passage font size, alignment, colours, font family and layout controls. Projected slides
-  always show the Bible reference and translation name (e.g. `KJV · King James Version`). Each
-  translation displays its name, abbreviation, source, copyright/licence and availability
-  (`Bundled · offline` or `Imported`), plus any territorial or trademark notices. Churches can
-  still import additional translations as JSON or text files (existing import/export preserved).
+  King James Version as the default**, working offline. Vertical book autocomplete from the first
+  three letters, a horizontal book strip, and a keyboard-driven reference workflow: choose the
+  book, type the chapter and press **Space** for the verse, press **Space** again for an optional
+  ending verse, then **Enter** to fetch the passage (e.g. `John 3:16` or `John 3:16-17`). Space
+  never inserts unwanted spaces or triggers unrelated shortcuts during reference entry. Also
+  supports full-reference entry, verse ranges, **full-text search** (case-insensitive AND with
+  quoted phrases), chapter navigation, instant translation switching, manual passage entry and
+  dedicated **Settings → Bible** styling (reference highlight styles with visual previews, always
+  bold reference, typography, background image/video with opacity, blur, scaling and overlay).
+  Projected slides always show the Bible reference and translation name (e.g.
+  `KJV · King James Version`). Each translation displays its name, abbreviation, source,
+  copyright/licence and availability (`Bundled · offline` or `Imported`), plus any territorial or
+  trademark notices. Churches can still import additional translations as JSON or text files.
 - **Hymns & choir ministration** — add/edit/delete/search hymns, multiple verses and optional
   refrain, verse selection, slide-by-slide lyrics, title slides with credits, collections/tags,
   import/export of hymn collections and worship/choir sets (present a set or save it as a
@@ -52,20 +55,36 @@ output in a browser window or an OBS Studio Browser Source.
 - **Sermon notes** — formatted notes with lightweight markdown (`**bold**`, `*italic*`,
   `# heading`, `- bullet`), automatic Bible-reference detection coloured separately (configurable),
   per-section projection, and multi-slide splitting with formatting preserved.
-- **Testimonies (two workflows)** — ordinary testimonies project **only** `TESTIMONY` and the
-  testifier's name (private details are never projected). Documented testimonies support private
-  document and image uploads, operator preview, and an explicit _Projected content_ list that is
-  the only thing ever shown on screen.
+- **Notes** — the pastor’s notes presented as clean lower thirds by default (with an optional
+  fullscreen format), replacing the old Pastor’s Title feature. Create, edit, duplicate, reorder,
+  delete and search notes; preview first and send to Live. Independently configurable typography,
+  background, layout, positioning and animation in **Settings → Notes**, with the outlined slide
+  number.
+- **Testimony** — a separate fullscreen production feature with an optional title, testifier’s
+  name, content, scripture reference and image. Testimonies split into readable numbered slides,
+  support individual slide selection, preview/Live controls, search, duplicate, reorder and delete,
+  and have independent styling in **Settings → Testimony**. Private operator notes are never
+  projected; legacy documented testimonies keep their explicit projected-content list.
 - **Media library** — images, logos, backgrounds, videos, documents, speaker photos and assets;
   upload/drag-and-drop, search, category filters, preview, rename/tag, content-hash deduplication,
   file validation and a 250 MB per-file limit.
 - **Presentations** — create presentations, add slides in eight layouts, edit, duplicate, delete and
   reorder slides (drag-and-drop or arrows), preview before projecting, and auto-generate slides
   from Bible passages, hymns, prayer points, announcements, sermon notes, testimonies and speakers.
-- **Global appearance & themes** — background colour/image, font family/size/colour, scripture
-  reference colour, accent colour, alignment, line spacing, vertical position, padding, lower-third
-  and ticker appearance, six church-ready theme presets, default slide layout, and display
-  resolution/aspect ratio (16:9, 16:10, 4:3).
+- **Preview / Live production system** — every feature loads content into an independent Preview
+  before sending it Live; Preview and Live have separate states, clearing one never clears the
+  other, feature switching never replaces the current Live output, and new content replaces (never
+  stacks on) previous Live content. The left quick-access menu opens on request and stays open
+  until explicitly closed, listing all six production features (Bible, Prayers, Announcements,
+  Hymns, Notes, Testimony).
+- **Global appearance, feature settings, presets & Light Mode** — a dedicated Settings page with
+  sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Animations
+  and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
+  opacity, blur, positioning, scaling, overlay, video speed/loop), layout, outlined slide number,
+  reference highlighting and animation are configured independently. Saved presets include Sunday
+  Service, Midweek Service, CHOP, Special Programme and Custom, and can be created, renamed,
+  edited, duplicated, applied and deleted. Light Mode uses the church website’s warm parchment
+  palette and is independent from the OBS presentation theme.
 - **Backups & import/export** — full JSON backup with optional inline media and translations,
   hymn collection import/export, translation import/export, announcement export.
 - **Accessible, responsive, offline-friendly** — local-first storage, keyboard shortcuts, labelled
@@ -134,8 +153,9 @@ Full deployment, browser-limitation and verification details are in
 4. Click **Add / update browser source** — ORIENS creates or updates a Browser Source named
    `ORIENS Presentation` in the current OBS scene, sized to your configured display resolution,
    pointing at the output URL.
-5. Present from the dashboard or any library. Use **Send to OBS**, **Show in OBS** and
-   **Hide in OBS** to control the browser source visibility.
+5. Preview from the dashboard or any library, confirm the Preview panel, then press **Send to
+   Live**. Use **Send to OBS**, **Show in OBS** and **Hide in OBS** to control the browser source
+   visibility.
 
 OBS is optional. Full details and troubleshooting are in [docs/OBS_INTEGRATION.md](docs/OBS_INTEGRATION.md).
 
@@ -143,13 +163,19 @@ OBS is optional. Full details and troubleshooting are in [docs/OBS_INTEGRATION.m
 
 Shortcuts are ignored while typing in a field or when a dialog is open.
 
-| Key              | Action                           |
-| ---------------- | -------------------------------- |
-| `→` / `PageDown` | Next slide                       |
-| `←` / `PageUp`   | Previous slide                   |
-| `B`              | Toggle blank screen (black)      |
-| `H`              | Hide / show presentation         |
-| `F`              | Open full-screen audience output |
+| Key              | Action                                                   |
+| ---------------- | -------------------------------------------------------- |
+| `→` / `PageDown` | Next Preview slide (or Live slide when Preview is empty) |
+| `←` / `PageUp`   | Previous Preview slide (or Live slide)                   |
+| `Space`          | Next Preview slide (when not typing in a field)          |
+| `Enter`          | Send Preview to Live (when not typing in a field)        |
+| `B`              | Toggle blank screen (black)                              |
+| `H`              | Hide / show presentation                                 |
+| `F`              | Open full-screen audience output                         |
+
+Inside the Bible reference input the keys are handled by the reference workflow instead: `Space`
+advances from chapter to verse (and from verse to ending verse), and `Enter` confirms the
+reference.
 
 Output window: double-click or press `F` to toggle full screen. **Blank** renders a solid black
 screen (covering overlays). **Hidden** clears the slide and makes the canvas transparent so an OBS

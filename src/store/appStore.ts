@@ -5,12 +5,16 @@ import type {
   AppSettings,
   BibleTranslation,
   DisplaySettings,
+  FeatureKey,
+  FeatureStyleSettings,
   Hymn,
   LowerThirdAppearance,
   LowerThirdOptions,
   ManualPassage,
   MediaAsset,
+  Note,
   ObsSettings,
+  Prayer,
   PrayerCategory,
   PrayerPoint,
   Presentation,
@@ -19,6 +23,7 @@ import type {
   ProgrammeItem,
   Sermon,
   ServiceType,
+  StylePreset,
   Speaker,
   Testimony,
   TickerAppearance,
@@ -26,6 +31,7 @@ import type {
 } from '../types';
 import { isBundledTranslationId } from '../lib/bible/bundled';
 import { defaultData, makeTheme, THEME_PRESETS } from '../lib/defaults';
+import { cloneFeatureStyles, createPreset } from '../lib/features';
 import { newId, nowIso } from '../lib/id';
 import { invalidateMediaUrl } from '../lib/media';
 import { normalizeAppData } from '../lib/storage/normalize';
@@ -48,6 +54,31 @@ export interface AppStore {
   updateObsSettings: (patch: Partial<ObsSettings>) => void;
   updateTickerSettings: (patch: Partial<TickerSettings>) => void;
   updateDisplay: (patch: Partial<DisplaySettings>) => void;
+  setUiTheme: (uiTheme: 'dark' | 'light') => void;
+  updateFeatureStyle: (feature: FeatureKey, patch: Partial<FeatureStyleSettings>) => void;
+  updateFeatureAnimation: (
+    feature: FeatureKey,
+    patch: Partial<FeatureStyleSettings['animation']>,
+  ) => void;
+  applyStylePreset: (presetId: string) => void;
+  createStylePreset: (name: string, description?: string) => StylePreset;
+  renameStylePreset: (id: string, name: string) => void;
+  updateStylePresetDetails: (id: string, name: string, description: string) => void;
+  updateStylePresetFromCurrent: (id: string) => void;
+  duplicateStylePreset: (id: string) => StylePreset | null;
+  deleteStylePreset: (id: string) => void;
+
+  addPrayer: (input: Partial<Prayer> & { title: string }) => Prayer;
+  updatePrayer: (id: string, patch: Partial<Prayer>) => void;
+  deletePrayer: (id: string) => void;
+  duplicatePrayer: (id: string) => Prayer | null;
+  movePrayer: (id: string, direction: -1 | 1) => void;
+
+  addNote: (input: Partial<Note> & { heading: string }) => Note;
+  updateNote: (id: string, patch: Partial<Note>) => void;
+  deleteNote: (id: string) => void;
+  duplicateNote: (id: string) => Note | null;
+  moveNote: (id: string, direction: -1 | 1) => void;
 
   addHymn: (input: Partial<Hymn> & { title: string }) => Hymn;
   updateHymn: (id: string, patch: Partial<Hymn>) => void;
@@ -63,6 +94,9 @@ export interface AppStore {
   addAnnouncement: (input: Partial<Announcement> & { title: string }) => Announcement;
   updateAnnouncement: (id: string, patch: Partial<Announcement>) => void;
   deleteAnnouncement: (id: string) => void;
+  duplicateAnnouncement: (id: string) => Announcement | null;
+  moveAnnouncement: (id: string, direction: -1 | 1) => void;
+  reorderAnnouncement: (id: string, toIndex: number) => void;
 
   addSpeaker: (input: Partial<Speaker> & { name: string }) => Speaker;
   updateSpeaker: (id: string, patch: Partial<Speaker>) => void;
@@ -75,6 +109,8 @@ export interface AppStore {
   addTestimony: (input: Partial<Testimony> & { testifierName: string }) => Testimony;
   updateTestimony: (id: string, patch: Partial<Testimony>) => void;
   deleteTestimony: (id: string) => void;
+  duplicateTestimony: (id: string) => Testimony | null;
+  moveTestimony: (id: string, direction: -1 | 1) => void;
 
   addMediaAsset: (input: Omit<MediaAsset, 'id' | 'createdAt'> & { id?: string }) => MediaAsset;
   updateMediaAsset: (id: string, patch: Partial<MediaAsset>) => void;
@@ -252,6 +288,253 @@ export const useAppStore = create<AppStore>((set) => ({
       settings: { ...d.settings, display: { ...d.settings.display, ...patch } },
     })),
 
+  setUiTheme: (uiTheme) =>
+    mutate((d) => ({
+      ...d,
+      settings: { ...d.settings, uiTheme },
+    })),
+
+  updateFeatureStyle: (feature, patch) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        activePresetId: null,
+        featureStyles: {
+          ...d.settings.featureStyles,
+          [feature]: {
+            ...d.settings.featureStyles[feature],
+            ...patch,
+            referenceFontWeight: 700,
+            animation: patch.animation
+              ? { ...d.settings.featureStyles[feature].animation, ...patch.animation }
+              : d.settings.featureStyles[feature].animation,
+          },
+        },
+      },
+    })),
+
+  updateFeatureAnimation: (feature, patch) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        activePresetId: null,
+        featureStyles: {
+          ...d.settings.featureStyles,
+          [feature]: {
+            ...d.settings.featureStyles[feature],
+            animation: { ...d.settings.featureStyles[feature].animation, ...patch },
+          },
+        },
+      },
+    })),
+
+  applyStylePreset: (presetId) =>
+    mutate((d) => {
+      const preset = d.settings.presets.find((p) => p.id === presetId);
+      if (!preset) return d;
+      return {
+        ...d,
+        settings: {
+          ...d.settings,
+          featureStyles: cloneFeatureStyles(preset.featureStyles),
+          activePresetId: preset.id,
+        },
+      };
+    }),
+
+  createStylePreset: (name, description = '') => {
+    const current = useAppStore.getState().data.settings;
+    const preset = createPreset(name, description, current.featureStyles);
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        presets: [...d.settings.presets, preset],
+        activePresetId: preset.id,
+      },
+    }));
+    return preset;
+  },
+
+  renameStylePreset: (id, name) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        presets: d.settings.presets.map((p) =>
+          p.id === id ? { ...p, name: name.trim() || p.name, updatedAt: nowIso() } : p,
+        ),
+      },
+    })),
+
+  updateStylePresetDetails: (id, name, description) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        presets: d.settings.presets.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                name: name.trim() || p.name,
+                description: description.trim(),
+                updatedAt: nowIso(),
+              }
+            : p,
+        ),
+      },
+    })),
+
+  updateStylePresetFromCurrent: (id) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        presets: d.settings.presets.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                featureStyles: cloneFeatureStyles(d.settings.featureStyles),
+                updatedAt: nowIso(),
+              }
+            : p,
+        ),
+        activePresetId: id,
+      },
+    })),
+
+  duplicateStylePreset: (id) => {
+    const source = useAppStore.getState().data.settings.presets.find((p) => p.id === id);
+    if (!source) return null;
+    const copy: StylePreset = {
+      ...source,
+      id: `preset_${Math.random().toString(36).slice(2, 10)}`,
+      name: `${source.name} copy`,
+      featureStyles: cloneFeatureStyles(source.featureStyles),
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => ({
+      ...d,
+      settings: { ...d.settings, presets: [...d.settings.presets, copy] },
+    }));
+    return copy;
+  },
+
+  deleteStylePreset: (id) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        presets: d.settings.presets.filter((p) => p.id !== id),
+        activePresetId: d.settings.activePresetId === id ? null : d.settings.activePresetId,
+      },
+    })),
+
+  addPrayer: (input) => {
+    const prayer: Prayer = {
+      id: newId('prayer'),
+      title: input.title.trim() || 'Untitled Prayer',
+      text: input.text ?? '',
+      reference: input.reference ?? '',
+      scriptureText: input.scriptureText ?? '',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => ({ ...d, prayers: [...d.prayers, prayer] }));
+    return prayer;
+  },
+
+  updatePrayer: (id, patch) =>
+    mutate((d) => ({
+      ...d,
+      prayers: d.prayers.map((p) => (p.id === id ? { ...p, ...patch, updatedAt: nowIso() } : p)),
+    })),
+
+  deletePrayer: (id) => mutate((d) => ({ ...d, prayers: d.prayers.filter((p) => p.id !== id) })),
+
+  duplicatePrayer: (id) => {
+    const source = useAppStore.getState().data.prayers.find((p) => p.id === id);
+    if (!source) return null;
+    const copy: Prayer = {
+      ...source,
+      id: newId('prayer'),
+      title: `${source.title} copy`,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => {
+      const index = d.prayers.findIndex((p) => p.id === id);
+      const prayers = [...d.prayers];
+      prayers.splice(index + 1, 0, copy);
+      return { ...d, prayers };
+    });
+    return copy;
+  },
+
+  movePrayer: (id, direction) =>
+    mutate((d) => {
+      const index = d.prayers.findIndex((p) => p.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= d.prayers.length) return d;
+      const prayers = [...d.prayers];
+      const [moved] = prayers.splice(index, 1);
+      prayers.splice(target, 0, moved);
+      return { ...d, prayers };
+    }),
+
+  addNote: (input) => {
+    const note: Note = {
+      id: newId('note'),
+      heading: input.heading.trim() || 'Untitled Note',
+      text: input.text ?? '',
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => ({ ...d, notes: [...d.notes, note] }));
+    return note;
+  },
+
+  updateNote: (id, patch) =>
+    mutate((d) => ({
+      ...d,
+      notes: d.notes.map((n) => (n.id === id ? { ...n, ...patch, updatedAt: nowIso() } : n)),
+    })),
+
+  deleteNote: (id) => mutate((d) => ({ ...d, notes: d.notes.filter((n) => n.id !== id) })),
+
+  duplicateNote: (id) => {
+    const source = useAppStore.getState().data.notes.find((n) => n.id === id);
+    if (!source) return null;
+    const copy: Note = {
+      ...source,
+      id: newId('note'),
+      heading: `${source.heading} copy`,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => {
+      const index = d.notes.findIndex((n) => n.id === id);
+      const notes = [...d.notes];
+      notes.splice(index + 1, 0, copy);
+      return { ...d, notes };
+    });
+    return copy;
+  },
+
+  moveNote: (id, direction) =>
+    mutate((d) => {
+      const index = d.notes.findIndex((n) => n.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= d.notes.length) return d;
+      const notes = [...d.notes];
+      const [moved] = notes.splice(index, 1);
+      notes.splice(target, 0, moved);
+      return { ...d, notes };
+    }),
+
   addHymn: (input) => {
     const hymn: Hymn = stamp({
       id: newId('hymn'),
@@ -349,10 +632,15 @@ export const useAppStore = create<AppStore>((set) => ({
       expiryDate: input.expiryDate ?? '',
       imageMediaId: input.imageMediaId,
       urgent: input.urgent ?? false,
+      label: input.label ?? '',
+      subtitle: input.subtitle ?? '',
+      slideType: input.slideType,
+      bgVariant: input.bgVariant,
+      items: input.items,
       createdAt: input.createdAt,
       updatedAt: input.updatedAt,
     });
-    mutate((d) => ({ ...d, announcements: [ann, ...d.announcements] }));
+    mutate((d) => ({ ...d, announcements: [...d.announcements, ann] }));
     return ann;
   },
 
@@ -366,6 +654,49 @@ export const useAppStore = create<AppStore>((set) => ({
 
   deleteAnnouncement: (id) =>
     mutate((d) => ({ ...d, announcements: d.announcements.filter((a) => a.id !== id) })),
+
+  duplicateAnnouncement: (id) => {
+    const source = useAppStore.getState().data.announcements.find((a) => a.id === id);
+    if (!source) return null;
+    const copy: Announcement = {
+      ...source,
+      id: newId('ann'),
+      title: `${source.title} copy`,
+      items: source.items ? source.items.map((item) => ({ ...item })) : undefined,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => {
+      const index = d.announcements.findIndex((a) => a.id === id);
+      const announcements = [...d.announcements];
+      announcements.splice(index + 1, 0, copy);
+      return { ...d, announcements };
+    });
+    return copy;
+  },
+
+  moveAnnouncement: (id, direction) =>
+    mutate((d) => {
+      const index = d.announcements.findIndex((a) => a.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= d.announcements.length) return d;
+      const announcements = [...d.announcements];
+      const [moved] = announcements.splice(index, 1);
+      announcements.splice(target, 0, moved);
+      return { ...d, announcements };
+    }),
+
+  reorderAnnouncement: (id, toIndex) =>
+    mutate((d) => {
+      const index = d.announcements.findIndex((a) => a.id === id);
+      if (index < 0) return d;
+      const clamped = Math.max(0, Math.min(toIndex, d.announcements.length - 1));
+      if (clamped === index) return d;
+      const announcements = [...d.announcements];
+      const [moved] = announcements.splice(index, 1);
+      announcements.splice(clamped, 0, moved);
+      return { ...d, announcements };
+    }),
 
   addSpeaker: (input) => {
     const speaker: Speaker = stamp({
@@ -415,6 +746,10 @@ export const useAppStore = create<AppStore>((set) => ({
     const testimony: Testimony = stamp({
       id: newId('testimony'),
       kind: input.kind ?? 'ordinary',
+      title: input.title ?? '',
+      content: input.content ?? '',
+      scriptureReference: input.scriptureReference ?? '',
+      imageMediaId: input.imageMediaId,
       testifierName: input.testifierName.trim() || 'Testifier',
       details: input.details ?? '',
       documentMediaIds: input.documentMediaIds ?? [],
@@ -437,6 +772,38 @@ export const useAppStore = create<AppStore>((set) => ({
 
   deleteTestimony: (id) =>
     mutate((d) => ({ ...d, testimonies: d.testimonies.filter((t) => t.id !== id) })),
+
+  duplicateTestimony: (id) => {
+    const source = useAppStore.getState().data.testimonies.find((t) => t.id === id);
+    if (!source) return null;
+    const copy: Testimony = {
+      ...source,
+      id: newId('testimony'),
+      title: source.title ? `${source.title} copy` : source.title,
+      testifierName: `${source.testifierName} copy`,
+      slides: source.slides.map((s) => ({ ...s, id: newId('ts') })),
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => {
+      const index = d.testimonies.findIndex((t) => t.id === id);
+      const testimonies = [...d.testimonies];
+      testimonies.splice(index + 1, 0, copy);
+      return { ...d, testimonies };
+    });
+    return copy;
+  },
+
+  moveTestimony: (id, direction) =>
+    mutate((d) => {
+      const index = d.testimonies.findIndex((t) => t.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= d.testimonies.length) return d;
+      const testimonies = [...d.testimonies];
+      const [moved] = testimonies.splice(index, 1);
+      testimonies.splice(target, 0, moved);
+      return { ...d, testimonies };
+    }),
 
   addMediaAsset: (input) => {
     const asset: MediaAsset = { ...input, id: input.id ?? newId('media'), createdAt: nowIso() };

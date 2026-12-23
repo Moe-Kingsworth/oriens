@@ -10,6 +10,7 @@ import type {
 import { SCHEMA_VERSION, type AppData } from '../types';
 import { bundledTranslationMetas } from './bible/bundled';
 import { nowIso } from './id';
+import { defaultFeatureStyles, defaultPresets } from './features';
 
 export const FONT_FAMILIES: { id: string; label: string; stack: string }[] = [
   {
@@ -223,20 +224,19 @@ export function defaultSettings(): AppSettings {
       showDescription: false,
       layout: 'bar',
     },
+    uiTheme: 'dark',
+    featureStyles: defaultFeatureStyles(),
+    presets: defaultPresets(),
+    activePresetId: null,
   };
 }
 
 /**
- * Exactly five default intercession categories. They are intentionally
- * named "Intercession 1" ... "Intercession 5" with no weekday assumptions.
- * Operators can rename them freely.
+ * Legacy intercession categories are no longer seeded — prayer management is a
+ * flat list with no forced categories. Kept for migration/tests only.
  */
 export function defaultPrayerCategories(): PrayerCategory[] {
-  return [1, 2, 3, 4, 5].map((n) => ({
-    id: `intercession-${n}`,
-    name: `Intercession ${n}`,
-    points: [],
-  }));
+  return [];
 }
 
 function seedHymn(
@@ -331,6 +331,8 @@ export function defaultData(): AppData {
     schemaVersion: SCHEMA_VERSION,
     hymns: seedHymns(),
     prayerCategories: defaultPrayerCategories(),
+    prayers: [],
+    notes: [],
     announcements: [],
     speakers: [],
     sermons: [],

@@ -3,7 +3,7 @@ import type { Sermon, SermonSection } from '../types';
 import { newId, todayIso } from '../lib/id';
 import { sermonSectionToSlides, sermonToSlides } from '../lib/slides/generate';
 import { useAppStore } from '../store/appStore';
-import { useLiveStore } from '../store/liveStore';
+import { usePreviewStore } from '../store/previewStore';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -20,6 +20,7 @@ import {
   Textarea,
 } from '../components/ui';
 import { SlidePreview } from '../components/presentation/SlidePreview';
+import { PreviewPanel } from '../components/presentation/PreviewPanel';
 
 export function SermonsPage() {
   const sermons = useAppStore((s) => s.data.sermons);
@@ -110,8 +111,16 @@ export function SermonsPage() {
       toast('Add at least one section with content to present.', 'error');
       return;
     }
-    useLiveStore.getState().presentSlides(generatedSlides, selected.title);
-    toast(`Presenting: ${selected.title} (${generatedSlides.length} slides)`);
+    usePreviewStore.getState().setPreview({
+      slides: generatedSlides,
+      title: selected.title,
+      feature: null,
+      format: 'fullscreen',
+      index: 0,
+    });
+    toast(
+      `Loaded in Preview: ${selected.title} (${generatedSlides.length} slides). Send to Live when ready.`,
+    );
   };
 
   const addToProgramme = () => {
@@ -140,6 +149,8 @@ export function SermonsPage() {
           </Button>
         }
       />
+
+      <PreviewPanel title="Sermon Preview" />
 
       <div className="two-pane">
         <div className="col col-gap-lg side-sticky">
@@ -224,7 +235,7 @@ export function SermonsPage() {
                 </Badge>
                 <div className="toolbar">
                   <Button variant="primary" icon="play" onClick={presentSermon}>
-                    Present selected
+                    Preview selected
                   </Button>
                   <Button icon="calendar" onClick={addToProgramme}>
                     Add to programme

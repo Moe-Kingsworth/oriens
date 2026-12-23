@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Hymn, Slide } from '../types';
-import { hymnToSlides } from '../lib/slides/generate';
+import type { Hymn } from '../types';
+import { hymnToFeatureSlides } from '../lib/slides/features';
 import {
   exportHymnCollection,
   parseHymnCollection,
@@ -8,41 +8,46 @@ import {
   readFileAsText,
 } from '../lib/importExport';
 import { useAppStore } from '../store/appStore';
-import { useLiveStore } from '../store/liveStore';
+import { usePreviewStore } from '../store/previewStore';
 import { toast } from '../store/uiStore';
 import { navigate } from '../lib/router';
 import {
-  Badge,
   Button,
   Card,
-  Checkbox,
   ConfirmDialog,
   EmptyState,
   Field,
   IconButton,
   Input,
-  Notice,
+  Modal,
   PageHeader,
   SearchInput,
+  Select,
   Textarea,
-  Toggle,
 } from '../components/ui';
+import { PreviewPanel } from '../components/presentation/PreviewPanel';
 import { SlidePreview } from '../components/presentation/SlidePreview';
+
+function slideLabel(hymn: Hymn, index: number): string {
+  const slide = hymnToFeatureSlides(hymn)[index];
+  if (!slide) return `Slide ${index + 1}`;
+  if (slide.hymn?.frame === 'title') return 'Title';
+  if (slide.hymn?.frame === 'refrain') return 'Refrain';
+  return slide.footer || `Verse ${slide.hymn?.verseNumber ?? index}`;
+}
 
 export function HymnsPage() {
   const hymns = useAppStore((s) => s.data.hymns);
   const [search, setSearch] = useState('');
   const [collectionFilter, setCollectionFilter] = useState('all');
-  const [selectedId, setSelectedId] = useState<string | null>(hymns[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedSlideIndexes, setSelectedSlideIndexes] = useState<number[]>([]);
   const [setIds, setSetIds] = useState<string[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<Hymn | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Presentation options for the selected hymn
-  const [verseIndices, setVerseIndices] = useState<number[]>([]);
-  const [includeRefrain, setIncludeRefrain] = useState(true);
-  const [includeTitle, setIncludeTitle] = useState(true);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
 
   const collections = useMemo(
     () => Array.from(new Set(hymns.map((h) => h.collection.trim()).filter(Boolean))).sort(),
@@ -71,31 +76,81 @@ export function HymnsPage() {
   }, [hymns, search, collectionFilter]);
 
   const selected = hymns.find((h) => h.id === selectedId) ?? null;
+  const hymnNumber = selected ? hymns.findIndex((h) => h.id === selected.id) : -1;
+
+  const slidesForSelected = useMemo(
+    () =>
+      selected
+        ? hymnToFeatureSlides(selected, {
+            hymnNumber: hymnNumber >= 0 ? hymnNumber + 1 : undefined,
+          })
+        : [],
+    [selected, hymnNumber],
+  );
 
   useEffect(() => {
-    const hymn = useAppStore.getState().data.hymns.find((h) => h.id === selectedId);
-    if (hymn) setVerseIndices(hymn.verses.map((_, i) => i));
-  }, [selectedId]);
+    setSelectedSlideIndexes((indexes) => indexes.filter((i) => i < slidesForSelected.length));
+  }, [slidesForSelected.length]);
 
+  // The hymn search field is the first interaction when the feature opens.
   useEffect(() => {
-    if (!selected && filtered.length > 0) setSelectedId(filtered[0].id);
-  }, [selected, filtered]);
+    const input = searchWrapRef.current?.querySelector('input');
+    if (input) input.focus();
+  }, []);
 
-  const updateSelected = (patch: Partial<Hymn>) => {
-    if (!selected) return;
-    useAppStore.getState().updateHymn(selected.id, patch);
+  const buildSlides = (hymn: Hymn) => {
+    const number = hymns.findIndex((h) => h.id === hymn.id);
+    return hymnToFeatureSlides(hymn, { hymnNumber: number >= 0 ? number + 1 : undefined });
   };
 
-  const slidesForSelected = useMemo(() => {
-    if (!selected) return [];
-    return hymnToSlides(selected, {
-      verses: verseIndices,
-      includeRefrain,
-      includeTitleSlide: includeTitle,
-    });
-  }, [selected, verseIndices, includeRefrain, includeTitle]);
+  const selectHymn = (hymn: Hymn) => {
+    setSelectedId(hymn.id);
+    const slides = buildSlides(hymn);
+    setSelectedSlideIndexes(slides.map((_, i) => i));
+    if (slides.length > 0) {
+      usePreviewStore.getState().setPreview({
+        slides,
+        title: hymn.title,
+        feature: 'hymns',
+        index: 0,
+      });
+    }
+  };
 
-  const handleNewHymn = () => {
+  const sendSelectedToPreview = () => {
+    if (!selected) return;
+    const indexes = [...selectedSlideIndexes].sort((a, b) => a - b);
+    if (indexes.length === 0) {
+      toast('Select at least one hymn slide to preview.', 'error');
+      return;
+    }
+    const slides = indexes.map((i) => slidesForSelected[i]).filter(Boolean);
+    usePreviewStore.getState().setPreview({
+      slides,
+      title: selected.title,
+      feature: 'hymns',
+      index: 0,
+    });
+    toast(`Loaded ${slides.length} selected slide${slides.length === 1 ? '' : 's'} in Preview.`);
+  };
+
+  const previewAll = (startIndex = 0) => {
+    if (!selected || slidesForSelected.length === 0) return;
+    usePreviewStore.getState().setPreview({
+      slides: slidesForSelected,
+      title: selected.title,
+      feature: 'hymns',
+      index: startIndex,
+    });
+  };
+
+  const previewSlideAt = (index: number) => {
+    if (!selected) return;
+    setSelectedId(selected.id);
+    previewAll(index);
+  };
+
+  const openNewHymn = () => {
     const created = useAppStore.getState().addHymn({
       title: 'New Hymn',
       verses: [''],
@@ -104,8 +159,9 @@ export function HymnsPage() {
     setSelectedId(created.id);
     setSearch('');
     setCollectionFilter('all');
-    setVerseIndices([0]);
-    toast('New hymn created. Edit the details on the right.');
+    setSelectedSlideIndexes([0]);
+    setEditorOpen(true);
+    toast('New hymn created. Edit the details.');
   };
 
   const handleImport = async (file: File | undefined) => {
@@ -149,23 +205,29 @@ export function HymnsPage() {
     toast(`Exported ${filtered.length} hymn${filtered.length === 1 ? '' : 's'}.`);
   };
 
-  const presentSlides = (slides: Slide[], title: string) => {
-    if (slides.length === 0) {
-      toast('Select at least one verse or the title slide to present.', 'error');
+  const setHymns = useMemo(() => hymns.filter((h) => setIds.includes(h.id)), [hymns, setIds]);
+
+  const setSlides = useMemo(
+    () =>
+      setHymns.flatMap((hymn) => {
+        const number = hymns.findIndex((h) => h.id === hymn.id);
+        return hymnToFeatureSlides(hymn, { hymnNumber: number >= 0 ? number + 1 : undefined });
+      }),
+    [setHymns, hymns],
+  );
+
+  const previewSet = () => {
+    if (setSlides.length === 0) {
+      toast('Add hymns to the worship set first.', 'error');
       return;
     }
-    useLiveStore.getState().presentSlides(slides, title);
-    toast(`Presenting: ${title}`);
+    usePreviewStore.getState().setPreview({
+      slides: setSlides,
+      title: 'Worship / Choir Set',
+      feature: 'hymns',
+      index: 0,
+    });
   };
-
-  const toggleInSet = (id: string, checked: boolean) => {
-    setSetIds((current) => (checked ? [...current, id] : current.filter((x) => x !== id)));
-  };
-
-  const setSlides = useMemo(() => {
-    const ordered = hymns.filter((h) => setIds.includes(h.id));
-    return ordered.flatMap((hymn) => hymnToSlides(hymn));
-  }, [hymns, setIds]);
 
   const saveSetAsPresentation = () => {
     if (setSlides.length === 0) {
@@ -181,14 +243,40 @@ export function HymnsPage() {
     navigate(`/presentations/${created.id}`);
   };
 
+  const toggleSet = (id: string) => {
+    setSetIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+  };
+
+  const updateSelected = (patch: Partial<Hymn>) => {
+    if (!selected) return;
+    useAppStore.getState().updateHymn(selected.id, patch);
+  };
+
+  const updateVerse = (index: number, value: string) => {
+    if (!selected) return;
+    const verses = [...selected.verses];
+    verses[index] = value;
+    updateSelected({ verses });
+  };
+
+  const moveVerse = (index: number, direction: -1 | 1) => {
+    if (!selected) return;
+    const target = index + direction;
+    if (target < 0 || target >= selected.verses.length) return;
+    const verses = [...selected.verses];
+    const [moved] = verses.splice(index, 1);
+    verses.splice(target, 0, moved);
+    updateSelected({ verses });
+  };
+
   return (
     <div className="page">
       <PageHeader
-        title="Hymns & Choir Ministration"
-        subtitle="Build your hymn library, select verses, present lyrics slide by slide, and prepare worship or choir sessions."
+        title="Hymns"
+        subtitle="Search for a hymn, then present it verse by verse in the reference order: title, verse 1, refrain, remaining verses."
         actions={
           <>
-            <Button icon="plus" variant="primary" onClick={handleNewHymn}>
+            <Button variant="primary" icon="plus" onClick={openNewHymn}>
               New hymn
             </Button>
             <Button icon="upload" onClick={() => fileInputRef.current?.click()}>
@@ -209,380 +297,397 @@ export function HymnsPage() {
         }
       />
 
-      {importError && <Notice tone="error">{importError}</Notice>}
+      {importError && <p className="notice notice-error">{importError}</p>}
 
-      <div className="two-pane two-pane-wide">
-        <div className="col col-gap-lg side-sticky">
-          <Card title={`Hymn library (${hymns.length})`}>
-            <div className="col">
+      <div className="production-grid">
+        <div className="col col-gap-lg">
+          <Card title="Find a hymn" className="hymn-search-card">
+            <div ref={searchWrapRef} className="col">
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                placeholder="Search title, author, lyrics, tags…"
+                placeholder="Search hymns by title, words or author…"
                 ariaLabel="Search hymns"
               />
-              <div className="row-wrap">
-                <button
-                  type="button"
-                  className={`chip${collectionFilter === 'all' ? ' active' : ''}`}
-                  onClick={() => setCollectionFilter('all')}
+              {collections.length > 1 && (
+                <Select
+                  aria-label="Filter hymns by collection"
+                  value={collectionFilter}
+                  onChange={(e) => setCollectionFilter(e.target.value)}
                 >
-                  All
-                </button>
-                {collections.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`chip${collectionFilter === c ? ' active' : ''}`}
-                    onClick={() => setCollectionFilter(c)}
-                  >
-                    {c}
-                  </button>
-                ))}
-                {collections.includes('Uncategorised') === false && (
-                  <button
-                    type="button"
-                    className={`chip${collectionFilter === 'Uncategorised' ? ' active' : ''}`}
-                    onClick={() => setCollectionFilter('Uncategorised')}
-                  >
-                    Uncategorised
-                  </button>
-                )}
-              </div>
+                  <option value="all">All collections</option>
+                  {collections.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </Select>
+              )}
               {filtered.length === 0 ? (
                 <EmptyState
                   compact
                   icon="music"
-                  title={
-                    hymns.length === 0 ? 'No hymns in the library' : 'No hymns match your search'
-                  }
-                  message={
-                    hymns.length === 0
-                      ? 'Add a hymn manually or import a hymn collection file.'
-                      : 'Try a different search or collection filter.'
-                  }
+                  title="No matching hymns"
+                  message="Try another title, lyric or author."
                 />
               ) : (
-                <div className="list list-scroll">
-                  {filtered.map((hymn) => (
-                    <div
-                      key={hymn.id}
-                      className={`list-item${hymn.id === selectedId ? ' active' : ''}`}
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => setSelectedId(hymn.id)}
-                    >
-                      <input
-                        type="checkbox"
-                        aria-label={`Include ${hymn.title} in worship set`}
-                        checked={setIds.includes(hymn.id)}
-                        onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => {
-                          e.stopPropagation();
-                          toggleInSet(hymn.id, e.target.checked);
-                        }}
-                      />
-                      <div className="grow">
-                        <div className="list-item-title truncate">{hymn.title}</div>
-                        <div className="list-item-sub truncate">
-                          {[hymn.author, hymn.collection].filter(Boolean).join(' · ') ||
-                            'No author'}
-                          {' · '}
-                          {hymn.verses.length} verse{hymn.verses.length === 1 ? '' : 's'}
-                          {hymn.refrain.trim() ? ' + refrain' : ''}
+                <div className="list list-scroll hymn-results">
+                  {filtered.map((hymn) => {
+                    const number = hymns.findIndex((h) => h.id === hymn.id) + 1;
+                    return (
+                      <div
+                        key={hymn.id}
+                        className={`list-item production-list-item${hymn.id === selectedId ? ' active' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="production-item-main hymn-result-main"
+                          onClick={() => selectHymn(hymn)}
+                        >
+                          <span className="hymn-result-number">
+                            {String(number).padStart(2, '0')}
+                          </span>
+                          <span className="grow">
+                            <span className="list-item-title truncate">{hymn.title}</span>
+                            <span className="list-item-sub truncate">
+                              {hymn.author || 'Author unknown'}
+                              {hymn.collection ? ` · ${hymn.collection}` : ''}
+                            </span>
+                          </span>
+                        </button>
+                        <div className="production-item-actions">
+                          <IconButton
+                            icon={setIds.includes(hymn.id) ? 'check' : 'plus'}
+                            label={
+                              setIds.includes(hymn.id)
+                                ? `Remove ${hymn.title} from choir set`
+                                : `Add ${hymn.title} to choir set`
+                            }
+                            variant="secondary"
+                            onClick={() => toggleSet(hymn.id)}
+                          />
+                          <IconButton
+                            icon="edit"
+                            label={`Edit ${hymn.title}`}
+                            variant="secondary"
+                            onClick={() => {
+                              setSelectedId(hymn.id);
+                              setEditorOpen(true);
+                            }}
+                          />
+                          <IconButton
+                            icon="trash"
+                            label={`Delete ${hymn.title}`}
+                            variant="danger"
+                            onClick={() => setDeleteTarget(hymn)}
+                          />
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
           </Card>
 
-          <Card
-            title={`Worship / choir set (${setIds.length})`}
-            description="Tick hymns in the library to build a sequence for a worship or choir ministration."
-          >
-            {setIds.length === 0 ? (
-              <p className="small muted">Tick hymns in the library list to create a set.</p>
-            ) : (
-              <div className="col">
-                <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>
-                  {hymns
-                    .filter((h) => setIds.includes(h.id))
-                    .map((h) => (
-                      <li key={h.id}>{h.title}</li>
-                    ))}
-                </ol>
-                <p className="tiny dim">{setSlides.length} slides will be generated.</p>
-                <div className="toolbar">
+          <details className="production-more card-like">
+            <summary>Worship / Choir set ({setHymns.length})</summary>
+            <div className="col" style={{ marginTop: 10 }}>
+              {setHymns.length === 0 ? (
+                <p className="small muted">Use the + button on a hymn to add it to the set.</p>
+              ) : (
+                <div className="col col-gap-sm">
+                  {setHymns.map((hymn) => (
+                    <div key={hymn.id} className="row-between">
+                      <span className="truncate small">{hymn.title}</span>
+                      <IconButton
+                        icon="x"
+                        label={`Remove ${hymn.title} from choir set`}
+                        variant="secondary"
+                        onClick={() => toggleSet(hymn.id)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="toolbar">
+                <Button
+                  size="sm"
+                  icon="play"
+                  disabled={setSlides.length === 0}
+                  onClick={previewSet}
+                >
+                  Preview set
+                </Button>
+                <Button
+                  size="sm"
+                  icon="download"
+                  disabled={setSlides.length === 0}
+                  onClick={saveSetAsPresentation}
+                >
+                  Save as presentation
+                </Button>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <div className="col col-gap-lg">
+          <PreviewPanel feature="hymns" title="Hymn Preview" />
+
+          {selected ? (
+            <>
+              <Card
+                title={selected.title}
+                description={
+                  [
+                    selected.author && `Words: ${selected.author}`,
+                    selected.composer && `Music: ${selected.composer}`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || 'Select slides below and send them to Preview.'
+                }
+                actions={
+                  <>
+                    <Button size="sm" icon="edit" onClick={() => setEditorOpen(true)}>
+                      Edit hymn
+                    </Button>
+                    <Button
+                      size="sm"
+                      icon={setIds.includes(selected.id) ? 'check' : 'plus'}
+                      variant={setIds.includes(selected.id) ? 'primary' : 'secondary'}
+                      onClick={() => toggleSet(selected.id)}
+                    >
+                      {setIds.includes(selected.id) ? 'In choir set' : 'Add to choir set'}
+                    </Button>
+                    <Button size="sm" variant="primary" icon="play" onClick={() => previewAll(0)}>
+                      Preview hymn
+                    </Button>
+                  </>
+                }
+              >
+                <div className="row-wrap" style={{ marginBottom: 10 }}>
                   <Button
                     size="sm"
                     variant="primary"
                     icon="play"
-                    onClick={() => presentSlides(setSlides, 'Worship / Choir Ministration')}
+                    onClick={sendSelectedToPreview}
+                    disabled={selectedSlideIndexes.length === 0}
                   >
-                    Present set
+                    Send{' '}
+                    {selectedSlideIndexes.length === slidesForSelected.length
+                      ? 'all'
+                      : `${selectedSlideIndexes.length} selected`}{' '}
+                    to Preview
                   </Button>
-                  <Button size="sm" icon="slides" onClick={saveSetAsPresentation}>
-                    Save as presentation
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => setSetIds([])}>
-                    Clear
-                  </Button>
-                </div>
-              </div>
-            )}
-          </Card>
-        </div>
-
-        {!selected ? (
-          <Card>
-            <EmptyState
-              icon="music"
-              title="Select a hymn"
-              message="Choose a hymn from the library, or create a new one to start adding lyrics."
-              action={
-                <Button variant="primary" icon="plus" onClick={handleNewHymn}>
-                  New hymn
-                </Button>
-              }
-            />
-          </Card>
-        ) : (
-          <div className="hymn-editor-grid">
-            <Card
-              title="Hymn details"
-              description="Changes are saved automatically. Use blank lines to separate stanzas inside a verse."
-              actions={
-                <Button
-                  size="sm"
-                  variant="danger"
-                  icon="trash"
-                  onClick={() => setDeleteTarget(selected)}
-                >
-                  Delete
-                </Button>
-              }
-            >
-              <div className="col col-gap-lg">
-                <div className="form-grid">
-                  <Field label="Title" className="span-2">
-                    <Input
-                      value={selected.title}
-                      onChange={(e) => updateSelected({ title: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="Author / lyricist">
-                    <Input
-                      value={selected.author}
-                      onChange={(e) => updateSelected({ author: e.target.value })}
-                      placeholder="e.g. John Newton (1779)"
-                    />
-                  </Field>
-                  <Field label="Composer / tune">
-                    <Input
-                      value={selected.composer}
-                      onChange={(e) => updateSelected({ composer: e.target.value })}
-                      placeholder="e.g. New Britain (1835)"
-                    />
-                  </Field>
-                  <Field label="Collection / category">
-                    <Input
-                      list="hymn-collections"
-                      value={selected.collection}
-                      onChange={(e) => updateSelected({ collection: e.target.value })}
-                      placeholder="e.g. Public Domain Hymns, Choir"
-                    />
-                    <datalist id="hymn-collections">
-                      {collections.map((c) => (
-                        <option key={c} value={c} />
-                      ))}
-                    </datalist>
-                  </Field>
-                  <Field label="Tags" hint="Comma separated">
-                    <Input
-                      value={selected.tags.join(', ')}
-                      onChange={(e) =>
-                        updateSelected({
-                          tags: e.target.value
-                            .split(',')
-                            .map((t) => t.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      placeholder="worship, communion"
-                    />
-                  </Field>
-                </div>
-
-                <div>
-                  <div className="row-between" style={{ marginBottom: 8 }}>
-                    <span className="section-label" style={{ marginBottom: 0 }}>
-                      Verses ({selected.verses.length})
-                    </span>
-                    <Button
-                      size="sm"
-                      icon="plus"
-                      onClick={() => updateSelected({ verses: [...selected.verses, ''] })}
-                    >
-                      Add verse
-                    </Button>
-                  </div>
-                  <div className="col">
-                    {selected.verses.map((verse, index) => (
-                      <div className="verse-block" key={index}>
-                        <div className="row-between">
-                          <span className="field-label">Verse {index + 1}</span>
-                          <div className="row">
-                            <IconButton
-                              icon="chevronUp"
-                              label={`Move verse ${index + 1} up`}
-                              disabled={index === 0}
-                              onClick={() => {
-                                const next = [...selected.verses];
-                                [next[index - 1], next[index]] = [next[index], next[index - 1]];
-                                updateSelected({ verses: next });
-                              }}
-                            />
-                            <IconButton
-                              icon="chevronDown"
-                              label={`Move verse ${index + 1} down`}
-                              disabled={index === selected.verses.length - 1}
-                              onClick={() => {
-                                const next = [...selected.verses];
-                                [next[index + 1], next[index]] = [next[index], next[index + 1]];
-                                updateSelected({ verses: next });
-                              }}
-                            />
-                            <IconButton
-                              icon="trash"
-                              label={`Delete verse ${index + 1}`}
-                              variant="danger"
-                              onClick={() =>
-                                updateSelected({
-                                  verses: selected.verses.filter((_, i) => i !== index),
-                                })
-                              }
-                            />
-                          </div>
-                        </div>
-                        <Textarea
-                          rows={4}
-                          value={verse}
-                          aria-label={`Verse ${index + 1} lyrics`}
-                          onChange={(e) => {
-                            const next = [...selected.verses];
-                            next[index] = e.target.value;
-                            updateSelected({ verses: next });
-                          }}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <Field label="Chorus / refrain (optional)">
-                  <Textarea
-                    rows={4}
-                    value={selected.refrain}
-                    onChange={(e) => updateSelected({ refrain: e.target.value })}
-                    placeholder="Leave empty if the hymn has no refrain"
-                  />
-                </Field>
-              </div>
-            </Card>
-
-            <div className="col col-gap-lg">
-              <Card
-                title="Present hymn"
-                description="Select the verses to display. Long verses split across slides automatically."
-              >
-                <div className="col">
-                  <div className="col col-gap-sm">
-                    <div className="row-between">
-                      <span className="field-label">Verses to include</span>
-                      <div className="row">
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setVerseIndices(selected.verses.map((_, i) => i))}
-                        >
-                          All
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setVerseIndices([])}>
-                          None
-                        </Button>
-                      </div>
-                    </div>
-                    {selected.verses.map((verse, i) => (
-                      <Checkbox
-                        key={i}
-                        checked={verseIndices.includes(i)}
-                        onChange={(checked) =>
-                          setVerseIndices((current) =>
-                            checked
-                              ? [...current, i].sort((a, b) => a - b)
-                              : current.filter((x) => x !== i),
-                          )
-                        }
-                        label={`Verse ${i + 1}${verse.trim() ? ` — ${verse.trim().split('\n')[0].slice(0, 48)}` : ' (empty)'}`}
-                      />
-                    ))}
-                  </div>
-                  <Toggle
-                    checked={includeRefrain}
-                    onChange={setIncludeRefrain}
-                    label="Include refrain after each verse"
-                    description={
-                      selected.refrain.trim() ? undefined : 'This hymn has no refrain yet.'
-                    }
-                    disabled={!selected.refrain.trim()}
-                  />
-                  <Toggle
-                    checked={includeTitle}
-                    onChange={setIncludeTitle}
-                    label="Include title slide"
-                    description="Shows the hymn title with author and composer credits."
-                  />
-                  <div className="row-wrap">
-                    <Badge tone="gold" icon="slides">
-                      {slidesForSelected.length} slide{slidesForSelected.length === 1 ? '' : 's'}
-                    </Badge>
-                  </div>
                   <Button
-                    variant="primary"
-                    icon="play"
-                    onClick={() => presentSlides(slidesForSelected, selected.title)}
+                    size="sm"
+                    icon="check"
+                    onClick={() => setSelectedSlideIndexes(slidesForSelected.map((_, i) => i))}
                   >
-                    Present selected
+                    Select all slides
                   </Button>
-                  <div className="stage-frame">
-                    <SlidePreview slide={slidesForSelected[0] ?? null} />
-                  </div>
-                  {slidesForSelected.length > 1 && (
-                    <p className="tiny dim">
-                      First slide preview shown. Use Next / Previous in the dashboard or keyboard
-                      arrows while presenting.
-                    </p>
-                  )}
+                  <span className="tiny dim">
+                    Order: Title → Verse 1 → Refrain → remaining verses. Use ← → in Preview to move
+                    verse by verse.
+                  </span>
+                </div>
+                <div className="slide-preview-grid">
+                  {slidesForSelected.map((slide, index) => {
+                    const checked = selectedSlideIndexes.includes(index);
+                    return (
+                      <div
+                        key={`${selected.id}-${index}-${slide.hymn?.frame ?? 's'}`}
+                        className="slide-preview-card-wrap"
+                      >
+                        <label className="slide-preview-check">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedSlideIndexes((indexes) =>
+                                e.target.checked
+                                  ? [...indexes, index]
+                                  : indexes.filter((i) => i !== index),
+                              )
+                            }
+                          />
+                          <span className="mono">{String(index + 1).padStart(2, '0')}</span>
+                          <span className="truncate">{slideLabel(selected, index)}</span>
+                        </label>
+                        <button
+                          type="button"
+                          className="slide-preview-card"
+                          onClick={() => previewSlideAt(index)}
+                          aria-label={`Preview ${slideLabel(selected, index)} of ${selected.title}`}
+                        >
+                          <span className="stage-frame slide-preview-thumb">
+                            <SlidePreview slide={slide} />
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
               </Card>
+            </>
+          ) : (
+            <Card>
+              <EmptyState
+                icon="music"
+                title="Select a hymn"
+                message="Search or choose a hymn on the left to see its slides as individual previews."
+              />
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <Modal
+        open={editorOpen && Boolean(selected)}
+        title={selected ? `Edit hymn — ${selected.title}` : 'Edit hymn'}
+        onClose={() => {
+          setEditorOpen(false);
+          if (selected) previewAll(0);
+        }}
+        size="lg"
+        footer={
+          <Button
+            variant="primary"
+            icon="check"
+            onClick={() => {
+              setEditorOpen(false);
+              if (selected) previewAll(0);
+            }}
+          >
+            Done
+          </Button>
+        }
+      >
+        {selected && (
+          <div className="col col-gap-lg">
+            <div className="form-grid">
+              <Field label="Title" className="span-2">
+                <Input
+                  value={selected.title}
+                  onChange={(e) => updateSelected({ title: e.target.value })}
+                />
+              </Field>
+              <Field label="Author / words">
+                <Input
+                  value={selected.author}
+                  onChange={(e) => updateSelected({ author: e.target.value })}
+                />
+              </Field>
+              <Field label="Composer / tune">
+                <Input
+                  value={selected.composer}
+                  onChange={(e) => updateSelected({ composer: e.target.value })}
+                />
+              </Field>
+              <Field label="Collection">
+                <Input
+                  value={selected.collection}
+                  onChange={(e) => updateSelected({ collection: e.target.value })}
+                />
+              </Field>
+              <Field label="Tags (comma separated)">
+                <Input
+                  value={selected.tags.join(', ')}
+                  onChange={(e) =>
+                    updateSelected({
+                      tags: e.target.value
+                        .split(',')
+                        .map((t) => t.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                />
+              </Field>
             </div>
+
+            <div>
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <span className="section-label" style={{ marginBottom: 0 }}>
+                  Verses ({selected.verses.length})
+                </span>
+                <Button
+                  size="sm"
+                  icon="plus"
+                  onClick={() => updateSelected({ verses: [...selected.verses, ''] })}
+                >
+                  Add verse
+                </Button>
+              </div>
+              <div className="col col-gap-sm">
+                {selected.verses.map((verse, index) => (
+                  <div key={index} className="row-start">
+                    <span className="mono dim" style={{ paddingTop: 8 }}>
+                      V{index + 1}
+                    </span>
+                    <Textarea
+                      rows={3}
+                      value={verse}
+                      aria-label={`Verse ${index + 1}`}
+                      onChange={(e) => updateVerse(index, e.target.value)}
+                    />
+                    <div className="col" style={{ gap: 4 }}>
+                      <IconButton
+                        icon="chevronUp"
+                        label={`Move verse ${index + 1} up`}
+                        variant="secondary"
+                        disabled={index === 0}
+                        onClick={() => moveVerse(index, -1)}
+                      />
+                      <IconButton
+                        icon="chevronDown"
+                        label={`Move verse ${index + 1} down`}
+                        variant="secondary"
+                        disabled={index === selected.verses.length - 1}
+                        onClick={() => moveVerse(index, 1)}
+                      />
+                      <IconButton
+                        icon="trash"
+                        label={`Delete verse ${index + 1}`}
+                        variant="danger"
+                        onClick={() =>
+                          updateSelected({
+                            verses: selected.verses.filter((_, i) => i !== index),
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <Field label="Refrain / chorus (optional)">
+              <Textarea
+                rows={4}
+                value={selected.refrain}
+                onChange={(e) => updateSelected({ refrain: e.target.value })}
+              />
+            </Field>
           </div>
         )}
-      </div>
+      </Modal>
 
       <ConfirmDialog
         open={deleteTarget !== null}
         title="Delete hymn?"
-        message={`"${deleteTarget?.title ?? ''}" will be removed from the hymn library.`}
+        message={`"${deleteTarget?.title ?? ''}" will be removed from the library.`}
         confirmLabel="Delete hymn"
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => {
           if (deleteTarget) {
             useAppStore.getState().deleteHymn(deleteTarget.id);
-            setSetIds((ids) => ids.filter((x) => x !== deleteTarget.id));
-            if (selectedId === deleteTarget.id) setSelectedId(null);
+            setSetIds((ids) => ids.filter((id) => id !== deleteTarget.id));
+            if (selectedId === deleteTarget.id) {
+              setSelectedId(null);
+              const preview = usePreviewStore.getState();
+              if (preview.feature === 'hymns') preview.clearPreview();
+            }
             toast('Hymn deleted.');
           }
           setDeleteTarget(null);

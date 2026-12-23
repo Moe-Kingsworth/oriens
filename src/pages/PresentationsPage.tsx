@@ -4,7 +4,7 @@ import { newId } from '../lib/id';
 import { navigate, useRoute } from '../lib/router';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
-import { useLiveStore } from '../store/liveStore';
+import { usePreviewStore } from '../store/previewStore';
 import { toast } from '../store/uiStore';
 import {
   BIBLE_BOOKS,
@@ -21,12 +21,14 @@ import {
 } from '../lib/bible/translations';
 import { FONT_FAMILIES } from '../lib/defaults';
 import {
-  announcementToSlides,
+  announcementToFeatureSlide,
+  hymnToFeatureSlides,
+  prayerToSlide,
+  testimonyToFeatureSlides,
+} from '../lib/slides/features';
+import {
   biblePassageToSlides,
   createSlide,
-  documentedTestimonyToSlides,
-  hymnToSlides,
-  ordinaryTestimonyToSlides,
   prayerPointToSlides,
   sermonSectionToSlides,
 } from '../lib/slides/generate';
@@ -49,6 +51,7 @@ import {
 } from '../components/ui';
 import { Icon } from '../components/ui/Icon';
 import { SlidePreview } from '../components/presentation/SlidePreview';
+import { PreviewPanel } from '../components/presentation/PreviewPanel';
 
 export function PresentationsPage() {
   const route = useRoute();
@@ -306,10 +309,13 @@ function PresentationEditor({ id }: { id: string }) {
       toast('Add at least one slide before presenting.', 'error');
       return;
     }
-    useLiveStore
-      .getState()
-      .presentPresentation(presentation, Math.max(0, Math.min(startIndex, slides.length - 1)));
-    toast(`Presenting: ${presentation.title}`);
+    usePreviewStore.getState().setPreview({
+      slides,
+      title: presentation.title,
+      feature: slides[0]?.feature ?? null,
+      index: Math.max(0, Math.min(startIndex, slides.length - 1)),
+    });
+    toast(`Loaded in Preview: ${presentation.title}. Send to Live when ready.`);
   };
 
   return (
@@ -334,11 +340,13 @@ function PresentationEditor({ id }: { id: string }) {
               disabled={slides.length === 0}
               onClick={() => presentFrom(selectedIndex >= 0 ? selectedIndex : 0)}
             >
-              Present
+              Preview
             </Button>
           </>
         }
       />
+
+      <PreviewPanel title="Presentation Preview" />
 
       <Card>
         <div className="row-wrap" style={{ alignItems: 'flex-end' }}>
@@ -834,7 +842,9 @@ function AddFromLibraryModal({
   const [jumpRef, setJumpRef] = useState('');
   const [pastedText, setPastedText] = useState('');
 
-  // Prayer state
+  // Prayer state (legacy categories kept for older saved data)
+  const prayers = useAppStore((s) => s.data.prayers);
+  const [prayerId, setPrayerId] = useState('');
   const [prayerCategoryId, setPrayerCategoryId] = useState(prayerCategories[0]?.id ?? '');
   const [prayerPointId, setPrayerPointId] = useState('');
 
@@ -897,7 +907,7 @@ function AddFromLibraryModal({
     switch (source) {
       case 'hymn': {
         if (!hymn) return [];
-        return hymnToSlides(hymn, {
+        return hymnToFeatureSlides(hymn, {
           verses: verseIndices,
           includeRefrain,
           includeTitleSlide: includeTitle,
@@ -929,13 +939,17 @@ function AddFromLibraryModal({
         return biblePassageToSlides({ reference, verses: [] });
       }
       case 'prayer': {
+        const prayer = prayers.find((p) => p.id === prayerId);
+        if (prayer) return [prayerToSlide(prayer)];
         if (!category) return [];
         const point = category.points.find((p) => p.id === prayerPointId);
         return point ? prayerPointToSlides(category.name, point) : [];
       }
       case 'announcement': {
         const ann = announcements.find((a) => a.id === announcementId);
-        return ann ? announcementToSlides(ann) : [];
+        if (!ann) return [];
+        const index = announcements.findIndex((a) => a.id === ann.id);
+        return index >= 0 ? [announcementToFeatureSlide(ann, index)] : [];
       }
       case 'sermon': {
         if (!sermon) return [];
@@ -959,9 +973,7 @@ function AddFromLibraryModal({
       case 'testimony': {
         const t = testimonies.find((x) => x.id === testimonyId);
         if (!t) return [];
-        return t.kind === 'ordinary'
-          ? ordinaryTestimonyToSlides(t)
-          : documentedTestimonyToSlides(t);
+        return testimonyToFeatureSlides(t);
       }
       case 'speaker': {
         const sp = speakers.find((s) => s.id === speakerId);
@@ -1190,32 +1202,49 @@ function AddFromLibraryModal({
       )}
 
       {source === 'prayer' && (
-        <div className="form-grid">
-          <Field label="Category">
-            <Select
-              value={category?.id ?? ''}
-              onChange={(e) => {
-                setPrayerCategoryId(e.target.value);
-                setPrayerPointId('');
-              }}
-            >
-              {prayerCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Prayer point">
-            <Select value={prayerPointId} onChange={(e) => setPrayerPointId(e.target.value)}>
-              <option value="">— Choose prayer point —</option>
-              {(category?.points ?? []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.title || '(untitled point)'}
-                </option>
-              ))}
-            </Select>
-          </Field>
+        <div className="col">
+          {prayers.length > 0 ? (
+            <Field label="Prayer">
+              <Select value={prayerId} onChange={(e) => setPrayerId(e.target.value)}>
+                <option value="">— Choose prayer —</option>
+                {prayers.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.title || '(untitled prayer)'}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : prayerCategories.length > 0 ? (
+            <div className="form-grid">
+              <Field label="Category">
+                <Select
+                  value={category?.id ?? ''}
+                  onChange={(e) => {
+                    setPrayerCategoryId(e.target.value);
+                    setPrayerPointId('');
+                  }}
+                >
+                  {prayerCategories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Prayer point">
+                <Select value={prayerPointId} onChange={(e) => setPrayerPointId(e.target.value)}>
+                  <option value="">— Choose prayer point —</option>
+                  {(category?.points ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title || '(untitled point)'}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          ) : (
+            <p className="small muted">No prayers yet. Create prayers on the Prayers page first.</p>
+          )}
         </div>
       )}
 

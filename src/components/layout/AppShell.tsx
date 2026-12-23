@@ -4,9 +4,12 @@ import { openOutputWindow } from '../../lib/output';
 import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
+import { usePreviewStore } from '../../store/previewStore';
 import { Icon, type IconName } from '../ui/Icon';
 import { IconButton, ToastHost } from '../ui';
 import { modeLabel } from '../../lib/live/labels';
+
+import type { FeatureKey } from '../../types';
 
 interface NavEntry {
   to: string;
@@ -41,6 +44,7 @@ const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
         short: 'Announce',
         icon: 'megaphone',
       },
+      { to: '/notes', label: 'Notes', short: 'Notes', icon: 'notes' },
       { to: '/speakers', label: 'Speakers & Lower Thirds', short: 'Lower 3rd', icon: 'user' },
       { to: '/sermon-notes', label: 'Sermon Notes', short: 'Sermon', icon: 'notes' },
       { to: '/testimonies', label: 'Testimonies', short: 'Testimony', icon: 'heart' },
@@ -55,6 +59,34 @@ const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
 
 const NAV_ITEMS: NavEntry[] = NAV_GROUPS.flatMap((group) => group.items);
 
+const QUICK_FEATURES: NavEntry[] = [
+  { to: '/bible', label: 'Bible', short: 'Bible', icon: 'book' },
+  { to: '/prayer', label: 'Prayers', short: 'Prayers', icon: 'pray' },
+  { to: '/announcements', label: 'Announcements', short: 'Announcements', icon: 'megaphone' },
+  { to: '/hymns', label: 'Hymns', short: 'Hymns', icon: 'music' },
+  { to: '/notes', label: 'Notes', short: 'Notes', icon: 'notes' },
+  { to: '/testimonies', label: 'Testimony', short: 'Testimony', icon: 'heart' },
+];
+
+const QUICK_OTHER: NavEntry[] = [
+  { to: '/', label: 'Dock', short: 'Dock', icon: 'dashboard' },
+  { to: '/programme', label: 'Programme', short: 'Programme', icon: 'calendar' },
+  { to: '/presentations', label: 'Presentations', short: 'Presentations', icon: 'slides' },
+  { to: '/speakers', label: 'Speakers & Lower Thirds', short: 'Lower 3rd', icon: 'user' },
+  { to: '/sermon-notes', label: 'Sermon Notes', short: 'Sermons', icon: 'notes' },
+  { to: '/media', label: 'Media Library', short: 'Media', icon: 'folder' },
+  { to: '/settings', label: 'Settings', short: 'Settings', icon: 'settings' },
+];
+
+const ROUTE_FEATURE: Record<string, FeatureKey> = {
+  '/bible': 'bible',
+  '/prayer': 'prayers',
+  '/announcements': 'announcements',
+  '/hymns': 'hymns',
+  '/notes': 'notes',
+  '/testimonies': 'testimony',
+};
+
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Oriens OBS Control',
   '/programme': 'Service Programme',
@@ -63,9 +95,10 @@ const ROUTE_TITLES: Record<string, string> = {
   '/hymns': 'Hymns & Choir Ministration',
   '/prayer': 'Prayer Points & Intercessions',
   '/announcements': 'Announcements & Ticker',
+  '/notes': 'Notes',
   '/speakers': 'Speakers & Lower Thirds',
   '/sermon-notes': 'Sermon Notes',
-  '/testimonies': 'Testimonies',
+  '/testimonies': 'Testimony',
   '/media': 'Media Library',
   '/settings': 'Settings',
 };
@@ -88,16 +121,34 @@ function useLiveShortcuts(enabled: boolean): void {
       }
       if (document.querySelector('.modal-overlay')) return;
       const live = useLiveStore.getState();
+      const preview = usePreviewStore.getState();
+      const hasPreview = preview.slides.length > 0;
+      const tag = target?.tagName ?? '';
+      const interactive = tag === 'BUTTON' || tag === 'A' || tag === 'SELECT';
       switch (event.key) {
         case 'ArrowRight':
         case 'PageDown':
           event.preventDefault();
-          live.next();
+          if (hasPreview) preview.next();
+          else live.next();
           break;
         case 'ArrowLeft':
         case 'PageUp':
           event.preventDefault();
-          live.prev();
+          if (hasPreview) preview.prev();
+          else live.prev();
+          break;
+        case ' ':
+          if (hasPreview && !interactive) {
+            event.preventDefault();
+            preview.next();
+          }
+          break;
+        case 'Enter':
+          if (hasPreview && !interactive) {
+            event.preventDefault();
+            preview.sendPreviewToLive();
+          }
           break;
         case 'b':
         case 'B':
@@ -122,7 +173,7 @@ function useLiveShortcuts(enabled: boolean): void {
 }
 
 export function AppShell({ currentPath, children }: { currentPath: string; children: ReactNode }) {
-  const [navOpen, setNavOpen] = useState(false);
+  const [quickNavOpen, setQuickNavOpen] = useState(false);
   const mode = useLiveStore((s) => s.mode);
   const sourceTitle = useLiveStore((s) => s.sourceTitle);
   const queueLength = useLiveStore((s) => s.queue.length);
@@ -130,11 +181,25 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
   const obsStatus = useObsStore((s) => s.status);
   const relayConnected = useLiveStore((s) => s.relayConnected);
   const storageError = useAppStore((s) => s.storageError);
+  const uiTheme = useAppStore((s) => s.data.settings.uiTheme);
 
   useLiveShortcuts(true);
 
+  // Apply the operator interface theme (independent from OBS presentation output).
   useEffect(() => {
-    setNavOpen(false);
+    document.documentElement.dataset.uiTheme = uiTheme;
+    document.documentElement.style.colorScheme = uiTheme;
+  }, [uiTheme]);
+
+  // Switching to another production feature replaces the previous feature's
+  // working Preview state. Live output is never cleared or switched here.
+  useEffect(() => {
+    const feature = ROUTE_FEATURE[currentPath];
+    if (!feature) return;
+    const preview = usePreviewStore.getState();
+    if (preview.slides.length > 0 && preview.feature && preview.feature !== feature) {
+      preview.clearPreview();
+    }
   }, [currentPath]);
 
   const pageTitle =
@@ -149,7 +214,7 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
         : { label: 'OFF AIR', tone: 'idle' as const };
 
   return (
-    <div className={`app-shell${navOpen ? ' nav-open' : ''}`}>
+    <div className={`app-shell${quickNavOpen ? ' quick-nav-open' : ''}`}>
       <a
         href="#main-content"
         className="skip-link"
@@ -164,6 +229,15 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
         Skip to main content
       </a>
       <header className="dock-header">
+        <IconButton
+          icon={quickNavOpen ? 'x' : 'menu'}
+          label="Toggle quick access navigation"
+          variant="secondary"
+          className="quick-nav-toggle"
+          aria-expanded={quickNavOpen}
+          aria-controls="quick-access-navigation"
+          onClick={() => setQuickNavOpen((v) => !v)}
+        />
         <Link to="/" className="dock-brand" aria-label="ORIENS dock home">
           <span className="brand-mark" aria-hidden="true">
             O
@@ -234,14 +308,67 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
             className="dock-output-btn"
             onClick={() => openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)}
           />
-          <IconButton
-            icon={navOpen ? 'x' : 'menu'}
-            label="Toggle section labels"
-            className="mobile-nav-toggle"
-            onClick={() => setNavOpen((v) => !v)}
-          />
         </div>
       </header>
+      <aside
+        id="quick-access-navigation"
+        className={`quick-nav${quickNavOpen ? ' open' : ''}`}
+        aria-label="Quick access navigation"
+        aria-hidden={!quickNavOpen}
+      >
+        <div className="quick-nav-head">
+          <span>Quick access</span>
+          <IconButton
+            icon="x"
+            label="Close quick access navigation"
+            variant="secondary"
+            onClick={() => setQuickNavOpen(false)}
+          />
+        </div>
+        <div className="quick-nav-scroll">
+          <div className="quick-nav-section">
+            <div className="quick-nav-label">Production features</div>
+            {QUICK_FEATURES.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`quick-nav-item${isActive(currentPath, item.to) ? ' active' : ''}`}
+                aria-current={isActive(currentPath, item.to) ? 'page' : undefined}
+                onClick={() => {
+                  const feature = ROUTE_FEATURE[item.to];
+                  if (feature) {
+                    const preview = usePreviewStore.getState();
+                    if (
+                      preview.slides.length > 0 &&
+                      preview.feature &&
+                      preview.feature !== feature
+                    ) {
+                      preview.clearPreview();
+                    }
+                  }
+                }}
+              >
+                <Icon name={item.icon} size={15} />
+                <span>{item.label}</span>
+              </Link>
+            ))}
+          </div>
+          <div className="quick-nav-section">
+            <div className="quick-nav-label">All modules</div>
+            {QUICK_OTHER.map((item) => (
+              <Link
+                key={item.to}
+                to={item.to}
+                className={`quick-nav-item${isActive(currentPath, item.to) ? ' active' : ''}`}
+                aria-current={isActive(currentPath, item.to) ? 'page' : undefined}
+              >
+                <Icon name={item.icon} size={15} />
+                <span>{item.short}</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </aside>
       <div className="dock-subbar">
         <span className="dock-subbar-title">{pageTitle}</span>
         <span className="dock-subbar-now">
@@ -252,7 +379,9 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
             <span>{modeLabel(mode)}</span>
           )}
         </span>
-        <span className="dock-subbar-hint">← → · B blank · H hide · F output</span>
+        <span className="dock-subbar-hint">
+          ← → preview/live · Enter send live · B blank · H hide · F output
+        </span>
       </div>
       {storageError && (
         <div style={{ padding: '8px 10px 0' }}>

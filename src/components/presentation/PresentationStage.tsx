@@ -5,6 +5,13 @@ import { LowerThird } from './LowerThird';
 import { SlideRenderer } from './SlideRenderer';
 import { Ticker } from './Ticker';
 
+function shouldDisableAnimation(state: LiveState, isNewContent: boolean): boolean {
+  const animation = state.slide?.animation ?? state.slide?.featureStyle?.animation;
+  if (!animation) return false;
+  if (animation.applyMode === 'content-change' && !isNewContent) return true;
+  return false;
+}
+
 interface PresentationStageProps {
   state: LiveState;
   /** 'output' has a transparent backdrop in hidden mode; 'preview' letterboxes on black. */
@@ -24,6 +31,12 @@ export function PresentationStage({
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const { display, theme } = state;
+  const contentKey = state.contentKey ?? '';
+  const lastContentKeyRef = useRef<string | null>(null);
+  const isNewContent = lastContentKeyRef.current !== contentKey;
+  useLayoutEffect(() => {
+    lastContentKeyRef.current = contentKey;
+  }, [contentKey]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -76,7 +89,13 @@ export function PresentationStage({
         >
           {state.mode === 'blank' && <div className="stage-blank" aria-hidden="true" />}
           {state.mode === 'live' && state.slide && (
-            <SlideRenderer slide={state.slide} theme={state.theme} mediaTypes={state.mediaTypes} />
+            <SlideRenderer
+              key={`${state.slide.id}-${contentKey}-${state.mode}`}
+              slide={state.slide}
+              theme={state.theme}
+              mediaTypes={state.mediaTypes}
+              disableAnimation={shouldDisableAnimation(state, isNewContent)}
+            />
           )}
           {state.mode !== 'blank' && <Ticker ticker={state.ticker} />}
           {state.mode !== 'blank' && (

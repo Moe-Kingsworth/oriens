@@ -9,6 +9,7 @@ import { BiblePage } from './pages/BiblePage';
 import { HymnsPage } from './pages/HymnsPage';
 import { PrayerPage } from './pages/PrayerPage';
 import { AnnouncementsPage } from './pages/AnnouncementsPage';
+import { NotesPage } from './pages/NotesPage';
 import { SpeakersPage } from './pages/SpeakersPage';
 import { SermonsPage } from './pages/SermonsPage';
 import { TestimoniesPage } from './pages/TestimoniesPage';
@@ -24,6 +25,7 @@ function resolvePage(path: string): ReactNode {
   if (path === '/hymns') return <HymnsPage />;
   if (path === '/prayer') return <PrayerPage />;
   if (path === '/announcements') return <AnnouncementsPage />;
+  if (path === '/notes') return <NotesPage />;
   if (path === '/speakers') return <SpeakersPage />;
   if (path === '/sermon-notes') return <SermonsPage />;
   if (path === '/testimonies') return <TestimoniesPage />;
