@@ -1,17 +1,36 @@
 import { create } from 'zustand';
-import type { LiveState, OutputMode, Presentation, Slide, Speaker } from '../types';
+import type {
+  AnimationSettings,
+  FeatureStyleSettings,
+  LiveState,
+  Note,
+  OutputMode,
+  Presentation,
+  Slide,
+  Speaker,
+} from '../types';
 import { defaultData } from '../lib/defaults';
 import { buildLiveState, collectLiveMediaIds } from '../lib/live/buildLiveState';
 import { resetMediaRelayState, syncMediaToRelay } from '../lib/live/mediaRelay';
 import { getLiveSync, type SyncStatus } from '../lib/live/sync';
+import { snapshotSlidesForLive } from '../lib/slides/features';
 import { useAppStore } from './appStore';
 
 export interface ActiveLowerThird {
   visible: boolean;
+  kind?: 'speaker' | 'note';
   name: string;
   title: string;
   description: string;
   photoMediaId?: string;
+  noteHeading?: string;
+  noteText?: string;
+  noteIndex?: number;
+  noteTotal?: number;
+  noteSlideNumber?: string;
+  noteStyle?: FeatureStyleSettings;
+  noteAnimation?: AnimationSettings;
+  noteFormat?: 'lower-third' | 'fullscreen';
 }
 
 export interface LiveStore {
@@ -19,6 +38,8 @@ export interface LiveStore {
   queue: Slide[];
   index: number;
   sourceTitle: string;
+  /** Changes when a new content queue is sent live; unchanged during slide nav. */
+  contentKey: string;
   lowerThird: ActiveLowerThird;
   liveState: LiveState;
   /** Id of the presentation currently loaded from the library, if any. */
@@ -47,6 +68,8 @@ export interface LiveStore {
   showLowerThird: (
     speaker: Pick<Speaker, 'name' | 'title' | 'description' | 'photoMediaId'>,
   ) => void;
+  /** Show a pastor's note as a lower third (optionally over the current live slide). */
+  showNote: (note: Pick<Note, 'heading' | 'text'>, index?: number, total?: number) => void;
   hideLowerThird: () => void;
   clearLowerThird: () => void;
   refresh: () => void;
@@ -67,6 +90,7 @@ function computeState(partial: {
   queue: Slide[];
   index: number;
   sourceTitle: string;
+  contentKey: string;
   lowerThird: ActiveLowerThird;
 }): LiveState {
   const appData = useAppStore.getState().data;
@@ -78,6 +102,7 @@ function computeState(partial: {
     index: partial.index,
     total: partial.queue.length,
     sourceTitle: partial.sourceTitle,
+    contentKey: partial.contentKey,
     lowerThird: partial.lowerThird,
     settings: appData.settings,
     announcements: appData.announcements,
@@ -97,6 +122,7 @@ const initialLiveState: LiveState = buildLiveState({
   index: 0,
   total: 0,
   sourceTitle: '',
+  contentKey: '',
   lowerThird: { ...EMPTY_LOWER_THIRD },
   settings: defaultData().settings,
   announcements: [],
@@ -107,7 +133,10 @@ const initialLiveState: LiveState = buildLiveState({
 export const useLiveStore = create<LiveStore>((set, get) => {
   const commit = (
     patch: Partial<
-      Pick<LiveStore, 'mode' | 'queue' | 'index' | 'sourceTitle' | 'lowerThird' | 'presentationId'>
+      Pick<
+        LiveStore,
+        'mode' | 'queue' | 'index' | 'sourceTitle' | 'contentKey' | 'lowerThird' | 'presentationId'
+      >
     >,
   ) => {
     const current = get();
@@ -116,6 +145,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
       queue: patch.queue ?? current.queue,
       index: patch.index ?? current.index,
       sourceTitle: patch.sourceTitle ?? current.sourceTitle,
+      contentKey: patch.contentKey ?? current.contentKey,
       lowerThird: patch.lowerThird ?? current.lowerThird,
       presentationId:
         patch.presentationId !== undefined ? patch.presentationId : current.presentationId,
@@ -130,6 +160,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
     queue: [],
     index: 0,
     sourceTitle: '',
+    contentKey: '',
     lowerThird: { ...EMPTY_LOWER_THIRD },
     liveState: initialLiveState,
     presentationId: null,
@@ -138,7 +169,20 @@ export const useLiveStore = create<LiveStore>((set, get) => {
     presentSlides: (slides, title, startIndex = 0, presentationId = null) => {
       if (slides.length === 0) return;
       const index = Math.max(0, Math.min(startIndex, slides.length - 1));
-      commit({ queue: slides, index, sourceTitle: title, mode: 'live', presentationId });
+      const contentKey = `live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      // Freeze current feature styling so Live never changes when settings are edited later.
+      const snapshot = snapshotSlidesForLive(
+        slides,
+        useAppStore.getState().data.settings.featureStyles,
+      );
+      commit({
+        queue: snapshot,
+        index,
+        sourceTitle: title,
+        contentKey,
+        mode: 'live',
+        presentationId,
+      });
     },
 
     presentPresentation: (presentation, startIndex = 0) => {
@@ -184,6 +228,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         queue: [],
         index: 0,
         sourceTitle: '',
+        contentKey: '',
         mode: 'hidden',
         presentationId: null,
       }),
@@ -193,12 +238,37 @@ export const useLiveStore = create<LiveStore>((set, get) => {
       commit({
         lowerThird: {
           visible: true,
+          kind: 'speaker',
           name: speaker.name,
           title: speaker.title ?? '',
           description: speaker.description ?? '',
           photoMediaId: speaker.photoMediaId,
         },
       }),
+
+    showNote: (note, index = 0, total = 1) => {
+      const settings = useAppStore.getState().data.settings;
+      const style = settings.featureStyles.notes;
+      const noteStyle = JSON.parse(JSON.stringify(style)) as FeatureStyleSettings;
+      const slideNumber = String(index + 1).padStart(2, '0');
+      commit({
+        lowerThird: {
+          visible: true,
+          kind: 'note',
+          name: '',
+          title: '',
+          description: '',
+          noteHeading: note.heading,
+          noteText: note.text,
+          noteIndex: index,
+          noteTotal: total,
+          noteSlideNumber: slideNumber,
+          noteStyle,
+          noteAnimation: { ...style.animation },
+          noteFormat: 'lower-third',
+        },
+      });
+    },
 
     hideLowerThird: () => commit({ lowerThird: { ...get().lowerThird, visible: false } }),
 
@@ -211,6 +281,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         queue: current.queue,
         index: current.index,
         sourceTitle: current.sourceTitle,
+        contentKey: current.contentKey,
         lowerThird: current.lowerThird,
       });
       set({ liveState });

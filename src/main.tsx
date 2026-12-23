@@ -4,7 +4,7 @@ import './styles/global.css';
 import './styles/stage.css';
 import { App } from './App';
 import { getCurrentPath } from './lib/router';
-import { flushPersist, initApp } from './store/appStore';
+import { flushPersist, initApp, useAppStore } from './store/appStore';
 import { initBibleStore } from './store/bibleStore';
 import { initLive } from './store/liveStore';
 
@@ -42,6 +42,9 @@ if (isOutput) {
     .then(() => {
       initLive();
       initBibleStore();
+      const uiTheme = useAppStore.getState().data.settings.uiTheme;
+      document.documentElement.dataset.uiTheme = uiTheme;
+      document.documentElement.style.colorScheme = uiTheme;
       root.render(
         <StrictMode>
           <App />

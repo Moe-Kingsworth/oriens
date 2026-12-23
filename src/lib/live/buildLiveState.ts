@@ -17,6 +17,7 @@ export interface LiveComputationInput {
   index: number;
   total: number;
   sourceTitle: string;
+  contentKey?: string;
   lowerThird: Omit<LiveLowerThird, 'options' | 'appearance'>;
   settings: AppSettings;
   announcements: Announcement[];
@@ -69,7 +70,11 @@ export function buildLiveState(input: LiveComputationInput): LiveState {
     if (settings.theme.backgroundImageId) wanted.add(settings.theme.backgroundImageId);
     if (input.slide?.mediaId) wanted.add(input.slide.mediaId);
     if (input.slide?.backgroundMediaId) wanted.add(input.slide.backgroundMediaId);
+    const bgId = input.slide?.featureStyle?.backgroundMediaId;
+    if (bgId) wanted.add(bgId);
     if (lowerThird.visible && lowerThird.photoMediaId) wanted.add(lowerThird.photoMediaId);
+    const noteBg = lowerThird.noteStyle?.backgroundMediaId;
+    if (lowerThird.visible && noteBg) wanted.add(noteBg);
     for (const asset of input.media) {
       if (wanted.has(asset.id)) mediaTypes[asset.id] = asset.mime;
     }
@@ -82,6 +87,7 @@ export function buildLiveState(input: LiveComputationInput): LiveState {
     index: input.index,
     total: input.total,
     sourceTitle: input.sourceTitle,
+    contentKey: input.contentKey,
     theme: settings.theme,
     display: { ...settings.display },
     mediaTypes,
@@ -104,7 +110,11 @@ export function collectLiveMediaIds(state: LiveState): string[] {
   if (state.theme.backgroundImageId) ids.add(state.theme.backgroundImageId);
   if (state.slide?.mediaId) ids.add(state.slide.mediaId);
   if (state.slide?.backgroundMediaId) ids.add(state.slide.backgroundMediaId);
+  if (state.slide?.featureStyle?.backgroundMediaId)
+    ids.add(state.slide.featureStyle.backgroundMediaId);
   if (state.lowerThird.visible && state.lowerThird.photoMediaId)
     ids.add(state.lowerThird.photoMediaId);
+  if (state.lowerThird.visible && state.lowerThird.noteStyle?.backgroundMediaId)
+    ids.add(state.lowerThird.noteStyle.backgroundMediaId);
   return [...ids];
 }

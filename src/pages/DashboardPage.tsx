@@ -22,6 +22,15 @@ interface PreviewOverride {
   title: string;
 }
 
+function stylePreviewSlides(
+  slides: Slide[],
+  styles: ReturnType<typeof useAppStore.getState>['data']['settings']['featureStyles'],
+): Slide[] {
+  return slides.map((slide) =>
+    slide.feature ? { ...slide, featureStyle: slide.featureStyle ?? styles[slide.feature] } : slide,
+  );
+}
+
 function previewStateFrom(liveState: LiveState, override: PreviewOverride): LiveState {
   return {
     ...liveState,
@@ -43,6 +52,7 @@ export function DashboardPage() {
   const programmes = useAppStore((s) => s.data.programmes);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const speakers = useAppStore((s) => s.data.speakers);
+  const featureStyles = useAppStore((s) => s.data.settings.featureStyles);
   const tickerEnabled = useAppStore((s) => s.data.settings.ticker.enabled);
   const obs = useObsStore();
 
@@ -93,14 +103,15 @@ export function DashboardPage() {
     if (item.kind === 'ticker') return;
     setPresentingItemId(item.id);
     try {
-      const slides = await loadItemSlides(item);
-      if (slides.length === 0) {
+      const loaded = await loadItemSlides(item);
+      if (loaded.length === 0) {
         toast(
           `No presentable content found for "${item.title}". Add it in the library first.`,
           'error',
         );
         return;
       }
+      const slides = stylePreviewSlides(loaded, featureStyles);
       setPreview({ slides, index: 0, title: item.title || activeProgramme?.title || 'Programme' });
       setPreviewShow('preview');
     } finally {
@@ -115,22 +126,25 @@ export function DashboardPage() {
       toast(enabled ? 'Ticker disabled.' : 'Ticker enabled.');
       return;
     }
+    // Everything goes through Preview before it can be sent to Live.
     setPresentingItemId(item.id);
     try {
-      const slides = await loadItemSlides(item);
-      if (slides.length === 0) {
+      const loaded = await loadItemSlides(item);
+      if (loaded.length === 0) {
         toast(
           `No presentable content found for "${item.title}". Add it in the library first.`,
           'error',
         );
         return;
       }
-      useLiveStore
-        .getState()
-        .presentSlides(slides, item.title || activeProgramme?.title || 'Programme');
-      toast(`Now presenting: ${item.title}`);
-      setPreview(null);
-      setPreviewShow('live');
+      const slides = stylePreviewSlides(loaded, featureStyles);
+      setPreview({
+        slides,
+        index: 0,
+        title: item.title || activeProgramme?.title || 'Programme',
+      });
+      setPreviewShow('preview');
+      toast(`Loaded in Preview: ${item.title}. Press Send to output when ready.`);
     } finally {
       setPresentingItemId(null);
     }
@@ -483,7 +497,7 @@ export function DashboardPage() {
                                     ? tickerEnabled
                                       ? 'Stop the ticker'
                                       : 'Start the ticker'
-                                    : 'Send this item to the output'
+                                    : 'Preview this item before sending it live'
                                 }
                                 onClick={() => void presentItem(item)}
                               >

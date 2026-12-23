@@ -4,14 +4,13 @@ import { DEFAULT_TRANSLATION_ID } from '../bible/bundled';
 import { parseReference } from '../bible/books';
 import { formatTranslationLabel, getPassage } from '../bible/translations';
 import {
-  announcementToSlides,
-  biblePassageToSlides,
-  createSlide,
-  hymnToSlides,
-  prayerPointToSlides,
-  sermonToSlides,
-  testimonyToSlides,
-} from './generate';
+  announcementToFeatureSlide,
+  biblePassageToFeatureSlides,
+  hymnToFeatureSlides,
+  prayerToFeatureSlides,
+  testimonyToFeatureSlides,
+} from './features';
+import { createSlide, prayerPointToSlides, sermonToSlides } from './generate';
 
 /**
  * Turn a service programme item into presentation slides using the latest
@@ -40,7 +39,9 @@ export async function slidesForProgrammeItem(
       ];
     case 'hymn': {
       const hymn = data.hymns.find((h) => h.id === item.refId);
-      return hymn ? hymnToSlides(hymn) : [];
+      if (!hymn) return [];
+      const number = data.hymns.findIndex((h) => h.id === hymn.id) + 1;
+      return hymnToFeatureSlides(hymn, { hymnNumber: number > 0 ? number : undefined });
     }
     case 'bible': {
       const referenceText = item.reference?.trim() || item.title.trim();
@@ -55,7 +56,7 @@ export async function slidesForProgrammeItem(
           parsed.verseEnd,
         );
         if (passage) {
-          return biblePassageToSlides({
+          return biblePassageToFeatureSlides({
             bookId: parsed.bookId,
             chapter: parsed.chapter,
             reference: passage.reference,
@@ -64,13 +65,13 @@ export async function slidesForProgrammeItem(
           });
         }
         if (item.customText?.trim()) {
-          return biblePassageToSlides({
+          return biblePassageToFeatureSlides({
             reference: referenceText,
             verses: [{ number: parsed.verseStart ?? 1, text: item.customText }],
             translationLabel: item.note || undefined,
           });
         }
-        return biblePassageToSlides({ reference: referenceText, verses: [] });
+        return biblePassageToFeatureSlides({ reference: referenceText, verses: [] });
       }
       if (item.customText?.trim()) {
         return [
@@ -83,6 +84,11 @@ export async function slidesForProgrammeItem(
       return item.title ? [createSlide('title', { kicker: 'SCRIPTURE', title: item.title })] : [];
     }
     case 'prayer': {
+      const prayer = data.prayers?.find((p) => p.id === item.refId);
+      if (prayer) {
+        return prayerToFeatureSlides(prayer);
+      }
+      // Backward compatibility for programmes created before flat prayers.
       for (const category of data.prayerCategories) {
         const point = category.points.find((p) => p.id === item.refId);
         if (point) return prayerPointToSlides(category.name, point);
@@ -95,11 +101,13 @@ export async function slidesForProgrammeItem(
     }
     case 'announcement': {
       const announcement = data.announcements.find((a) => a.id === item.refId);
-      return announcement ? announcementToSlides(announcement) : [];
+      if (!announcement) return [];
+      const index = data.announcements.findIndex((a) => a.id === announcement.id);
+      return [announcementToFeatureSlide(announcement, index >= 0 ? index : 0)];
     }
     case 'testimony': {
       const testimony = data.testimonies.find((t) => t.id === item.refId);
-      return testimony ? testimonyToSlides(testimony) : [];
+      return testimony ? testimonyToFeatureSlides(testimony) : [];
     }
     case 'speaker': {
       const speaker = data.speakers.find((s) => s.id === item.refId);

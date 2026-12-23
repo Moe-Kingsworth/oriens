@@ -3,6 +3,7 @@ import type { PresentationTheme, Slide } from '../../types';
 import { parseBlocks, parseInline, type InlineToken } from '../../lib/markdown';
 import { cx } from '../../lib/cx';
 import { MediaVisual } from './MediaVisual';
+import { FeatureSlide } from './FeatureSlide';
 
 function renderTokens(tokens: InlineToken[], referenceColor: string) {
   return tokens.map((token, index) => {
@@ -109,13 +110,31 @@ interface SlideRendererProps {
   slide: Slide;
   theme: PresentationTheme;
   mediaTypes?: Record<string, string>;
+  /** Disable entry animation (e.g. content-change mode on slide navigation). */
+  disableAnimation?: boolean;
 }
 
 /**
  * Pure, audience-facing slide renderer. It renders a single slide at the
  * design resolution (e.g. 1920×1080); the parent Stage scales it to fit.
  */
-export function SlideRenderer({ slide, theme, mediaTypes = {} }: SlideRendererProps) {
+export function SlideRenderer({
+  slide,
+  theme,
+  mediaTypes = {},
+  disableAnimation = false,
+}: SlideRendererProps) {
+  if (slide.feature && slide.featureStyle) {
+    return (
+      <FeatureSlide
+        slide={slide}
+        feature={slide.feature}
+        style={slide.featureStyle}
+        mediaTypes={mediaTypes}
+        disableAnimation={disableAnimation}
+      />
+    );
+  }
   const override = slide.style ?? {};
   const fontSize = override.fontSize ?? theme.fontSize;
   const fontColor = override.fontColor ?? theme.fontColor;

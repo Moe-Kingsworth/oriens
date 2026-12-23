@@ -369,15 +369,44 @@ export function sermonToSlides(sermon: Sermon, sectionIds?: string[]): Slide[] {
  * testifier's name. The private `details` field is never included.
  */
 export function ordinaryTestimonyToSlides(
-  testimony: Pick<Testimony, 'id' | 'testifierName'>,
+  testimony: Pick<
+    Testimony,
+    'id' | 'testifierName' | 'title' | 'content' | 'scriptureReference' | 'imageMediaId'
+  >,
+  options: GenerateOptions = {},
 ): Slide[] {
-  return [
+  const maxChars = options.maxChars ?? DEFAULT_SLIDE_CHARS;
+  const source = { kind: 'testimony', refId: testimony.id, label: 'Testimony' };
+  const heading = testimony.title?.trim() || testimony.testifierName || 'Testimony';
+  const reference = testimony.scriptureReference?.trim() || undefined;
+  const slides: Slide[] = [
     createSlide('title', {
       kicker: 'TESTIMONY',
-      title: testimony.testifierName || 'Testimony',
-      source: { kind: 'testimony', refId: testimony.id, label: 'Testimony' },
+      title: heading,
+      feature: 'testimony',
+      reference,
+      mediaId: testimony.imageMediaId,
+      source,
     }),
   ];
+  const content = testimony.content?.trim() ?? '';
+  if (content) {
+    const chunks = chunkText(content, maxChars);
+    chunks.forEach((chunk, index) => {
+      slides.push(
+        createSlide('content', {
+          kicker: 'TESTIMONY',
+          title: index === 0 ? heading : undefined,
+          body: chunk,
+          feature: 'testimony',
+          reference: index === 0 ? reference : undefined,
+          footer: chunks.length > 1 ? `${index + 1}/${chunks.length}` : undefined,
+          source,
+        }),
+      );
+    });
+  }
+  return slides;
 }
 
 /**
@@ -385,18 +414,22 @@ export function ordinaryTestimonyToSlides(
  * projected. Private documents and details are never included automatically.
  */
 export function documentedTestimonyToSlides(
-  testimony: Pick<Testimony, 'id' | 'testifierName' | 'slides'>,
+  testimony: Pick<Testimony, 'id' | 'testifierName' | 'slides'> &
+    Partial<Pick<Testimony, 'title' | 'content' | 'scriptureReference' | 'imageMediaId'>>,
   options: GenerateOptions = {},
 ): Slide[] {
   const maxChars = options.maxChars ?? DEFAULT_SLIDE_CHARS;
   const source = { kind: 'testimony', refId: testimony.id, label: 'Testimony' };
+  const heading = testimony.title?.trim() || testimony.testifierName || 'Testimony';
   const slides: Slide[] = [];
   for (const item of testimony.slides) {
     if (item.kind === 'title') {
       slides.push(
         createSlide('title', {
           kicker: 'TESTIMONY',
-          title: testimony.testifierName || 'Testimony',
+          title: heading,
+          feature: 'testimony',
+          mediaId: testimony.imageMediaId,
           source,
         }),
       );
@@ -406,8 +439,9 @@ export function documentedTestimonyToSlides(
         slides.push(
           createSlide('content', {
             kicker: 'TESTIMONY',
-            title: i === 0 && testimony.testifierName ? testimony.testifierName : undefined,
+            title: i === 0 && heading ? heading : undefined,
             body: chunk,
+            feature: 'testimony',
             footer: chunks.length > 1 ? `${i + 1}/${chunks.length}` : undefined,
             source,
           }),
@@ -418,6 +452,7 @@ export function documentedTestimonyToSlides(
         createSlide('media', {
           kicker: 'TESTIMONY',
           title: testimony.testifierName || undefined,
+          feature: 'testimony',
           mediaId: item.mediaId,
           source,
         }),
@@ -428,6 +463,6 @@ export function documentedTestimonyToSlides(
 }
 
 export function testimonyToSlides(testimony: Testimony, options: GenerateOptions = {}): Slide[] {
-  if (testimony.kind === 'ordinary') return ordinaryTestimonyToSlides(testimony);
+  if (testimony.kind === 'ordinary') return ordinaryTestimonyToSlides(testimony, options);
   return documentedTestimonyToSlides(testimony, options);
 }

@@ -10,6 +10,7 @@ import type {
 import { SCHEMA_VERSION, type AppData } from '../types';
 import { bundledTranslationMetas } from './bible/bundled';
 import { nowIso } from './id';
+import { defaultFeatureStyles, defaultPresets } from './features';
 
 export const FONT_FAMILIES: { id: string; label: string; stack: string }[] = [
   {
@@ -72,6 +73,33 @@ export const DEFAULT_LOWER_THIRD: LowerThirdAppearance = {
   fontSize: 46,
   position: 'left',
   radius: 12,
+  /* Complete composition defaults — larger than the original compact card. */
+  cardScale: 1.4,
+  cardWidth: 0,
+  cardHeight: 0,
+  cardMaxWidth: 72,
+  cardMaxHeight: 36,
+  cardAspectRatio: 3.2,
+  lockAspectRatio: false,
+  verticalPosition: 'bottom',
+  offsetX: 0,
+  offsetY: 0,
+  paddingX: 44,
+  paddingY: 22,
+  contentGap: 26,
+  imageWidth: 110,
+  imageHeight: 110,
+  imageAspectLock: true,
+  imageFit: 'cover',
+  imagePositionX: 50,
+  imagePositionY: 50,
+  imageRadius: 12,
+  imageShape: 'circle',
+  nameFontWeight: 400,
+  titleFontSize: 16,
+  titleFontWeight: 700,
+  textAlign: 'left',
+  lineHeight: 1.1,
 };
 
 export const DEFAULT_TICKER_APPEARANCE: TickerAppearance = {
@@ -223,20 +251,19 @@ export function defaultSettings(): AppSettings {
       showDescription: false,
       layout: 'bar',
     },
+    uiTheme: 'dark',
+    featureStyles: defaultFeatureStyles(),
+    presets: defaultPresets(),
+    activePresetId: null,
   };
 }
 
 /**
- * Exactly five default intercession categories. They are intentionally
- * named "Intercession 1" ... "Intercession 5" with no weekday assumptions.
- * Operators can rename them freely.
+ * Legacy intercession categories are no longer seeded — prayer management is a
+ * flat list with no forced categories. Kept for migration/tests only.
  */
 export function defaultPrayerCategories(): PrayerCategory[] {
-  return [1, 2, 3, 4, 5].map((n) => ({
-    id: `intercession-${n}`,
-    name: `Intercession ${n}`,
-    points: [],
-  }));
+  return [];
 }
 
 function seedHymn(
@@ -331,6 +358,8 @@ export function defaultData(): AppData {
     schemaVersion: SCHEMA_VERSION,
     hymns: seedHymns(),
     prayerCategories: defaultPrayerCategories(),
+    prayers: [],
+    notes: [],
     announcements: [],
     speakers: [],
     sermons: [],

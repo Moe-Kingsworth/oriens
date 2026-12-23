@@ -1,9 +1,16 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { LiveState } from '../../types';
 import { cx } from '../../lib/cx';
 import { LowerThird } from './LowerThird';
 import { SlideRenderer } from './SlideRenderer';
 import { Ticker } from './Ticker';
+
+function shouldDisableAnimation(state: LiveState, isNewContent: boolean): boolean {
+  const animation = state.slide?.animation ?? state.slide?.featureStyle?.animation;
+  if (!animation) return false;
+  if (animation.applyMode === 'content-change' && !isNewContent) return true;
+  return false;
+}
 
 interface PresentationStageProps {
   state: LiveState;
@@ -24,6 +31,12 @@ export function PresentationStage({
   const containerRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const { display, theme } = state;
+  const contentKey = state.contentKey ?? '';
+  const lastContentKeyRef = useRef<string | null>(null);
+  const isNewContent = lastContentKeyRef.current !== contentKey;
+  useLayoutEffect(() => {
+    lastContentKeyRef.current = contentKey;
+  }, [contentKey]);
 
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -65,18 +78,28 @@ export function PresentationStage({
       >
         <div
           className={cx('stage-canvas', `stage-mode-${state.mode}`)}
-          style={{
-            width: display.width,
-            height: display.height,
-            transform: `scale(${effectiveScale})`,
-            transformOrigin: 'top left',
-            fontFamily: theme.fontFamily,
-            visibility: showCanvas ? 'visible' : 'hidden',
-          }}
+          style={
+            {
+              width: display.width,
+              height: display.height,
+              transform: `scale(${effectiveScale})`,
+              transformOrigin: 'top left',
+              fontFamily: theme.fontFamily,
+              visibility: showCanvas ? 'visible' : 'hidden',
+              '--stage-w': `${display.width}px`,
+              '--stage-h': `${display.height}px`,
+            } as CSSProperties
+          }
         >
           {state.mode === 'blank' && <div className="stage-blank" aria-hidden="true" />}
           {state.mode === 'live' && state.slide && (
-            <SlideRenderer slide={state.slide} theme={state.theme} mediaTypes={state.mediaTypes} />
+            <SlideRenderer
+              key={`${state.slide.id}-${contentKey}-${state.mode}`}
+              slide={state.slide}
+              theme={state.theme}
+              mediaTypes={state.mediaTypes}
+              disableAnimation={shouldDisableAnimation(state, isNewContent)}
+            />
           )}
           {state.mode !== 'blank' && <Ticker ticker={state.ticker} />}
           {state.mode !== 'blank' && (

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useMediaUrl } from '../../lib/media';
 import { Icon } from '../ui/Icon';
 
@@ -9,6 +10,10 @@ interface MediaVisualProps {
   /** Render as a video when the MIME type indicates video. */
   allowVideo?: boolean;
   fallbackIcon?: boolean;
+  /** Background video playback speed (1 = normal). */
+  playbackRate?: number;
+  /** Background video looping (default true). */
+  loop?: boolean;
 }
 
 /**
@@ -22,8 +27,31 @@ export function MediaVisual({
   alt = '',
   allowVideo = true,
   fallbackIcon = false,
+  playbackRate = 1,
+  loop = true,
 }: MediaVisualProps) {
   const url = useMediaUrl(mediaId ?? null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const rate = Number.isFinite(playbackRate) && playbackRate > 0 ? playbackRate : 1;
+    video.playbackRate = rate;
+    video.loop = loop;
+    const apply = () => {
+      try {
+        video.playbackRate = rate;
+      } catch {
+        /* ignore */
+      }
+    };
+    video.addEventListener('loadedmetadata', apply);
+    video.addEventListener('play', apply);
+    return () => {
+      video.removeEventListener('loadedmetadata', apply);
+      video.removeEventListener('play', apply);
+    };
+  }, [playbackRate, loop, url]);
   if (!url) {
     if (!fallbackIcon) return null;
     return (
@@ -36,10 +64,11 @@ export function MediaVisual({
   if (isVideo) {
     return (
       <video
+        ref={videoRef}
         className={className}
         src={url}
         autoPlay
-        loop
+        loop={loop}
         muted
         playsInline
         aria-label={alt || undefined}

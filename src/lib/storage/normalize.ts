@@ -1,5 +1,15 @@
-import type { AppData, AppSettings, PresentationTheme, TranslationMeta } from '../../types';
+import type {
+  Announcement,
+  AppData,
+  AppSettings,
+  Note,
+  Prayer,
+  PresentationTheme,
+  TranslationMeta,
+} from '../../types';
 import { bundledTranslationMetas, isBundledTranslationId } from '../bible/bundled';
+import { normalizeFeatureStyles, normalizePresets } from '../features';
+import { normalizeLowerThirdAppearance } from '../lowerThird';
 import {
   BRAND_BACKGROUND,
   LEGACY_BRAND_BACKGROUND,
@@ -63,6 +73,11 @@ export function normalizeAppData(raw: unknown): AppData {
       typeof rawSettings.previewShowSample === 'boolean'
         ? rawSettings.previewShowSample
         : defaults.previewShowSample,
+    uiTheme: rawSettings.uiTheme === 'light' ? 'light' : 'dark',
+    featureStyles: normalizeFeatureStyles(rawSettings.featureStyles),
+    presets: normalizePresets(rawSettings.presets),
+    activePresetId:
+      typeof rawSettings.activePresetId === 'string' ? rawSettings.activePresetId : null,
   };
   // Backward-compatible migration: existing local data saved with the old
   // SHILOH default background/source name adopts the Oriens defaults without
@@ -76,7 +91,7 @@ export function normalizeAppData(raw: unknown): AppData {
   const theme: PresentationTheme = settings.theme;
   settings.theme = {
     ...theme,
-    lowerThird: { ...defaults.theme.lowerThird, ...(theme.lowerThird ?? {}) },
+    lowerThird: normalizeLowerThirdAppearance(theme.lowerThird),
     ticker: { ...defaults.theme.ticker, ...(theme.ticker ?? {}) },
   };
 
@@ -87,14 +102,68 @@ export function normalizeAppData(raw: unknown): AppData {
     .map(normalizeImportedTranslation)
     .filter((meta): meta is TranslationMeta => meta !== null);
 
+  const legacyCategories = arrayOr(input.prayerCategories, []);
+  // Backward-compatible migration: existing category-based prayer points are
+  // collected into the new flat prayer list (no forced categories).
+  let prayers: Prayer[];
+  if (Array.isArray(input.prayers)) {
+    prayers = input.prayers.map((item) => ({
+      id: item.id,
+      title: item.title ?? '',
+      text: item.text ?? '',
+      reference: item.reference ?? '',
+      scriptureText: item.scriptureText ?? '',
+      createdAt: item.createdAt ?? '',
+      updatedAt: item.updatedAt ?? '',
+    }));
+  } else {
+    prayers = legacyCategories.flatMap((category) =>
+      (category.points ?? []).map((point) => ({
+        id: point.id,
+        title: point.title ?? '',
+        text: point.description ?? '',
+        reference: point.reference ?? '',
+        scriptureText: point.scriptureText ?? '',
+        createdAt: '',
+        updatedAt: '',
+      })),
+    );
+  }
+
+  const notes: Note[] = arrayOr(input.notes, []).map((note) => ({
+    id: note.id,
+    heading: note.heading ?? '',
+    text: note.text ?? '',
+    createdAt: note.createdAt ?? '',
+    updatedAt: note.updatedAt ?? '',
+  }));
+
+  const announcements: Announcement[] = arrayOr(input.announcements, []).map((ann) => ({
+    ...ann,
+    label: ann.label ?? '',
+    subtitle: ann.subtitle ?? '',
+    slideType: ann.slideType ?? undefined,
+    bgVariant: ann.bgVariant ?? undefined,
+    items: Array.isArray(ann.items) ? ann.items : undefined,
+  }));
+
+  const testimonies = arrayOr(input.testimonies, []).map((testimony) => ({
+    ...testimony,
+    title: testimony.title ?? '',
+    content: testimony.content ?? '',
+    scriptureReference: testimony.scriptureReference ?? '',
+  }));
+
   return {
     schemaVersion: 1,
     hymns: arrayOr(input.hymns, base.hymns),
-    prayerCategories: arrayOr(input.prayerCategories, base.prayerCategories),
-    announcements: arrayOr(input.announcements, []),
+    prayerCategories: legacyCategories,
+    prayers,
+    notes,
+    announcements,
     speakers: arrayOr(input.speakers, []),
     sermons: arrayOr(input.sermons, []),
-    testimonies: arrayOr(input.testimonies, []),
+    testimonies,
     media: arrayOr(input.media, []),
     programmes: arrayOr(input.programmes, []),
     presentations: arrayOr(input.presentations, []),

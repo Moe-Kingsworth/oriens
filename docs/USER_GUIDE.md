@@ -52,17 +52,21 @@ Dashboard and add-to-programme buttons use it.
   chips. The translation details panel shows its name, abbreviation, language, verse count,
   licence, copyright notice, source links and any territorial or trademark notices (for example
   the KJV UK Crown letters patent restriction).
-- **Browse**: pick a book from the Old or New Testament grid, or type its name / first three
-  letters in the search box (press Enter to select the first match). Use **Reference jump** for
-  references like `John 3:16-18` or `Psalm 23`. Select chapter, **From verse** and **To verse**,
-  then **Project passage**. Verse selectors list the verses that actually exist in the active
-  translation (omitted verses such as Matthew 17:21 in some translations are hidden).
+- **Reference input & keyboard workflow**: type the first three letters of a book (e.g. `Joh`) to
+  see matching books vertically, choose one with ↑ ↓ and Enter (or click). Then type the chapter
+  number and press **Space** to move to verse entry, type the verse number and press **Space** to
+  move to ending-verse entry (for a range), type the ending verse, and press **Enter** to fetch the
+  passage — e.g. `John 3:16` or `John 3:16-17`. Space never inserts a stray space during the
+  workflow; you can still paste or type a full reference like `John 3:16-18` or `Psalm 23`. Use
+  the horizontal book strip below the input to pick a book without typing its full name. Select
+  chapter, **From verse** and **To verse**, or **Send to Preview** when ready.
 - **Search text**: switch to the **Search text** tab to search the full text of the active
   translation. All words must match (case-insensitive); wrap a phrase in double quotes for exact
   wording (e.g. `"still waters"`). Each result shows its reference and text with **Open** (jumps to
   the passage) and **Present** (projects that verse immediately).
-- Adjust **Scripture display** (layout, font, size, colours, alignment, position) before
-  presenting — it updates the preview.
+- Styling (reference highlighting and position, typography, background image/video with opacity,
+  blur, scaling, positioning, overlay and video controls, plus animation) is configured in
+  **Settings → Bible** so the production panel stays uncluttered.
 - Projected scripture slides carry the Bible reference in the reference colour and the translation
   name in the footer (e.g. `KJV · King James Version`).
 - Import additional translations you are licensed to use with **Import translation** (see
@@ -107,9 +111,24 @@ the media library). Click **Show lower third** to display the graphic over the p
 
 Under **Elements & layout**, use presets (**Pastor name only**, **Photograph only**, **Name and
 title**, **Photo, name and title**) or toggle photo, name, title and description independently to
-build a custom layout. Choose **Bar**, **Card** or **Minimal** style. Adjust panel, name, title and
-accent colours, font size, corner radius and horizontal position. The live preview reflects your
+build a custom layout. Choose **Bar**, **Card** or **Minimal** style. The page preview reflects your
 changes.
+
+### Pastor Name, Title & Image sizing (Settings → Pastor Card)
+
+The complete Pastor Name, Title & Image composition (image, name, title, container, internal
+spacing and position) is resized from the dedicated **Settings → Pastor Card** section, not inside
+the production panel:
+
+- **Overall card scale**, **card width (%)**, **card height (%)**, **card maximum width/height (%)**,
+  optional **aspect-ratio lock**, horizontal/vertical position, offsets and internal padding/spacing.
+- **Image** width, height, aspect lock, fit (cover/contain/fill), position, border radius and shape
+  (circle/rounded/square) without distorting the photograph.
+- **Text** name font size/weight/colour, title font size/weight/colour, alignment and line spacing.
+- A **live visual preview** uses the same canvas scaling and renderer as the presentation, so the
+  card size shown matches Preview, Live and the OBS browser-source output at any supported display
+  resolution. All sizing persists across reloads and is independent of the Bible, Prayers,
+  Announcements, Hymns, Notes and Testimony settings.
 
 ## Sermon notes
 
@@ -126,16 +145,24 @@ Choose which sections to present (and whether to include the sermon title slide)
 split across multiple slides with formatting preserved. **Add to programme** inserts the sermon
 into the active programme.
 
-## Testimonies
+## Testimony
 
-Two separate workflows:
+Testimony is a full production feature alongside Bible, Prayers, Announcements, Hymns and Notes.
 
-- **Ordinary testimony** — enter the testifier's name and private details for the operator. On
-  screen, **only** `TESTIMONY` and the name are shown; the details are never projected.
-- **Documented testimony** — enter the name and private details, upload private documents and
-  supporting images, and preview documents for the operator. Nothing is shown publicly unless you
-  explicitly add it to **Projected content**: a title card, a text excerpt you type, or an image
-  you choose. Present with **Present projected content**.
+- Create a testimony with an optional **title**, **testifier’s name**, **content**,
+  **scripture reference** and **image**; optional fields can be left empty. Keep private operator
+  notes in the private field — they are never projected.
+- Each testimony becomes one or more numbered fullscreen slides (title slide plus readable content
+  slides) with the reference outlined slide number at the bottom right.
+- Selecting a testimony previews only that testimony; editing it updates the same Preview deck and
+  keeps the active slide. Select individual slides, preview them in **Testimony Preview**, then
+  press **Send to Live** when ready. Preview and Live stay independent.
+- Each row's **Add to programme** action adds that specific testimony to the active programme.
+- Search, duplicate, reorder and delete testimonies from the list. **Add to programme** inserts the
+  testimony into the active service programme.
+- Testimony styling (typography, background, layout, outlined slide number, animation) is
+  configured independently in **Settings → Testimony** and never changes Notes settings. Older
+  documented testimonies keep their explicitly chosen projected content list.
 
 ## Media library
 
@@ -159,16 +186,30 @@ slide editors and theme backgrounds.
 
 ## Settings
 
-- **Appearance** — theme presets, background colour/image, font colour, scripture reference colour,
-  accent colour, font family, font size, alignment, line spacing, vertical position and padding.
-- **Display & layouts** — aspect ratio (16:9, 16:10, 4:3), resolution presets or custom width/height,
-  and default layout for new slides.
-- **Lower third & ticker** — appearance settings for lower thirds and the ticker (enable toggle).
-- **OBS Studio** — connection settings and actions, audience output URL, optional live relay URL
-  for static hosting such as Vercel (when using an OBS Browser Source), and connection guide.
+- **General** — operator interface theme (Dark Mode or the church-website warm parchment Light
+  Mode; independent from the OBS presentation theme), presentation themes and global background,
+  colour and typography controls.
+- **Presets** — saved presentation configurations (Sunday Service, Midweek Service, CHOP, Special
+  Programme, Custom): create, rename, edit, duplicate, apply and delete presets.
+- **Pastor Card** — complete sizing and appearance for the Pastor Name, Title & Image lower third
+  (overall scale, width/height, maximums, aspect lock, positioning, padding/spacing, image and text
+  controls) with an immediate live visual preview at the configured canvas resolution.
+- **Bible / Prayers / Announcements / Hymns / Notes / Testimony** — independent presentation
+  appearance for each feature: typography, background (broadcast graphic, solid colour, gradient,
+  uploaded image or video with opacity, blur, scaling, positioning, overlay and video controls),
+  layout and positioning, reference highlight styles (Bible and Prayers — the reference is always
+  bold), the outlined bottom-right slide number (Announcements, Hymns, Notes and Testimony), and
+  the Notes lower-third layout.
+- **Animations** — per-feature fade, slide, zoom, dissolve or none, with duration, direction,
+  easing and whether the animation applies to every slide or only when presentation content
+  changes.
+- **OBS output** — display resolution/aspect ratio, default slide layout, OBS Studio connection,
+  audience output URL, optional live relay URL for static hosting such as Vercel, and guide.
+- **Lower 3rd & ticker** — ticker appearance settings (speaker lower-third appearance and sizing are in Pastor Card).
 - **Data & backup** — library overview, export/import full backup, restore default settings.
 
-The **Live preview** panel shows the current output or a sample slide using the current theme.
+The preview panel shows the current output, the selected feature’s live Preview content, or a
+sample slide using the current theme.
 
 ## Backups and portability
 

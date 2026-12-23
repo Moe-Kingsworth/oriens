@@ -5,6 +5,7 @@ import { parseReference } from '../lib/bible/books';
 import { slidesForProgrammeItem } from '../lib/slides/fromProgramme';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
+import { usePreviewStore } from '../store/previewStore';
 import { useLiveStore } from '../store/liveStore';
 import { toast } from '../store/uiStore';
 import {
@@ -21,6 +22,7 @@ import {
   Textarea,
 } from '../components/ui';
 import { Icon, type IconName } from '../components/ui/Icon';
+import { PreviewPanel } from '../components/presentation/PreviewPanel';
 
 const SERVICE_TYPES: { value: ServiceType; label: string }[] = [
   { value: 'sunday', label: 'Sunday Service' },
@@ -57,7 +59,7 @@ export function ProgrammePage() {
   const programmes = useAppStore((s) => s.data.programmes);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const hymns = useAppStore((s) => s.data.hymns);
-  const prayerCategories = useAppStore((s) => s.data.prayerCategories);
+  const prayers = useAppStore((s) => s.data.prayers);
   const sermons = useAppStore((s) => s.data.sermons);
   const announcements = useAppStore((s) => s.data.announcements);
   const testimonies = useAppStore((s) => s.data.testimonies);
@@ -79,7 +81,6 @@ export function ProgrammePage() {
   const [customText, setCustomText] = useState('');
   const [refId, setRefId] = useState('');
   const [reference, setReference] = useState('');
-  const [prayerCategoryId, setPrayerCategoryId] = useState('');
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
 
@@ -98,9 +99,6 @@ export function ProgrammePage() {
       setSelectedId(null);
     }
   }, [programmes, selectedId, activeProgrammeId]);
-
-  const selectedPrayerCategory =
-    prayerCategories.find((c) => c.id === prayerCategoryId) ?? prayerCategories[0] ?? null;
 
   const resetItemForm = () => {
     setTitle('');
@@ -172,18 +170,14 @@ export function ProgrammePage() {
         break;
       }
       case 'prayer': {
-        let found = null;
-        for (const cat of prayerCategories) {
-          const point = cat.points.find((p) => p.id === refId);
-          if (point) found = { cat, point };
-        }
-        if (!found) {
-          toast('Choose a prayer point.', 'error');
+        const prayer = prayers.find((p) => p.id === refId);
+        if (!prayer) {
+          toast('Choose a prayer.', 'error');
           return;
         }
-        itemTitle = found.point.title || 'Prayer Point';
-        itemRefId = found.point.id;
-        if (!itemNote) itemNote = found.cat.name;
+        itemTitle = prayer.title || 'Prayer Point';
+        itemRefId = prayer.id;
+        if (!itemNote) itemNote = prayer.reference;
         break;
       }
       case 'sermon': {
@@ -264,8 +258,14 @@ export function ProgrammePage() {
         toast(`No content could be generated for "${item.title}".`, 'error');
         return;
       }
-      useLiveStore.getState().presentSlides(slides, item.title || selected?.title || 'Programme');
-      toast(`Presenting: ${item.title}`);
+      usePreviewStore.getState().setPreview({
+        slides,
+        title: item.title || selected?.title || 'Programme',
+        feature: null,
+        format: 'fullscreen',
+        index: 0,
+      });
+      toast(`Loaded in Preview: ${item.title}. Send to Live when ready.`);
     } finally {
       setBusyItemId(null);
     }
@@ -284,8 +284,10 @@ export function ProgrammePage() {
     <div className="page">
       <PageHeader
         title="Service Programme"
-        subtitle="Plan Sunday services, midweek services, prayer meetings, special programmes, conferences and conventions, then send any item live."
+        subtitle="Plan Sunday services, midweek services, prayer meetings, special programmes, conferences and conventions, then preview any item before sending it live."
       />
+
+      <PreviewPanel title="Programme Preview" />
 
       <div className="two-pane">
         <div className="col col-gap-lg side-sticky">
@@ -557,33 +559,16 @@ export function ProgrammePage() {
                     )}
 
                     {kind === 'prayer' && (
-                      <>
-                        <Field label="Category">
-                          <Select
-                            value={selectedPrayerCategory?.id ?? ''}
-                            onChange={(e) => {
-                              setPrayerCategoryId(e.target.value);
-                              setRefId('');
-                            }}
-                          >
-                            {prayerCategories.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
-                              </option>
-                            ))}
-                          </Select>
-                        </Field>
-                        <Field label="Prayer point">
-                          <Select value={refId} onChange={(e) => setRefId(e.target.value)}>
-                            <option value="">— Choose prayer point —</option>
-                            {(selectedPrayerCategory?.points ?? []).map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.title || '(untitled point)'}
-                              </option>
-                            ))}
-                          </Select>
-                        </Field>
-                      </>
+                      <Field label="Prayer" className="span-2">
+                        <Select value={refId} onChange={(e) => setRefId(e.target.value)}>
+                          <option value="">— Choose prayer —</option>
+                          {prayers.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.title || '(untitled prayer)'}
+                            </option>
+                          ))}
+                        </Select>
+                      </Field>
                     )}
 
                     {kind === 'sermon' && (
@@ -671,7 +656,7 @@ export function ProgrammePage() {
 
               <Card
                 title={`Order of service (${selected.items.length})`}
-                description="Drag items or use the arrows to reorder. Present sends the item to the audience output."
+                description="Drag items or use the arrows to reorder. Preview loads the item into Preview; use Send to Live to put it on air."
               >
                 {selected.items.length === 0 ? (
                   <EmptyState
@@ -770,7 +755,7 @@ export function ProgrammePage() {
                               : 'Start ticker'
                             : busyItemId === item.id
                               ? 'Loading…'
-                              : 'Present'}
+                              : 'Preview'}
                         </Button>
                         <IconButton
                           icon="trash"
