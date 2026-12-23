@@ -34,7 +34,7 @@ function resolvePage(path: string): ReactNode {
       <EmptyState
         icon="alert"
         title="Page not found"
-        message={`No SHILOH page exists at "${path}".`}
+        message={`No ORIENS page exists at "${path}".`}
         action={
           <Link to="/">
             <Button variant="primary" icon="dashboard">

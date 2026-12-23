@@ -7,8 +7,11 @@ export type SyncStatus = 'connected' | 'disconnected';
 type StateListener = (state: LiveState) => void;
 type StatusListener = (status: SyncStatus) => void;
 
-const CHANNEL_NAME = 'shiloh-live';
-const STORAGE_KEY = 'shiloh-live-state';
+const CHANNEL_NAME = 'oriens-live';
+const LEGACY_CHANNEL_NAME = 'shiloh-live';
+const STORAGE_KEY = 'oriens-live-state';
+/** Previous SHILOH key; read as a fallback so late-opening outputs keep working. */
+const LEGACY_STORAGE_KEY = 'shiloh-live-state';
 
 interface ChannelMessage {
   type: 'state' | 'request-state';
@@ -33,6 +36,7 @@ export class LiveSyncClient {
   readonly relayUrl: string | null;
   private endpoint: RelayEndpoint | null = null;
   private channel: BroadcastChannel | null = null;
+  private legacyChannel: BroadcastChannel | null = null;
   private ws: WebSocket | null = null;
   private listeners = new Set<StateListener>();
   private statusListeners = new Set<StatusListener>();
@@ -55,21 +59,37 @@ export class LiveSyncClient {
     if (typeof window === 'undefined') return;
     this.lastReceived = readStoredState();
     if (typeof BroadcastChannel !== 'undefined') {
+      const onChannelMessage = (event: MessageEvent<ChannelMessage>) => {
+        const msg = event.data;
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'state' && msg.state) this.handleIncoming(msg.state);
+        else if (msg.type === 'request-state' && this.role === 'operator' && this.lastPublished) {
+          const reply = { type: 'state', state: this.lastPublished } satisfies ChannelMessage;
+          try {
+            this.channel?.postMessage(reply);
+          } catch {
+            /* ignore */
+          }
+          try {
+            this.legacyChannel?.postMessage(reply);
+          } catch {
+            /* ignore */
+          }
+        }
+      };
       try {
         this.channel = new BroadcastChannel(CHANNEL_NAME);
-        this.channel.onmessage = (event: MessageEvent<ChannelMessage>) => {
-          const msg = event.data;
-          if (!msg || typeof msg !== 'object') return;
-          if (msg.type === 'state' && msg.state) this.handleIncoming(msg.state);
-          else if (msg.type === 'request-state' && this.role === 'operator' && this.lastPublished) {
-            this.channel?.postMessage({
-              type: 'state',
-              state: this.lastPublished,
-            } satisfies ChannelMessage);
-          }
-        };
+        this.channel.onmessage = onChannelMessage;
       } catch {
         this.channel = null;
+      }
+      // Also listen on the previous SHILOH channel so an output tab/window
+      // opened during the upgrade keeps receiving live updates.
+      try {
+        this.legacyChannel = new BroadcastChannel(LEGACY_CHANNEL_NAME);
+        this.legacyChannel.onmessage = onChannelMessage;
+      } catch {
+        this.legacyChannel = null;
       }
     }
     window.addEventListener('online', this.handleOnline);
@@ -120,12 +140,22 @@ export class LiveSyncClient {
     } catch {
       /* ignore */
     }
+    try {
+      this.legacyChannel?.postMessage({ type: 'state', state } satisfies ChannelMessage);
+    } catch {
+      /* ignore */
+    }
     this.sendWs({ type: 'state', state });
   }
 
   requestState(): void {
     try {
       this.channel?.postMessage({ type: 'request-state' } satisfies ChannelMessage);
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.legacyChannel?.postMessage({ type: 'request-state' } satisfies ChannelMessage);
     } catch {
       /* ignore */
     }
@@ -145,6 +175,8 @@ export class LiveSyncClient {
     }
     this.channel?.close();
     this.channel = null;
+    this.legacyChannel?.close();
+    this.legacyChannel = null;
     if (this.ws) {
       this.ws.onclose = null;
       this.ws.onerror = null;
@@ -291,7 +323,7 @@ export class LiveSyncClient {
 function readStoredState(): LiveState | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveState;
     return parsed && typeof parsed === 'object' ? parsed : null;

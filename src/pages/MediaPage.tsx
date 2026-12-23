@@ -348,7 +348,7 @@ export function MediaPage() {
             <EmptyState
               icon="folder"
               title="The media library is empty"
-              message="Upload speaker photographs, announcement images, backgrounds, logos, videos or testimony documents to reuse them across SHILOH."
+              message="Upload speaker photographs, announcement images, backgrounds, logos, videos or testimony documents to reuse them across ORIENS."
               action={
                 <Button
                   variant="primary"

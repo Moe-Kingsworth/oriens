@@ -1,13 +1,13 @@
 # OBS Studio integration
 
-OBS integration is **optional**. SHILOH presents fully in a normal browser window without OBS.
+OBS integration is **optional**. ORIENS presents fully in a normal browser window without OBS.
 When you do use OBS, there are two layers:
 
 1. **Browser Source output** — the audience output URL rendered in OBS.
-2. **OBS WebSocket control** — SHILOH talks to OBS to create/update the Browser Source, show or
+2. **OBS WebSocket control** — ORIENS talks to OBS to create/update the Browser Source, show or
    hide it in the current scene, and refresh it.
 
-## 1. Run SHILOH with the local relay
+## 1. Run ORIENS with the local relay
 
 OBS's Browser Source runs in its own embedded browser with its own storage. The relay server
 syncs live slides, ticker, lower thirds and media to it.
@@ -26,6 +26,14 @@ relay has no authentication, so keep the default loopback binding unless you und
 During development, `npm run dev` (port 5173) and `npm run preview` (port 4173) attach the same
 relay automatically.
 
+### Using the dock inside OBS
+
+The operator page is the OBS dock. In OBS Studio open **Docks → Custom Browser Docks**, enter a
+name (for example `ORIENS Control`) and the operator URL (`http://127.0.0.1:4173/` locally, or
+your static deployment URL). The compact header, pill tabs, 16:9 preview and active-output rows
+are designed to fit narrow dock panels. Drag the dock's resize handle to widen it when you need
+more room for library editors.
+
 ## 2. Enable OBS WebSocket
 
 1. Open OBS Studio (version 28 or newer includes WebSocket Server 5.x).
@@ -34,23 +42,23 @@ relay automatically.
 4. Note the **Server Port** (default `4455`) and set/copy a **Server Password**.
 5. Click **Apply** / **OK**.
 
-## 3. Connect SHILOH to OBS
+## 3. Connect ORIENS to OBS
 
-1. In SHILOH open **Settings → OBS Studio**.
+1. In ORIENS open **Settings → OBS Studio**.
 2. Enter:
    - **Address**: `127.0.0.1` for OBS on the same computer (or the OBS machine's address).
    - **Port**: default `4455`.
    - **Password**: the password from OBS.
-   - **Browser source name**: defaults to `SHILOH Presentation`.
+   - **Browser source name**: defaults to `ORIENS Presentation`.
    - **Reconnect automatically**: recommended.
 3. Click **Connect to OBS**.
 
-The status indicator (Settings, topbar, sidebar and Dashboard) shows connection state:
+The status indicator (the dock header chip, Settings and the Dock page) shows connection state:
 
 - **Not connected** — idle or manual disconnect.
 - **Connecting…** — attempting to connect.
 - **Connected** — connected to OBS; OBS version and current program scene are displayed.
-- **Reconnecting…** — connection dropped/failed and SHILOH is retrying with exponential back-off
+- **Reconnecting…** — connection dropped/failed and ORIENS is retrying with exponential back-off
   (2 s, 4 s, 8 s, capped at 15 s) when auto-reconnect is enabled.
 - Errors (wrong password, wrong port, OBS closed) are shown as clear messages. Click
   **Disconnect** to stop retries.
@@ -59,10 +67,10 @@ The status indicator (Settings, topbar, sidebar and Dashboard) shows connection 
 
 With OBS connected, click **Add / update browser source** (Settings or Dashboard **Send to OBS**).
 
-SHILOH:
+ORIENS:
 
 - uses the **current program scene** in OBS,
-- creates a Browser Source named as configured (default `SHILOH Presentation`) if it does not
+- creates a Browser Source named as configured (default `ORIENS Presentation`) if it does not
   exist, using the output URL and your configured display resolution (default 1920 × 1080),
 - if the source already exists, updates its URL/size with `SetInputSettings` and ensures it is
   present in the current scene,
@@ -105,12 +113,12 @@ You can skip the WebSocket connection entirely:
 
 1. Add a **Browser** source in OBS.
 2. Set **URL** to `http://127.0.0.1:4173/#/output` (adjust port if needed).
-3. Set **Width** / **Height** to your SHILOH display resolution (Settings → Display & layouts).
+3. Set **Width** / **Height** to your ORIENS display resolution (Settings → Display & layouts).
 4. Present from the operator dashboard in your normal browser.
 
 ## Media in OBS (images, backgrounds, speaker photos)
 
-Because the OBS Browser Source cannot access the operator browser's IndexedDB, SHILOH pushes
+Because the OBS Browser Source cannot access the operator browser's IndexedDB, ORIENS pushes
 media blobs referenced by the live presentation (slide image/video, per-slide background, theme
 background image, lower-third speaker photo) to the relay cache at `/live/media/<id>`. The output
 resolves media from IndexedDB first and falls back to the relay.
@@ -129,15 +137,15 @@ resolves media from IndexedDB first and falls back to the relay.
 | Connection refused / timed out                    | Is OBS running? Is the WebSocket server enabled? Correct port and address?                                                            |
 | Authentication failed                             | Re-enter the password from OBS → Tools → WebSocket Server Settings.                                                                   |
 | `Connected` but no source appears                 | Click **Add / update browser source** while the desired scene is the current program scene in OBS.                                    |
-| Output shows "Waiting for the live presentation…" | Is the operator dashboard open? Was SHILOH started with `npm start` (or `npm run dev`/`preview`)? Is the correct URL/port used?       |
-| Output stops updating after OBS restarts          | SHILOH reconnects automatically when **Reconnect automatically** is on; check the status indicator.                                   |
+| Output shows "Waiting for the live presentation…" | Is the operator dashboard open? Was ORIENS started with `npm start` (or `npm run dev`/`preview`)? Is the correct URL/port used?       |
+| Output stops updating after OBS restarts          | ORIENS reconnects automatically when **Reconnect automatically** is on; check the status indicator.                                   |
 | Images missing in OBS output                      | Ensure the media was uploaded in this session and the relay server is still the same process; large files may exceed the relay cache. |
 | Output is blank when hiding                       | That's intended: hidden mode is transparent for OBS compositing. Use **Blank** for black.                                             |
 
 ## Static hosting (Vercel)
 
 Vercel serves the built `dist/` as a static site; it does not run the Node relay (`/live`,
-`/live/media`). SHILOH detects this automatically (a one-time health probe) and falls back to
+`/live/media`). ORIENS detects this automatically (a one-time health probe) and falls back to
 BroadcastChannel + localStorage for an output window in the **same browser** without WebSocket
 retries.
 
@@ -162,7 +170,7 @@ needs a reachable relay:
   protocol-faithful fake OBS v5 server, not a real OBS Studio install.
 - **Limitation:** browsers block `ws://` from HTTPS pages to non-loopback hosts as mixed content;
   the Settings page warns when the OBS address is not loopback on an HTTPS deployment. For OBS on
-  another computer, run SHILOH locally over `http://` (`npm start`). Other browsers may also block
+  another computer, run ORIENS locally over `http://` (`npm start`). Other browsers may also block
   loopback mixed content; use local `http://` mode if the connection fails.
 
 Full details and verification notes: [VERCEL_DEPLOYMENT.md](VERCEL_DEPLOYMENT.md).

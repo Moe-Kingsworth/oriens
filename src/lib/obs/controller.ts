@@ -298,7 +298,7 @@ export class ObsController {
   }
 
   /**
-   * Ensure the SHILOH browser source exists in the current program scene and
+   * Ensure the ORIENS browser source exists in the current program scene and
    * points at the audience output URL. Creates it when missing, updates it
    * when present, and optionally shows/hides it.
    */
@@ -308,7 +308,7 @@ export class ObsController {
       this.update({ error: 'Connect to OBS first.' });
       return false;
     }
-    const sourceName = this.config.sourceName || 'SHILOH Presentation';
+    const sourceName = this.config.sourceName || 'ORIENS Presentation';
     const settings = this.browserSourceSettings();
     try {
       const sceneName = await this.getCurrentScene();
@@ -373,14 +373,14 @@ export class ObsController {
     }
   }
 
-  /** Show or hide the SHILOH browser source in OBS. */
+  /** Show or hide the ORIENS browser source in OBS. */
   async setSourceVisible(visible: boolean): Promise<boolean> {
     const socket = this.socket;
     if (!socket || this.snapshot.status !== 'connected') {
       this.update({ error: 'Connect to OBS first.' });
       return false;
     }
-    const sourceName = this.config?.sourceName || 'SHILOH Presentation';
+    const sourceName = this.config?.sourceName || 'ORIENS Presentation';
     try {
       const sceneName = await this.getCurrentScene();
       let sceneItemId: number | null = null;
@@ -421,7 +421,7 @@ export class ObsController {
       this.update({ error: 'Connect to OBS first.' });
       return false;
     }
-    const sourceName = this.config?.sourceName || 'SHILOH Presentation';
+    const sourceName = this.config?.sourceName || 'ORIENS Presentation';
     try {
       await socket.call('PressInputPropertiesButton', {
         inputName: sourceName,

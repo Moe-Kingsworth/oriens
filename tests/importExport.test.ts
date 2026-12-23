@@ -55,7 +55,7 @@ describe('backup export / import', () => {
       includeMedia: true,
       includeTranslations: true,
     });
-    expect(backup.app).toBe('shiloh');
+    expect(backup.app).toBe('oriens');
     expect(backup.kind).toBe('backup');
     expect(backup.media).toHaveLength(1);
     expect(backup.media[0].dataUrl).toMatch(/^data:image\/png;base64,/);
@@ -106,13 +106,13 @@ describe('backup export / import', () => {
     expect(backup.skippedMedia[0].name).toBe('big.png');
   });
 
-  it('rejects files that are not SHILOH backups', async () => {
+  it('rejects files that are not ORIENS backups', async () => {
     await expect(importBackup('not json', repo)).rejects.toThrow(/valid JSON/);
     await expect(importBackup(JSON.stringify({ app: 'other' }), repo)).rejects.toThrow(
-      /not a SHILOH backup/,
+      /not an ORIENS backup/,
     );
     await expect(
-      importBackup(JSON.stringify({ app: 'shiloh', kind: 'backup', version: 99, data: {} }), repo),
+      importBackup(JSON.stringify({ app: 'oriens', kind: 'backup', version: 99, data: {} }), repo),
     ).rejects.toThrow(/Unsupported backup version/);
   });
 
@@ -159,11 +159,11 @@ describe('hymn collections', () => {
 
   it('throws helpful errors for invalid collections', () => {
     expect(() => parseHymnCollection('nope')).toThrow(/valid JSON/);
-    expect(() => parseHymnCollection(JSON.stringify({ app: 'shiloh', hymns: [] }))).toThrow(
+    expect(() => parseHymnCollection(JSON.stringify({ app: 'oriens', hymns: [] }))).toThrow(
       /No valid hymns/,
     );
     expect(() => parseHymnCollection(JSON.stringify({ app: 'other', hymns: [] }))).toThrow(
-      /not a SHILOH/,
+      /not an ORIENS/,
     );
   });
 });

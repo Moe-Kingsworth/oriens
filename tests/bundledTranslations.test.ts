@@ -36,7 +36,7 @@ import type { BibleTranslation } from '../src/types';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TRANSLATIONS_DIR = path.join(ROOT, 'public/translations');
-const STORAGE_KEY = 'shiloh-active-translation';
+const STORAGE_KEY = 'oriens-active-translation';
 const realFetch = globalThis.fetch;
 
 function stubBundledFetch(options: { fail?: boolean } = {}) {

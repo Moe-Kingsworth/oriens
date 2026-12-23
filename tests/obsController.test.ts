@@ -54,7 +54,7 @@ const baseConfig: ObsControllerConfig = {
   port: 4455,
   password: 'secret',
   autoReconnect: true,
-  sourceName: 'SHILOH Presentation',
+  sourceName: 'ORIENS Presentation',
   outputUrl: 'http://127.0.0.1:4173/#/output',
   width: 1920,
   height: 1080,
@@ -227,7 +227,7 @@ describe('ObsController', () => {
     expect(ok).toBe(true);
     const socket = sockets[0];
     const setInput = socket.called('SetInputSettings');
-    expect(setInput?.data?.inputName).toBe('SHILOH Presentation');
+    expect(setInput?.data?.inputName).toBe('ORIENS Presentation');
     expect(setInput?.data?.inputSettings).toMatchObject({
       url: baseConfig.outputUrl,
       width: 1920,
@@ -266,7 +266,7 @@ describe('ObsController', () => {
     await controller.ensureSource(false);
     expect(sockets[0].called('CreateSceneItem')?.data).toMatchObject({
       sceneName: 'Program',
-      sourceName: 'SHILOH Presentation',
+      sourceName: 'ORIENS Presentation',
       sceneItemEnabled: false,
     });
   });
@@ -291,7 +291,7 @@ describe('ObsController', () => {
 
     expect(await controller.refreshSource()).toBe(true);
     expect(sockets[0].called('PressInputPropertiesButton')?.data).toMatchObject({
-      inputName: 'SHILOH Presentation',
+      inputName: 'ORIENS Presentation',
       propertyName: 'refreshnocache',
     });
   });

@@ -145,7 +145,7 @@ export function HymnsPage() {
       return;
     }
     const json = exportHymnCollection(filtered);
-    downloadTextFile('shiloh-hymns.json', json);
+    downloadTextFile('oriens-hymns.json', json);
     toast(`Exported ${filtered.length} hymn${filtered.length === 1 ? '' : 's'}.`);
   };
 

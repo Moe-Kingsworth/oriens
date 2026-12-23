@@ -23,6 +23,8 @@ export interface LiveStore {
   liveState: LiveState;
   /** Id of the presentation currently loaded from the library, if any. */
   presentationId: string | null;
+  /** True while the operator is connected to the live relay (OBS Browser Source / other browsers). */
+  relayConnected: boolean;
 
   presentSlides: (
     slides: Slide[],
@@ -131,6 +133,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
     lowerThird: { ...EMPTY_LOWER_THIRD },
     liveState: initialLiveState,
     presentationId: null,
+    relayConnected: false,
 
     presentSlides: (slides, title, startIndex = 0, presentationId = null) => {
       if (slides.length === 0) return;
@@ -226,6 +229,7 @@ function attachOperatorSync(): void {
   if (statusUnsubscribed) statusUnsubscribed();
   const client = getLiveSync('operator', relayUrl);
   statusUnsubscribed = client.onStatus((status: SyncStatus) => {
+    useLiveStore.setState({ relayConnected: status === 'connected' });
     if (status === 'connected') {
       // The relay may have restarted (clearing its media cache); push the
       // media referenced by the current live state again.
@@ -261,4 +265,5 @@ export function teardownLive(): void {
   if (statusUnsubscribed) statusUnsubscribed();
   statusUnsubscribed = null;
   relayUrlApplied = null;
+  useLiveStore.setState({ relayConnected: false });
 }

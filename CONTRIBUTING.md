@@ -1,6 +1,6 @@
-# Contributing to SHILOH
+# Contributing to ORIENS
 
-Thank you for considering a contribution! SHILOH is used during live church services, so
+Thank you for considering a contribution! ORIENS is used during live church services, so
 reliability, simplicity and clear operator feedback matter more than novelty.
 
 ## Getting started
@@ -33,7 +33,7 @@ reliability, simplicity and clear operator feedback matter more than novelty.
   documented testimony documents are private unless explicitly added to _Projected content_.
 - **Respect copyright.** Do not add Bible translations, hymn lyrics or other copyrighted text
   unless they are public domain or clearly licensed, and always keep licence/source attribution.
-- **No paid services, telemetry or mandatory cloud backends.** SHILOH must run locally and offline.
+- **No paid services, telemetry or mandatory cloud backends.** ORIENS must run locally and offline.
 - **Avoid unnecessary dependencies.** Prefer small, focused code over adding packages, especially
   for UI primitives.
 - **Accessibility and clarity.** Use semantic elements, labels for form controls, visible focus

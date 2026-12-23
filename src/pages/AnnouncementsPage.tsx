@@ -517,9 +517,9 @@ export function AnnouncementsPage() {
                   icon="download"
                   onClick={() =>
                     downloadTextFile(
-                      'shiloh-announcements.json',
+                      'oriens-announcements.json',
                       JSON.stringify(
-                        { app: 'shiloh', kind: 'announcements', announcements },
+                        { app: 'oriens', kind: 'announcements', announcements },
                         null,
                         2,
                       ),

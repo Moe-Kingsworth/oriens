@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Build SHILOH's bundled, public-domain Bible translations.
+ * Build ORIENS's bundled, public-domain Bible translations.
  *
  * Downloads the verified eBible.org "Verse Per Line" (VPL) archives, checks
- * their structure against SHILOH's 66-book metadata, extracts plain verse
+ * their structure against ORIENS's 66-book metadata, extracts plain verse
  * text, and writes:
  *   - public/translations/<id>.json  (offline-ready translation data)
  *   - src/lib/bible/bundledCatalog.ts (generated catalogue metadata)
@@ -32,9 +32,9 @@ const cacheArgIndex = process.argv.indexOf('--cache');
 const CACHE_DIR =
   cacheArgIndex >= 0 && process.argv[cacheArgIndex + 1]
     ? path.resolve(process.argv[cacheArgIndex + 1])
-    : path.join(os.tmpdir(), 'shiloh-bible-sources');
+    : path.join(os.tmpdir(), 'oriens-bible-sources');
 
-/** USFM book codes used in eBible.org VPL files -> SHILOH book ids. */
+/** USFM book codes used in eBible.org VPL files -> ORIENS book ids. */
 const USFM_CODES = {
   GEN: 'genesis',
   EXO: 'exodus',
@@ -139,7 +139,7 @@ const TRANSLATIONS = [
     trademarkNotice:
       '"World English Bible" is a trademark of eBible.org. The text may be copied, published and distributed freely; if the text is changed, do not call the result the World English Bible.',
     notes:
-      '2020 stable text edition. 66 protocanonical books extracted; deuterocanonical books in the source archive are outside SHILOH’s 66-book canon.',
+      '2020 stable text edition. 66 protocanonical books extracted; deuterocanonical books in the source archive are outside ORIENS’s 66-book canon.',
   },
   {
     id: 'asv',
@@ -412,7 +412,7 @@ async function main() {
     );
 
     // Some editions (e.g. Douay-Rheims) number deuterocanonical additions as
-    // extra chapters inside Esther (11–16) and Daniel (13–14). SHILOH's canon
+    // extra chapters inside Esther (11–16) and Daniel (13–14). ORIENS's canon
     // metadata covers the 66 protocanonical books with their standard chapter
     // counts, so omit chapters beyond the canonical count.
     let skippedExtraChapters = 0;
@@ -462,7 +462,7 @@ async function main() {
     }
 
     const payload = {
-      format: 'shiloh-bundled-translation',
+      format: 'oriens-bundled-translation',
       formatVersion: 1,
       id: config.id,
       name: config.name,

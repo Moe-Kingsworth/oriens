@@ -1,11 +1,11 @@
 name: Bug report
-description: Report a problem with SHILOH
+description: Report a problem with ORIENS
 labels: ['bug']
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for helping improve SHILOH. Please do not include private church data, passwords or personal information.
+        Thank you for helping improve ORIENS. Please do not include private church data, passwords or personal information.
   - type: textarea
     id: what-happened
     attributes:
@@ -48,7 +48,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: SHILOH version or commit
+      label: ORIENS version or commit
       placeholder: e.g. 1.0.0 or commit hash
   - type: input
     id: environment

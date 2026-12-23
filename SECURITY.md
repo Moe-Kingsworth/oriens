@@ -1,6 +1,6 @@
 # Security policy
 
-SHILOH is a local-first application with no server-side accounts, no telemetry and no cloud
+ORIENS is a local-first application with no server-side accounts, no telemetry and no cloud
 storage. Library data, settings and uploaded media stay in the browser's IndexedDB; the optional
 local relay only holds the latest live snapshot and media cache in memory for the running process.
 
@@ -21,7 +21,7 @@ acknowledge the report and coordinate a fix and disclosure timeline with you.
 - The production server and dev/preview servers bind to `127.0.0.1` by default. Only change
   `HOST` if you intend to expose the app on your network, and understand that the relay has no
   authentication.
-- The OBS WebSocket password is stored locally with your SHILOH settings and is sent only to the
+- The OBS WebSocket password is stored locally with your ORIENS settings and is sent only to the
   OBS WebSocket address you configure.
 - Keep backups of your library data using **Settings → Data & backup**.
 - Testimony details and documents are stored locally and are never included in generated

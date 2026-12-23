@@ -1,20 +1,23 @@
-# SHILOH
+# ORIENS
 
 **Proclaim His Word. Lead His Worship.**
 
-SHILOH is an open-source church presentation and worship management system. It helps operators
+ORIENS is an open-source church presentation and worship management system. It helps operators
 run a live service from one clean control dashboard while projecting a separate, audience-facing
 output in a browser window or an OBS Studio Browser Source.
 
-![CI](https://github.com/Moe-Kingsworth/shiloh/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/Moe-Kingsworth/oriens/actions/workflows/ci.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ## Highlights
 
-- **Live control dashboard** — sidebar navigation, live preview, next-slide preview, next/previous,
-  blank screen, hide/show, full-screen output and one-click programme control.
+- **OBS operator dock** — compact header with ORIENS branding and broadcast/OBS/output status
+  chips, pill tab navigation for every module, 16:9 live preview, selectable programme list with
+  preview-before-live, active output rows (on-screen content and lower third) with individual and
+  clear-all actions, and next/previous, blank/restore, hide/show, OBS send/show/hide, full-screen
+  output and clear controls. Sized for narrow OBS Browser Dock panels.
 - **OBS Studio integration (optional)** — OBS WebSocket v5 connection with status indicator,
-  automatic reconnection, browser-source creation/update, show/hide and refresh. SHILOH also works
+  automatic reconnection, browser-source creation/update, show/hide and refresh. ORIENS also works
   fully independently in a normal browser.
 - **Service programme** — Sunday, midweek, prayer meetings, special programmes, conferences,
   conventions and custom service types. Sections, hymns, Bible readings, prayer points, sermons,
@@ -73,8 +76,8 @@ output in a browser window or an OBS Studio Browser Source.
 Requirements: **Node.js 20 or newer** (Node 22 is used in CI) and npm.
 
 ```bash
-git clone https://github.com/Moe-Kingsworth/shiloh.git
-cd shiloh
+git clone https://github.com/Moe-Kingsworth/oriens.git
+cd oriens
 npm install
 
 # Development (hot reload, live relay included)
@@ -99,7 +102,7 @@ buttons do this for you) or use it as an OBS Browser Source.
 
 ## Deploying to Vercel
 
-SHILOH deploys as a static Vite site with no server, database or environment variables. The
+ORIENS deploys as a static Vite site with no server, database or environment variables. The
 included `vercel.json` sets the Vite framework, build command (`npm run build`), output directory
 (`dist`), SPA rewrite and cache/security headers.
 
@@ -127,9 +130,9 @@ Full deployment, browser-limitation and verification details are in
 1. Run `npm run build && npm start` and open the operator dashboard.
 2. In OBS Studio: **Tools → WebSocket Server Settings**, enable the server and note the port and
    password (OBS Studio 28+ / obs-websocket 5.x).
-3. In SHILOH: **Settings → OBS Studio**, enter address/port/password and click **Connect to OBS**.
-4. Click **Add / update browser source** — SHILOH creates or updates a Browser Source named
-   `SHILOH Presentation` in the current OBS scene, sized to your configured display resolution,
+3. In ORIENS: **Settings → OBS Studio**, enter address/port/password and click **Connect to OBS**.
+4. Click **Add / update browser source** — ORIENS creates or updates a Browser Source named
+   `ORIENS Presentation` in the current OBS scene, sized to your configured display resolution,
    pointing at the output URL.
 5. Present from the dashboard or any library. Use **Send to OBS**, **Show in OBS** and
    **Hide in OBS** to control the browser source visibility.
@@ -156,7 +159,7 @@ scene underneath shows through; the ticker and lower third remain available inde
 
 ### Bundled Bible translations (offline)
 
-SHILOH bundles **13 complete English translations** from eBible.org's public-domain Verse Per Line
+ORIENS bundles **13 complete English translations** from eBible.org's public-domain Verse Per Line
 archives, stored locally in `public/translations/` and available offline:
 
 | Abbr.   | Translation                        | Licence / condition                                                                                        |
@@ -294,7 +297,7 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
 - Bundled translation files total roughly 52 MB in `public/translations/` (copied to `dist/` on
   build) and are loaded lazily on first selection; the active translation is fetched locally and
   cached in memory.
-- No service worker / installable PWA; SHILOH is served locally or from any static host (relay
+- No service worker / installable PWA; ORIENS is served locally or from any static host (relay
   features require the local server).
 - Backup export inline media is capped at 20 MB per file; very large media files must be kept
   alongside the backup or re-uploaded.

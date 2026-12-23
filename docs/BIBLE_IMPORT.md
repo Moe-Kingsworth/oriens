@@ -1,6 +1,6 @@
 # Importing Bible translations
 
-SHILOH already bundles **13 public-domain translations** (King James Version by default, plus WEB,
+ORIENS already bundles **13 public-domain translations** (King James Version by default, plus WEB,
 ASV, YLT, Darby, Douay-Rheims 1899, BSB and more) that work offline. See
 [BIBLE_TRANSLATIONS.md](BIBLE_TRANSLATIONS.md) for the full list, sources and licensing
 conditions.
@@ -8,7 +8,7 @@ conditions.
 This document explains how to add **additional** translations that you are legally permitted to
 use — for example a public-domain translation not in the bundled list, or a copyrighted
 translation (NIV, ESV, NASB, NKJV, etc.) for which your church has documented permission. Imported
-translations are stored locally in IndexedDB on this device; SHILOH displays each translation's
+translations are stored locally in IndexedDB on this device; ORIENS displays each translation's
 name, abbreviation, language, licence and source URL wherever it is used.
 
 > **Licensing responsibility:** Only import translations whose licence permits your use. Keep the
@@ -17,10 +17,10 @@ name, abbreviation, language, licence and source URL wherever it is used.
 
 ## How to import
 
-1. Open **Bible** in SHILOH.
+1. Open **Bible** in ORIENS.
 2. Click **Import translation**.
 3. Choose a `.json` file (primary format) or a plain `.txt` file (simple line format).
-4. SHILOH validates the file, stores the text locally in IndexedDB, and selects it as the active
+4. ORIENS validates the file, stores the text locally in IndexedDB, and selects it as the active
    translation.
 5. Use the **Active translation** selector or abbreviation chips to switch translations.
 
@@ -50,7 +50,7 @@ Rules:
 - `name`, `abbreviation` and `licence` are **required** non-empty strings.
 - `language` and `sourceUrl` are optional strings.
 - `books` is an object keyed by book. Keys may be full book names (`"1 Corinthians"`),
-  SHILOH book ids (`"1-corinthians"`) or common abbreviations (`"1 Cor"`). Unknown books are
+  ORIENS book ids (`"1-corinthians"`) or common abbreviations (`"1 Cor"`). Unknown books are
   skipped; the import fails if no recognised book/chapter/verse data remains.
 - Each book maps chapter numbers (`"3"`) to verse data:
   - **Array form (recommended):** `[verse 1, verse 2, …]` — index 0 is verse 1. Verse text should

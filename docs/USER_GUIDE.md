@@ -1,22 +1,26 @@
-# SHILOH user guide
+# ORIENS user guide
 
 This guide is for operators running a service. No programming knowledge is required.
 
 ## Getting ready
 
-1. Start SHILOH (see the README). Open the operator dashboard in your browser.
+1. Start ORIENS (see the README). Open the operator dashboard in your browser.
 2. Click **Output** (or **Full screen output**) to open the audience screen in a second window,
    or set up OBS (see [OBS_INTEGRATION.md](OBS_INTEGRATION.md)).
-3. Check the status dots: the output status (hidden / live / blank) is in the topbar and sidebar,
-   and OBS shows **Connected** if you use the OBS WebSocket integration.
+3. Check the status chips in the dock header: **LIVE / BLANK / OFF AIR**, the audience output
+   status and the OBS connection status (shows **OBS On** when connected).
 
 All changes are saved automatically on this device (browser storage). Use **Settings → Data &
 backup → Export backup** regularly to keep a copy.
 
 ## Running a live service
 
-- **Dashboard**: shows the live preview, next slide, live controls and the active service
-  programme.
+- **Dock**: the compact control header shows ORIENS branding, broadcast state, audience output
+  and OBS connection chips, and pill tabs for every module. The Dock page shows the 16:9 live
+  preview, active output rows (on screen and lower third) with hide/clear and **Clear all**
+  actions, the active service programme (click an item to preview it before **Send to output**),
+  up-next preview, OBS Studio controls and the speaker lower-third card. It is designed to fit
+  a narrow OBS **Docks → Custom Browser Docks** panel.
 - **Presenting anything**: open a library item (hymn, Bible passage, prayer point, sermon section,
   announcement, testimony, speaker) or a programme item and click **Present**. It becomes the live
   queue; use **Next/Previous** to move through its slides.
@@ -40,7 +44,7 @@ Dashboard and add-to-programme buttons use it.
 
 ## Bible
 
-- SHILOH opens with the **King James Version (KJV)** as the default translation. Thirteen
+- ORIENS opens with the **King James Version (KJV)** as the default translation. Thirteen
   public-domain translations are bundled and work offline: KJV, WEB, ASV, WEBSTER, YLT, DARBY,
   DRA, BBE, GNV, RV, BSB, MSB and WMB. See [BIBLE_TRANSLATIONS.md](BIBLE_TRANSLATIONS.md) for
   sources and licensing conditions.

@@ -8,7 +8,9 @@ import {
 import { getRepository } from '../lib/storage/repository';
 import { useAppStore } from './appStore';
 
-const STORAGE_KEY = 'shiloh-active-translation';
+const STORAGE_KEY = 'oriens-active-translation';
+/** Previous key kept as a read fallback so the saved translation choice survives the rebrand. */
+const LEGACY_STORAGE_KEY = 'shiloh-active-translation';
 const cache = new Map<string, BibleTranslation>();
 
 export async function loadTranslationCached(id: string): Promise<BibleTranslation | null> {
@@ -44,7 +46,7 @@ export const useBibleStore = create<BibleStore>((set, get) => ({
     const metas = useAppStore.getState().data.translations;
     let stored: string | null = null;
     try {
-      stored = localStorage.getItem(STORAGE_KEY);
+      stored = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
     } catch {
       stored = null;
     }

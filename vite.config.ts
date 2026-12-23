@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { attachLiveRelay } from './server/relay.mjs';
 
 /**
- * Dev-only plugin that attaches the SHILOH live relay (WebSocket at /live)
+ * Dev-only plugin that attaches the ORIENS live relay (WebSocket at /live)
  * to Vite's HTTP server, so the operator and the audience output can sync
  * during development exactly as they do in production (`npm start`).
  */
@@ -14,7 +14,7 @@ function liveRelayPlugin(): Plugin {
     server.middlewares.use(relay.mediaMiddleware);
   };
   return {
-    name: 'shiloh-live-relay',
+    name: 'oriens-live-relay',
     configureServer: setup,
     configurePreviewServer: setup,
   };

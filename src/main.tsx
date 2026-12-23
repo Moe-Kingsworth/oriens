@@ -9,7 +9,7 @@ import { initBibleStore } from './store/bibleStore';
 import { initLive } from './store/liveStore';
 
 const container = document.getElementById('root');
-if (!container) throw new Error('SHILOH root element was not found.');
+if (!container) throw new Error('ORIENS root element was not found.');
 const root = createRoot(container);
 
 const isOutput = getCurrentPath().split('?')[0] === '/output';
@@ -25,9 +25,9 @@ if (isOutput) {
   root.render(
     <div className="app-loading">
       <span className="brand-mark" aria-hidden="true">
-        S
+        O
       </span>
-      <span>Loading SHILOH…</span>
+      <span>Loading ORIENS…</span>
     </div>,
   );
 
@@ -55,7 +55,7 @@ if (isOutput) {
             !
           </span>
           <span>
-            SHILOH could not start: {err instanceof Error ? err.message : 'unknown error'}
+            ORIENS could not start: {err instanceof Error ? err.message : 'unknown error'}
           </span>
         </div>,
       );

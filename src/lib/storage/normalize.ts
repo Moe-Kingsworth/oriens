@@ -1,6 +1,12 @@
 import type { AppData, AppSettings, PresentationTheme, TranslationMeta } from '../../types';
 import { bundledTranslationMetas, isBundledTranslationId } from '../bible/bundled';
-import { defaultData, defaultSettings, makeTheme } from '../defaults';
+import {
+  BRAND_BACKGROUND,
+  LEGACY_BRAND_BACKGROUND,
+  defaultData,
+  defaultSettings,
+  makeTheme,
+} from '../defaults';
 
 function normalizeImportedTranslation(raw: unknown): TranslationMeta | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -53,7 +59,20 @@ export function normalizeAppData(raw: unknown): AppData {
     ticker: { ...defaults.ticker, ...(rawSettings.ticker ?? {}) },
     lowerThird: { ...defaults.lowerThird, ...(rawSettings.lowerThird ?? {}) },
     relayUrl: typeof rawSettings.relayUrl === 'string' ? rawSettings.relayUrl : defaults.relayUrl,
+    previewShowSample:
+      typeof rawSettings.previewShowSample === 'boolean'
+        ? rawSettings.previewShowSample
+        : defaults.previewShowSample,
   };
+  // Backward-compatible migration: existing local data saved with the old
+  // SHILOH default background/source name adopts the Oriens defaults without
+  // discarding the user's content or custom values.
+  if (rawSettings.theme?.backgroundColor === LEGACY_BRAND_BACKGROUND) {
+    settings.theme = { ...settings.theme, backgroundColor: BRAND_BACKGROUND };
+  }
+  if (rawSettings.obs?.sourceName === 'SHILOH Presentation') {
+    settings.obs = { ...settings.obs, sourceName: defaults.obs.sourceName };
+  }
   const theme: PresentationTheme = settings.theme;
   settings.theme = {
     ...theme,

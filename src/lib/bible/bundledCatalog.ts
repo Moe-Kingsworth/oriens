@@ -54,7 +54,7 @@ export const BUNDLED_TRANSLATIONS: BundledTranslationInfo[] = [
     "territorialRestrictions": "",
     "trademarkNotice": "\"World English Bible\" is a trademark of eBible.org. The text may be copied, published and distributed freely; if the text is changed, do not call the result the World English Bible.",
     "licenceUrl": "",
-    "notes": "2020 stable text edition. 66 protocanonical books extracted; deuterocanonical books in the source archive are outside SHILOH’s 66-book canon.",
+    "notes": "2020 stable text edition. 66 protocanonical books extracted; deuterocanonical books in the source archive are outside ORIENS’s 66-book canon.",
     "sourceName": "eBible.org (eng-web, VPL)",
     "sourceUrl": "https://ebible.org/find/details.php?id=eng-web",
     "sourceArchiveUrl": "https://ebible.org/Scriptures/eng-web_vpl.zip",

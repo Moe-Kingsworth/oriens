@@ -13,6 +13,21 @@ import { nowIso } from './id';
 
 export const FONT_FAMILIES: { id: string; label: string; stack: string }[] = [
   {
+    id: 'oriens',
+    label: 'Oriens (Plus Jakarta Sans)',
+    stack: "'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+  },
+  {
+    id: 'anton',
+    label: 'Anton Display',
+    stack: "'Anton', 'Arial Narrow', Impact, sans-serif",
+  },
+  {
+    id: 'space-mono',
+    label: 'Space Mono',
+    stack: "'Space Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+  },
+  {
     id: 'sans',
     label: 'Modern Sans',
     stack: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
@@ -44,11 +59,16 @@ export const FONT_FAMILIES: { id: string; label: string; stack: string }[] = [
   },
 ];
 
+/** Default branded background — the dark brown/charcoal from the supplied reference. */
+export const BRAND_BACKGROUND = '#15100f';
+/** Previous default background retained so existing local data can be migrated. */
+export const LEGACY_BRAND_BACKGROUND = '#0b1220';
+
 export const DEFAULT_LOWER_THIRD: LowerThirdAppearance = {
-  backgroundColor: '#0f172a',
+  backgroundColor: '#2a0608',
   textColor: '#ffffff',
-  titleColor: '#fbbf24',
-  accentColor: '#f59e0b',
+  titleColor: '#ffb347',
+  accentColor: '#ff7a2f',
   fontSize: 46,
   position: 'left',
   radius: 12,
@@ -57,21 +77,22 @@ export const DEFAULT_LOWER_THIRD: LowerThirdAppearance = {
 export const DEFAULT_TICKER_APPEARANCE: TickerAppearance = {
   speed: 90,
   fontSize: 34,
-  textColor: '#fde68a',
-  backgroundColor: '#111827',
+  textColor: '#ffd24a',
+  backgroundColor: '#15100f',
   opacity: 0.92,
   position: 'bottom',
 };
 
 export function makeTheme(overrides: Partial<PresentationTheme> = {}): PresentationTheme {
   return {
-    backgroundColor: '#0b1220',
+    backgroundColor: BRAND_BACKGROUND,
+    backgroundStyle: 'broadcast',
     backgroundImageId: null,
     fontFamily: FONT_FAMILIES[0].stack,
     fontSize: 62,
     fontColor: '#ffffff',
-    scriptureRefColor: '#fbbf24',
-    accentColor: '#f59e0b',
+    scriptureRefColor: '#ffd24a',
+    accentColor: '#ffb02e',
     textAlign: 'center',
     lineSpacing: 1.35,
     verticalPosition: 'center',
@@ -85,8 +106,8 @@ export function makeTheme(overrides: Partial<PresentationTheme> = {}): Presentat
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'midnight',
-    name: 'Midnight Worship',
-    description: 'Deep navy with warm gold accents. A dependable evening-service default.',
+    name: 'Oriens Ember',
+    description: 'Dark brown and charcoal with red, orange and gold broadcast graphics.',
     theme: makeTheme({}),
   },
   {
@@ -94,6 +115,7 @@ export const THEME_PRESETS: ThemePreset[] = [
     name: 'Sanctuary Blue',
     description: 'Calm blue background with bright gold scripture references.',
     theme: makeTheme({
+      backgroundStyle: 'solid',
       backgroundColor: '#0f2a4a',
       fontColor: '#f8fafc',
       scriptureRefColor: '#fcd34d',
@@ -111,6 +133,7 @@ export const THEME_PRESETS: ThemePreset[] = [
     name: 'Grace & Gold',
     description: 'Rich charcoal and amber for a warm, classic feel.',
     theme: makeTheme({
+      backgroundStyle: 'solid',
       backgroundColor: '#1c1917',
       fontColor: '#fefce8',
       scriptureRefColor: '#facc15',
@@ -124,6 +147,7 @@ export const THEME_PRESETS: ThemePreset[] = [
     name: 'Emerald Hope',
     description: 'Fresh green tones with soft gold.',
     theme: makeTheme({
+      backgroundStyle: 'solid',
       backgroundColor: '#052e2b',
       fontColor: '#ecfdf5',
       scriptureRefColor: '#fde68a',
@@ -136,6 +160,7 @@ export const THEME_PRESETS: ThemePreset[] = [
     name: 'Royal Purple',
     description: 'Regal purple with light gold references.',
     theme: makeTheme({
+      backgroundStyle: 'solid',
       backgroundColor: '#2e1065',
       fontColor: '#faf5ff',
       scriptureRefColor: '#fde047',
@@ -148,6 +173,7 @@ export const THEME_PRESETS: ThemePreset[] = [
     name: 'Daylight Serif',
     description: 'Light parchment background for bright rooms and daytime services.',
     theme: makeTheme({
+      backgroundStyle: 'solid',
       backgroundColor: '#f8f5ef',
       fontFamily: FONT_FAMILIES[2].stack,
       fontSize: 56,
@@ -181,12 +207,13 @@ export function defaultSettings(): AppSettings {
     display: { aspectRatio: '16:9', width: 1920, height: 1080 },
     defaultSlideLayout: 'content',
     relayUrl: '',
+    previewShowSample: true,
     obs: {
       address: '127.0.0.1',
       port: 4455,
       password: '',
       autoReconnect: true,
-      sourceName: 'SHILOH Presentation',
+      sourceName: 'ORIENS Presentation',
     },
     ticker: { enabled: false, text: '', includeUrgent: true },
     lowerThird: {

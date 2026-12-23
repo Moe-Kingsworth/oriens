@@ -1,7 +1,7 @@
 import { WebSocketServer } from 'ws';
 
 /**
- * SHILOH live relay.
+ * ORIENS live relay.
  *
  * A tiny, dependency-light WebSocket relay that forwards the current live
  * presentation state from the operator to audience outputs (including an OBS
