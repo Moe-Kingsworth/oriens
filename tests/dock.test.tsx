@@ -4,6 +4,8 @@ import { App } from '../src/App';
 import { useAppStore, flushPersist } from '../src/store/appStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { useObsStore } from '../src/store/obsStore';
+import { usePreviewStore } from '../src/store/previewStore';
+import { usePreviewChannelStore } from '../src/store/previewChannelStore';
 import { createSlide } from '../src/lib/slides/generate';
 import { resetAppStore, resetLiveStore } from './helpers';
 
@@ -127,7 +129,7 @@ describe('ORIENS OBS dock', () => {
     expect(useLiveStore.getState().mode).toBe('live');
   });
 
-  it('previews a programme item before sending it to the output', async () => {
+  it('previews a programme item through the shared OBS Preview channel only', async () => {
     setRoute('#/');
     const store = useAppStore.getState();
     const programme = store.addProgramme({ title: 'Sunday', type: 'sunday', date: '2026-12-27' });
@@ -139,12 +141,13 @@ describe('ORIENS OBS dock', () => {
     const item = screen.getByRole('button', { name: /Opening Prayer/ });
     fireEvent.click(item);
     expect(await screen.findByText(/Preview · not live/)).toBeInTheDocument();
-    // Nothing has been sent live by previewing.
+    // Programme content is on the shared Preview channel and Preview store only.
+    expect(usePreviewStore.getState().title).toBe('Opening Prayer');
+    expect(usePreviewChannelStore.getState().active).toBe(true);
+    expect(usePreviewChannelStore.getState().state.sourceTitle).toBe('Opening Prayer');
+    // Nothing has been sent live or transitioned to Program.
     expect(useLiveStore.getState().queue).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Send to output' }));
-    expect(useLiveStore.getState().queue).toHaveLength(1);
-    expect(useLiveStore.getState().sourceTitle).toBe('Opening Prayer');
+    expect(screen.queryByRole('button', { name: /Send to (Live|output)/i })).toBeNull();
     expect(container.querySelector('.live-frame')).toBeInTheDocument();
   });
 });

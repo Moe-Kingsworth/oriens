@@ -36,6 +36,8 @@ export function resetLiveStore(): void {
     feature: null,
     format: 'fullscreen',
     bibleLowerThird: null,
+    speakerCard: null,
+    sourceId: null,
     contentKey: '',
   });
   usePreviewChannelStore.setState({

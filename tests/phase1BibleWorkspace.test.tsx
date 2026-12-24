@@ -11,6 +11,7 @@ import { snapshotSlidesForLive } from '../src/lib/slides/features';
 import { createSlide } from '../src/lib/slides/generate';
 import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
 import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { syncPreviewToChannel } from '../src/lib/live/previewBridge';
 import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
@@ -275,7 +276,7 @@ describe('OBS Preview and Live separation', () => {
     void settings;
   });
 
-  it('Take Live (explicit) replaces Live cleanly and removes stale lower thirds', () => {
+  it('preview updates and clearing never replace OBS Program (Live)', () => {
     act(() => {
       useLiveStore
         .getState()
@@ -293,13 +294,21 @@ describe('OBS Preview and Live separation', () => {
     });
     expect(useLiveStore.getState().liveState.slide?.title).toBe('Old live');
     act(() => {
-      usePreviewStore.getState().sendPreviewToLive();
+      syncPreviewToChannel({ force: true });
     });
-    const live = useLiveStore.getState();
-    expect(live.queue).toHaveLength(1);
-    expect(live.liveState.slide?.reference).toBe('John 3:16');
-    expect(live.liveState.slide?.title).toBeUndefined();
-    expect(live.presentationMode).toBe('fullscreen');
+    // Preview is published on its own channel while Live/Program stays untouched.
+    expect(usePreviewChannelStore.getState().state.slide?.reference).toBe('John 3:16');
+    expect(useLiveStore.getState().queue).toHaveLength(1);
+    expect(useLiveStore.getState().liveState.slide?.title).toBe('Old live');
+    expect(useLiveStore.getState().mode).toBe('live');
+
+    act(() => {
+      usePreviewStore.getState().clearPreview();
+      syncPreviewToChannel();
+    });
+    expect(usePreviewChannelStore.getState().active).toBe(false);
+    expect(useLiveStore.getState().liveState.slide?.title).toBe('Old live');
+    expect(useLiveStore.getState().mode).toBe('live');
   });
 
   it('renders Bible lower third in Lower Third mode with configurable layout and readable wrapping', () => {

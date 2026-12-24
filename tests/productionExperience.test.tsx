@@ -20,6 +20,8 @@ import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
+import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { syncPreviewToChannel } from '../src/lib/live/previewBridge';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Announcement, Hymn, Note, Prayer } from '../src/types';
 
@@ -257,9 +259,14 @@ describe('reference presentation renderers', () => {
 });
 
 describe('preview and live separation', () => {
-  it('requires an explicit Preview → Live transition and keeps live snapshots stable', () => {
+  it('publishes Preview to the shared Preview channel and never sends or switches Live', () => {
     const state = defaultSettings();
     const slides = prayersToSlides([prayer('p1', 'First'), prayer('p2', 'Second')]);
+    act(() => {
+      useAppStore
+        .getState()
+        .updateFeatureStyle('prayers', { textColor: state.featureStyles.prayers.textColor });
+    });
     const preview = usePreviewStore.getState();
     act(() => preview.setPreview({ slides, title: 'Prayers', feature: 'prayers' }));
     expect(useLiveStore.getState().queue).toHaveLength(0);
@@ -270,24 +277,26 @@ describe('preview and live separation', () => {
     expect(useLiveStore.getState().queue).toHaveLength(0);
 
     act(() => {
-      expect(usePreviewStore.getState().sendPreviewToLive()).toBe(true);
+      syncPreviewToChannel({ force: true });
     });
-    const live = useLiveStore.getState();
-    expect(live.queue).toHaveLength(2);
-    expect(live.index).toBe(1);
-    expect(live.mode).toBe('live');
-    expect(live.liveState.slide?.featureStyle?.textColor).toBe(
+    const channel = usePreviewChannelStore.getState();
+    expect(channel.active).toBe(true);
+    expect(channel.state.slide?.title).toBe('Second');
+    expect(channel.state.index).toBe(1);
+    expect(channel.state.slide?.featureStyle?.textColor).toBe(
       state.featureStyles.prayers.textColor,
     );
+    // Rendering Preview through the shared Preview channel never touches Live.
+    expect(useLiveStore.getState().queue).toHaveLength(0);
+    expect(useLiveStore.getState().mode).toBe('hidden');
     expect(usePreviewStore.getState().slides).toHaveLength(2);
 
-    // Editing settings changes Preview but never the already-live snapshot.
+    // Editing settings changes Preview/OBS Preview but never Live.
     act(() => {
       useAppStore.getState().updateFeatureStyle('prayers', { textColor: '#ff0000' });
+      syncPreviewToChannel({ force: true });
     });
-    expect(useLiveStore.getState().liveState.slide?.featureStyle?.textColor).toBe(
-      state.featureStyles.prayers.textColor,
-    );
+    expect(useLiveStore.getState().queue).toHaveLength(0);
     const previewState = buildPreviewPresentation(
       usePreviewStore.getState(),
       useAppStore.getState().data.settings,
@@ -295,14 +304,19 @@ describe('preview and live separation', () => {
       useLiveStore.getState().liveState,
     );
     expect(previewState.slide?.featureStyle?.textColor).toBe('#ff0000');
+    expect(usePreviewChannelStore.getState().state.slide?.featureStyle?.textColor).toBe('#ff0000');
 
     // Clearing Preview leaves Live untouched; clearing Live leaves Preview untouched.
-    act(() => usePreviewStore.getState().clearPreview());
+    act(() => {
+      usePreviewStore.getState().clearPreview();
+      syncPreviewToChannel();
+    });
     expect(usePreviewStore.getState().slides).toHaveLength(0);
-    expect(useLiveStore.getState().queue).toHaveLength(2);
+    expect(useLiveStore.getState().queue).toHaveLength(0);
 
     act(() => {
       usePreviewStore.getState().setPreview({ slides, title: 'Prayers', feature: 'prayers' });
+      useLiveStore.getState().presentSlides(slides, 'On air');
       useLiveStore.getState().stop();
       useLiveStore.getState().clearLowerThird();
     });
@@ -343,13 +357,13 @@ describe('preview and live separation', () => {
     expect(container.querySelector('.note-lt-heading')?.textContent).toBe('Trust the Lord');
 
     act(() => {
-      usePreviewStore.getState().sendPreviewToLive();
+      syncPreviewToChannel({ force: true });
     });
-    expect(useLiveStore.getState().lowerThird.kind).toBe('note');
-    expect(useLiveStore.getState().lowerThird.noteSlideNumber).toBe('02');
-    expect(useLiveStore.getState().lowerThird.noteStyle?.fontSize).toBe(
-      settings.featureStyles.notes.fontSize,
-    );
+    const noteChannel = usePreviewChannelStore.getState().state;
+    expect(noteChannel.lowerThird.kind).toBe('note');
+    expect(noteChannel.lowerThird.noteSlideNumber).toBe('02');
+    expect(noteChannel.lowerThird.noteStyle?.fontSize).toBe(settings.featureStyles.notes.fontSize);
+    expect(useLiveStore.getState().lowerThird.visible).toBe(false);
     expect(useLiveStore.getState().queue).toHaveLength(0);
 
     act(() => usePreviewStore.getState().setFormat('fullscreen'));
@@ -364,12 +378,13 @@ describe('preview and live separation', () => {
     expect(container.querySelector('.slide.feature-notes')?.getAttribute('data-n')).toBe('02');
 
     act(() => {
-      usePreviewStore.getState().sendPreviewToLive();
+      syncPreviewToChannel({ force: true });
     });
-    expect(useLiveStore.getState().queue).toHaveLength(2);
-    expect(useLiveStore.getState().lowerThird.visible).toBe(false);
-    expect(useLiveStore.getState().liveState.slide?.feature).toBe('notes');
-    expect(useLiveStore.getState().liveState.slide?.slideNumber).toBe('02');
+    const fullChannel = usePreviewChannelStore.getState().state;
+    expect(fullChannel.slide?.feature).toBe('notes');
+    expect(fullChannel.slide?.slideNumber).toBe('02');
+    expect(useLiveStore.getState().queue).toHaveLength(0);
+    expect(useLiveStore.getState().mode).toBe('hidden');
   });
 });
 
@@ -476,7 +491,7 @@ describe('production browser workflows', () => {
     globalThis.fetch = originalFetch;
   });
 
-  it('edits notes as lower thirds, previews them and transitions to Live without direct publishing', async () => {
+  it('edits notes as lower thirds and publishes them to OBS Preview without touching Live', async () => {
     window.location.hash = '#/notes';
     render(<App />);
     fireEvent.click(screen.getAllByRole('button', { name: 'New note' })[0]);
@@ -491,16 +506,24 @@ describe('production browser workflows', () => {
     });
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
     expect(document.querySelector('.preview-stage-frame .note-lower-third')).toBeTruthy();
+    expect(usePreviewChannelStore.getState().state.lowerThird.noteHeading).toBe(
+      'Faith pleases God',
+    );
+    expect(screen.queryByRole('button', { name: /Send to Live/i })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to Live' }));
-    expect(useLiveStore.getState().lowerThird.visible).toBe(true);
-    expect(useLiveStore.getState().lowerThird.kind).toBe('note');
-    expect(useLiveStore.getState().lowerThird.noteHeading).toBe('Faith pleases God');
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(usePreviewChannelStore.getState().state.lowerThird.kind).toBe('note');
+    expect(usePreviewChannelStore.getState().state.lowerThird.noteHeading).toBe(
+      'Faith pleases God',
+    );
     expect(usePreviewStore.getState().slides).toHaveLength(1);
+    expect(useLiveStore.getState().lowerThird.visible).toBe(false);
+    expect(useLiveStore.getState().queue).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear preview' }));
     expect(usePreviewStore.getState().slides).toHaveLength(0);
-    expect(useLiveStore.getState().lowerThird.visible).toBe(true);
+    expect(usePreviewChannelStore.getState().active).toBe(false);
+    expect(useLiveStore.getState().lowerThird.visible).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Clear live' }));
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
     expect(useLiveStore.getState().queue).toHaveLength(0);

@@ -9,6 +9,7 @@ import {
 } from '../lib/importExport';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
+import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import { navigate } from '../lib/router';
 import {
@@ -98,6 +99,54 @@ export function HymnsPage() {
     if (input) input.focus();
   }, []);
 
+  // Editing hymn content refreshes the prepared Preview deck while keeping the
+  // active slide, deck scope and stable slide IDs intact.
+  useEffect(() => {
+    const preview = usePreviewStore.getState();
+    if (preview.feature !== 'hymns' || preview.slides.length === 0) return;
+    const deckIds: string[] = [];
+    for (const slide of preview.slides) {
+      const refId = slide.source?.refId;
+      if (refId && !deckIds.includes(refId)) deckIds.push(refId);
+    }
+    if (deckIds.length === 0) return;
+
+    const activeSlide = preview.slides[preview.index];
+    const activeRefId = activeSlide?.source?.refId;
+    let activeOffset = 0;
+    if (activeRefId) {
+      for (let i = 0; i < preview.index; i += 1) {
+        if (preview.slides[i]?.source?.refId === activeRefId) activeOffset += 1;
+      }
+    }
+
+    const lists = deckIds.map((id) => {
+      const hymn = hymns.find((h) => h.id === id);
+      if (!hymn) return [];
+      const number = hymns.findIndex((h) => h.id === id) + 1;
+      return hymnToFeatureSlides(hymn, {
+        hymnNumber: number > 0 ? number : undefined,
+      });
+    });
+    const nextSlides = lists.flat();
+    if (nextSlides.length === 0) {
+      usePreviewStore.getState().clearPreview();
+      syncPreviewToChannel();
+      return;
+    }
+    let nextIndex = Math.min(preview.index, nextSlides.length - 1);
+    if (activeRefId && deckIds.includes(activeRefId)) {
+      const refIndex = deckIds.indexOf(activeRefId);
+      let base = 0;
+      for (let i = 0; i < refIndex; i += 1) base += lists[i].length;
+      const maxLocal = Math.max(0, lists[refIndex].length - 1);
+      nextIndex = Math.min(base + Math.min(activeOffset, maxLocal), nextSlides.length - 1);
+    }
+    usePreviewStore.getState().updateSlides(nextSlides);
+    usePreviewStore.getState().goTo(nextIndex);
+    syncPreviewToChannel();
+  }, [hymns]);
+
   const buildSlides = (hymn: Hymn) => {
     const number = hymns.findIndex((h) => h.id === hymn.id);
     return hymnToFeatureSlides(hymn, { hymnNumber: number >= 0 ? number + 1 : undefined });
@@ -108,11 +157,12 @@ export function HymnsPage() {
     const slides = buildSlides(hymn);
     setSelectedSlideIndexes(slides.map((_, i) => i));
     if (slides.length > 0) {
-      usePreviewStore.getState().setPreview({
+      preparePreview({
         slides,
         title: hymn.title,
         feature: 'hymns',
         index: 0,
+        sourceId: hymn.id,
       });
     }
   };
@@ -125,22 +175,26 @@ export function HymnsPage() {
       return;
     }
     const slides = indexes.map((i) => slidesForSelected[i]).filter(Boolean);
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides,
       title: selected.title,
       feature: 'hymns',
       index: 0,
+      sourceId: selected.id,
     });
-    toast(`Loaded ${slides.length} selected slide${slides.length === 1 ? '' : 's'} in Preview.`);
+    toast(
+      `Prepared ${slides.length} selected slide${slides.length === 1 ? '' : 's'} in OBS Preview.`,
+    );
   };
 
   const previewAll = (startIndex = 0) => {
     if (!selected || slidesForSelected.length === 0) return;
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides: slidesForSelected,
       title: selected.title,
       feature: 'hymns',
       index: startIndex,
+      sourceId: selected.id,
     });
   };
 
@@ -221,7 +275,7 @@ export function HymnsPage() {
       toast('Add hymns to the worship set first.', 'error');
       return;
     }
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides: setSlides,
       title: 'Worship / Choir Set',
       feature: 'hymns',
@@ -686,7 +740,10 @@ export function HymnsPage() {
             if (selectedId === deleteTarget.id) {
               setSelectedId(null);
               const preview = usePreviewStore.getState();
-              if (preview.feature === 'hymns') preview.clearPreview();
+              if (preview.feature === 'hymns') {
+                preview.clearPreview();
+                syncPreviewToChannel();
+              }
             }
             toast('Hymn deleted.');
           }

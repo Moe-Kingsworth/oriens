@@ -11,6 +11,7 @@ import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { usePreviewStore } from '../src/store/previewStore';
+import { usePreviewChannelStore } from '../src/store/previewChannelStore';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Testimony } from '../src/types';
 
@@ -279,15 +280,18 @@ describe('Testimony production feature', () => {
     expect(
       document.querySelector('.preview-stage-frame .show-slide-number')?.getAttribute('data-n'),
     ).toBe('01');
-    // Nothing goes live until Send to Live.
+    // Nothing is sent to Live/Program by previewing; content is published to OBS Preview only.
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(useLiveStore.getState().mode).toBe('hidden');
+    expect(usePreviewChannelStore.getState().active).toBe(true);
+    expect(usePreviewChannelStore.getState().state.slide?.feature).toBe('testimony');
+    expect(usePreviewChannelStore.getState().state.slide?.slideNumber).toBe('01');
+    expect(screen.queryByRole('button', { name: /Send to Live/i })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Send to Live' }));
-    expect(useLiveStore.getState().queue.length).toBeGreaterThan(1);
-    expect(useLiveStore.getState().liveState.slide?.feature).toBe('testimony');
-    expect(useLiveStore.getState().liveState.slide?.featureStyle?.slideNumberEnabled).toBe(true);
-    expect(useLiveStore.getState().liveState.slide?.slideNumber).toBe('01');
+    // Enter publishes the selected testimony to OBS Preview only.
+    fireEvent.keyDown(document.body, { key: 'Enter' });
+    expect(usePreviewChannelStore.getState().state.slide?.feature).toBe('testimony');
+    expect(useLiveStore.getState().queue).toHaveLength(0);
 
     // Clearing Preview never clears Live; clearing Live never clears Preview.
     act(() => {
@@ -296,6 +300,10 @@ describe('Testimony production feature', () => {
         title: 'Testimony',
         feature: 'testimony',
       });
+      const current = useAppStore.getState().data.testimonies.find((t) => t.id === created.id)!;
+      useLiveStore
+        .getState()
+        .presentSlides(testimonyToFeatureSlides({ ...current, title: 'Program' }), 'Program');
     });
     fireEvent.click(screen.getByRole('button', { name: 'Clear preview' }));
     expect(usePreviewStore.getState().slides).toHaveLength(0);

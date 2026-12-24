@@ -3,9 +3,10 @@ import type { FeatureKey } from '../../types';
 import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
-import { syncPreviewToChannel } from '../../lib/live/previewBridge';
+import { publishPreviewToObs, syncPreviewToChannel } from '../../lib/live/previewBridge';
 import {
   buildPreviewPresentation,
+  hasPreviewContent,
   usePreviewStore,
   type PreviewFormat,
 } from '../../store/previewStore';
@@ -22,10 +23,10 @@ interface PreviewPanelProps {
 }
 
 /**
- * Shared Preview / Live transport. Everything selected in a production panel
- * renders here first; only the explicit "Send to Live" action transitions the
- * previewed content to OBS output. Preview and Live are completely separate —
- * clearing one never clears the other.
+ * Shared Preview transport. Everything selected in a production panel renders
+ * here first and is published to the independent OBS Preview channel. OBS
+ * Studio's own Studio Mode controls take Preview content to Program; ORIENS
+ * never transitions or sends content directly to Live.
  */
 export function PreviewPanel({ feature, title = 'Preview', compact = false }: PreviewPanelProps) {
   const preview = usePreviewStore();
@@ -44,7 +45,7 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
     [preview, settings, media, liveState],
   );
 
-  const hasPreview = preview.slides.length > 0;
+  const hasPreview = hasPreviewContent(preview);
   const currentSlide = preview.slides[preview.index] ?? null;
   const showFormatSwitch =
     feature === 'notes' ||
@@ -63,28 +64,10 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
     }
   };
 
-  const handleSendLive = () => {
-    if (!hasPreview) return;
-    const sent = usePreviewStore.getState().sendPreviewToLive();
-    if (!sent) return;
-    // Live content is updated on the Live channel only. The OBS Preview source
-    // renders the independent Preview channel, so prepared preview content can
-    // never overwrite the broadcast by itself; the operator controls OBS's own
-    // Preview/Program transition in OBS Studio.
-    toast(
-      preview.feature === 'notes' && preview.format === 'lower-third'
-        ? 'Notes lower third sent to Live.'
-        : preview.feature === 'bible' && preview.format === 'lower-third'
-          ? 'Scripture lower third sent to Live.'
-          : 'Preview sent to Live.',
-      'success',
-    );
-  };
-
   const handleSendToObsPreview = () => {
     if (!hasPreview) return;
-    syncPreviewToChannel();
     if (obsStatus === 'connected') {
+      publishPreviewToObs();
       void useObsStore
         .getState()
         .ensurePreviewSource()
@@ -93,12 +76,14 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
           else toast('Sent to OBS Preview.', 'success');
         });
     } else {
+      syncPreviewToChannel({ force: true });
       toast('Preview updated. Connect OBS to show it in OBS Preview.', 'info');
     }
   };
 
   const handleClearPreview = () => {
     usePreviewStore.getState().clearPreview();
+    syncPreviewToChannel();
     toast('Preview cleared.');
   };
 
@@ -171,7 +156,8 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
             <div className="preview-empty">
               <span>Select content and send it to Preview</span>
               <small>
-                Preview is separate from Live. Nothing goes on air until you press Send to Live.
+                Select content to prepare it in Preview and publish it to OBS Preview. OBS Studio
+                controls when it goes on air.
               </small>
             </div>
           )}
@@ -246,7 +232,7 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
             size="sm"
             icon="monitor"
             disabled={!hasPreview}
-            title="Send the current Preview to the independent OBS Preview channel (never changes Live)"
+            title="Publish the current Preview to the independent OBS Preview channel (never changes Live)"
             onClick={handleSendToObsPreview}
           >
             OBS Preview
@@ -256,16 +242,6 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
           </Button>
           <Button size="sm" icon="stop" variant="danger" onClick={handleClearLive}>
             Clear live
-          </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            icon="play"
-            disabled={!hasPreview}
-            title="Take Live — explicitly send the Preview content to Live"
-            onClick={handleSendLive}
-          >
-            Send to Live
           </Button>
         </div>
       </div>

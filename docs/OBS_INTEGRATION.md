@@ -134,11 +134,13 @@ resolves media from IndexedDB first and falls back to the relay.
 
 ORIENS keeps **Preview** and **Live** as completely independent channels:
 
-- **Live** (`#/output`) is the broadcast output. It only changes when the operator explicitly
-  presses **Send to Live** (Take Live) or uses the Live transport controls.
+- **Live** (`#/output`) is the broadcast output rendered in the OBS Program scene. ORIENS publishes
+  presentation content only to OBS Studio Preview; OBS Studio's native Studio Mode controls the
+  transition to Program (Live). ORIENS has no Send to Live control and never triggers an OBS
+  transition.
 - **Preview** (`#/output?view=preview`) is a separate audience-facing renderer for the prepared
-  content. Selecting a passage, pressing Enter in a reference field, changing settings or clearing
-  Preview never modifies Live.
+  content. Selecting a passage, pressing Enter on selected content, changing settings or clearing
+  Preview only updates Preview and never modifies Live.
 
 To check the **actual OBS Studio Preview** before taking content Live:
 
@@ -147,10 +149,10 @@ To check the **actual OBS Studio Preview** before taking content Live:
    creates a dedicated scene (default `ORIENS Preview`) containing a Browser Source named
    `<source name> Preview` pointed at `#/output?view=preview`, and sets that scene as OBS's current
    Preview scene.
-3. In any production panel press **OBS Preview** to publish the prepared content to the Preview
-   channel. Check OBS Studio's Preview pane.
-4. Press **Send to Live** to update the Live channel. OBS's own Preview/Program transition remains
-   under your control.
+3. In any production panel press **OBS Preview** (or press **Enter** when not typing in a field) to
+   publish the prepared content to the Preview channel. Check OBS Studio's Preview pane.
+4. Use OBS Studio's own Studio Mode transition to move the Preview scene to Program. ORIENS never
+   triggers this transition.
 
 Without OBS Studio Mode, Preview and Live can still be checked as separate browser outputs:
 `#/output` (Live) and `#/output?view=preview` (Preview).

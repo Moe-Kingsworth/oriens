@@ -4,7 +4,8 @@ import { openOutputWindow } from '../../lib/output';
 import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
-import { usePreviewStore } from '../../store/previewStore';
+import { hasPreviewContent, usePreviewStore } from '../../store/previewStore';
+import { initPreviewChannelBridge, publishPreviewToObs } from '../../lib/live/previewBridge';
 import { Icon, type IconName } from '../ui/Icon';
 import { IconButton, ToastHost } from '../ui';
 import { modeLabel } from '../../lib/live/labels';
@@ -126,7 +127,7 @@ function useLiveShortcuts(enabled: boolean): void {
       if (target?.closest('.quick-actions-panel')) return;
       const live = useLiveStore.getState();
       const preview = usePreviewStore.getState();
-      const hasPreview = preview.slides.length > 0;
+      const hasPreview = hasPreviewContent(preview);
       const tag = target?.tagName ?? '';
       const interactive = tag === 'BUTTON' || tag === 'A' || tag === 'SELECT';
       switch (event.key) {
@@ -149,9 +150,11 @@ function useLiveShortcuts(enabled: boolean): void {
           }
           break;
         case 'Enter':
+          // Enter sends the selected content to OBS Studio Preview only.
+          // It never targets Program (Live) and never triggers a transition.
           if (hasPreview && !interactive) {
             event.preventDefault();
-            preview.sendPreviewToLive();
+            publishPreviewToObs();
           }
           break;
         case 'b':
@@ -188,6 +191,10 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
   const uiTheme = useAppStore((s) => s.data.settings.uiTheme);
 
   useLiveShortcuts(true);
+
+  // Keep the shared Preview channel in sync with the internal Preview during
+  // this operator session (the output page is a pure renderer and needs none).
+  useEffect(() => initPreviewChannelBridge(), []);
 
   // Apply the operator interface theme (independent from OBS presentation output).
   useEffect(() => {
@@ -386,7 +393,7 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
           )}
         </span>
         <span className="dock-subbar-hint">
-          ← → preview/live · Enter send live · B blank · H hide · F output
+          ← → preview · Enter send to OBS Preview · B blank · H hide · F output
         </span>
       </div>
       {storageError && (

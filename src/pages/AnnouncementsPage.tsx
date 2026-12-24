@@ -7,6 +7,7 @@ import { importMediaFile } from '../lib/mediaLibrary';
 import { downloadTextFile } from '../lib/importExport';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
+import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -92,6 +93,7 @@ export function AnnouncementsPage() {
       return { ...fresh, slideNumber: slide.slideNumber };
     });
     usePreviewStore.getState().updateSlides(updated);
+    syncPreviewToChannel();
   }, [announcements]);
 
   // Drop selections that no longer exist.
@@ -117,7 +119,7 @@ export function AnnouncementsPage() {
           ordered.findIndex((a) => a.id === startId),
         )
       : 0;
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides,
       title: 'Announcements',
       feature: 'announcements',
@@ -153,7 +155,7 @@ export function AnnouncementsPage() {
     setSelectedId(created.id);
     setFilter('all');
     setSearch('');
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides: announcementsToFeatureSlides([created]),
       title: 'Announcements',
       feature: 'announcements',
@@ -218,7 +220,7 @@ export function AnnouncementsPage() {
     <div className="page">
       <PageHeader
         title="Announcements"
-        subtitle="Present each announcement as a slide in the reference bulletin style, preview first, then send to Live."
+        subtitle="Present each announcement as a slide in the reference bulletin style, prepared in Preview and published to OBS Studio Preview."
         actions={
           <Button variant="primary" icon="plus" onClick={handleNew}>
             New announcement
@@ -472,7 +474,7 @@ export function AnnouncementsPage() {
           {selected ? (
             <Card
               title="Announcement slide editor"
-              description="Changes save automatically and update the Preview instantly. Live output is only replaced when you press Send to Live."
+              description="Changes save automatically and refresh the Preview and OBS Preview instantly. OBS Studio controls when content goes live."
               actions={
                 <>
                   <Button size="sm" icon="calendar" onClick={() => addToProgramme(selected)}>

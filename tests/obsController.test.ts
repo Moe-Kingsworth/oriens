@@ -397,17 +397,13 @@ describe('OBS Studio Mode Preview source', () => {
     expect(controller.getSnapshot().previewSourceReady).toBe(true);
   });
 
-  it('triggers a Studio Mode transition only when Studio Mode is enabled', async () => {
+  it('never triggers a Studio Mode transition or replaces the Program scene', async () => {
     const { controller, sockets } = studioSetup(true);
     await controller.connect(baseConfig);
-    expect(await controller.triggerStudioTransition()).toBe(true);
-    expect(sockets[0].called('TriggerStudioModeTransition')).toBeDefined();
-  });
-
-  it('does not trigger a transition when Studio Mode is disabled', async () => {
-    const { controller, sockets } = studioSetup(false);
-    await controller.connect(baseConfig);
-    await controller.triggerStudioTransition();
+    expect('triggerStudioTransition' in controller).toBe(false);
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    await controller.setSourceVisible(true);
     expect(sockets[0].called('TriggerStudioModeTransition')).toBeUndefined();
+    expect(sockets[0].called('SetCurrentProgramScene')).toBeUndefined();
   });
 });

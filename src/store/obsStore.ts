@@ -12,7 +12,6 @@ interface ObsStore extends ObsSnapshot {
   disconnect: () => Promise<void>;
   ensureSource: (visible?: boolean) => Promise<boolean>;
   ensurePreviewSource: () => Promise<boolean>;
-  triggerStudioTransition: () => Promise<boolean>;
   setSourceVisible: (visible: boolean) => Promise<boolean>;
   refreshSource: () => Promise<boolean>;
   clearMessage: () => void;
@@ -82,8 +81,6 @@ export const useObsStore = create<ObsStore>((set) => ({
     });
     return getController().ensurePreviewSource();
   },
-
-  triggerStudioTransition: async () => getController().triggerStudioTransition(),
 
   setSourceVisible: async (visible) => {
     return getController().setSourceVisible(visible);

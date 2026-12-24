@@ -103,14 +103,14 @@ export function AnimationEditor({
               <span className="tiny dim">
                 “Every slide” animates next/previous and direct slide selection. “Only when
                 presentation content changes” animates when a new deck/feature is sent or Preview is
-                sent to Live, but not while stepping through slides in the same deck.
+                prepared in Preview, but not while stepping through slides in the same deck.
               </span>
             </Field>
           </div>
           <Notice tone="info">
-            Animations apply consistently to Preview, Live, next/previous, direct slide selection,
-            feature switches, Preview → Live and Clear Live. Only one slide layer is ever rendered —
-            no stacked or overlapping transitions.
+            Animations apply consistently to Preview, OBS Preview, next/previous, direct slide
+            selection and feature switches. Only one slide layer is ever rendered — no stacked or
+            overlapping transitions.
           </Notice>
           <div className="row-wrap" style={{ alignItems: 'flex-start' }}>
             <div className="anim-preview-box" aria-label="Animation preview">

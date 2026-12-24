@@ -7,6 +7,17 @@ import { openOutputWindow } from '../lib/output';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
 import { useLiveStore } from '../store/liveStore';
+import {
+  buildPreviewPresentation,
+  hasPreviewContent,
+  usePreviewStore,
+} from '../store/previewStore';
+import {
+  preparePreview,
+  prepareSpeakerPreview,
+  publishPreviewToObs,
+  syncPreviewToChannel,
+} from '../lib/live/previewBridge';
 import { useObsStore } from '../store/obsStore';
 import { toast } from '../store/uiStore';
 import { Badge, Button, Notice, Select } from '../components/ui';
@@ -15,32 +26,6 @@ import { LiveControls } from '../components/presentation/LiveControls';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 import { SlidePreview } from '../components/presentation/SlidePreview';
 import { modeLabel } from '../lib/live/labels';
-
-interface PreviewOverride {
-  slides: Slide[];
-  index: number;
-  title: string;
-}
-
-function stylePreviewSlides(
-  slides: Slide[],
-  styles: ReturnType<typeof useAppStore.getState>['data']['settings']['featureStyles'],
-): Slide[] {
-  return slides.map((slide) =>
-    slide.feature ? { ...slide, featureStyle: slide.featureStyle ?? styles[slide.feature] } : slide,
-  );
-}
-
-function previewStateFrom(liveState: LiveState, override: PreviewOverride): LiveState {
-  return {
-    ...liveState,
-    mode: 'live',
-    slide: override.slides[override.index] ?? null,
-    index: override.index,
-    total: override.slides.length,
-    sourceTitle: override.title,
-  };
-}
 
 export function DashboardPage() {
   const liveState = useLiveStore((s) => s.liveState);
@@ -53,81 +38,43 @@ export function DashboardPage() {
   const programmes = useAppStore((s) => s.data.programmes);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const speakers = useAppStore((s) => s.data.speakers);
-  const featureStyles = useAppStore((s) => s.data.settings.featureStyles);
+  const settings = useAppStore((s) => s.data.settings);
+  const media = useAppStore((s) => s.data.media);
   const tickerEnabled = useAppStore((s) => s.data.settings.ticker.enabled);
   const obs = useObsStore();
+  const preview = usePreviewStore();
 
   const [presentingItemId, setPresentingItemId] = useState<string | null>(null);
   const [speakerId, setSpeakerId] = useState<string>('');
-  const [preview, setPreview] = useState<PreviewOverride | null>(null);
-  const [previewLowerThirdId, setPreviewLowerThirdId] = useState<string | null>(null);
   const [previewShow, setPreviewShow] = useState<'live' | 'preview'>('live');
 
   const activeProgramme = programmes.find((p) => p.id === activeProgrammeId) ?? null;
   const nextSlide = queue[index + 1] ?? null;
-  const previewing = preview !== null || previewLowerThirdId !== null;
+  const previewing = hasPreviewContent(preview);
   const showLiveInPreview = previewShow === 'live' || !previewing;
 
-  const previewSpeaker = speakers.find((s) => s.id === previewLowerThirdId) ?? null;
+  const previewState = useMemo<LiveState>(
+    () => buildPreviewPresentation(preview, settings, media, liveState),
+    [preview, settings, media, liveState],
+  );
+  const displayState = showLiveInPreview ? liveState : previewState;
 
-  const displayState = useMemo<LiveState>(() => {
-    // When the operator chooses to view the live output, always show the real
-    // current LiveState (including blank/hidden) even if a local preview
-    // selection is still remembered.
-    if (showLiveInPreview) return liveState;
-    const base = preview ? previewStateFrom(liveState, preview) : liveState;
-    if (previewSpeaker) {
-      return {
-        ...base,
-        mode: 'live',
-        lowerThird: {
-          ...base.lowerThird,
-          visible: true,
-          name: previewSpeaker.name,
-          title: previewSpeaker.title,
-          description: previewSpeaker.description,
-          photoMediaId: previewSpeaker.photoMediaId,
-        },
-      };
-    }
-    return base;
-  }, [liveState, preview, previewSpeaker, showLiveInPreview]);
-
-  const slidesTitle = preview?.title ?? sourceTitle ?? 'Preview';
+  const slidesTitle = preview.title || sourceTitle || 'Preview';
 
   const loadItemSlides = async (item: ProgrammeItem): Promise<Slide[]> => {
     const data = useAppStore.getState().data;
     return slidesForProgrammeItem(item, data, useBibleStore.getState().translationId);
   };
 
-  const previewItem = async (item: ProgrammeItem) => {
-    if (item.kind === 'ticker') return;
-    setPresentingItemId(item.id);
-    try {
-      const loaded = await loadItemSlides(item);
-      if (loaded.length === 0) {
-        toast(
-          `No presentable content found for "${item.title}". Add it in the library first.`,
-          'error',
-        );
-        return;
-      }
-      const slides = stylePreviewSlides(loaded, featureStyles);
-      setPreview({ slides, index: 0, title: item.title || activeProgramme?.title || 'Programme' });
-      setPreviewShow('preview');
-    } finally {
-      setPresentingItemId(null);
-    }
-  };
-
-  const presentItem = async (item: ProgrammeItem) => {
+  const openItemInPreview = async (item: ProgrammeItem, announce = false) => {
     if (item.kind === 'ticker') {
       const enabled = useAppStore.getState().data.settings.ticker.enabled;
       useAppStore.getState().updateTickerSettings({ enabled: !enabled });
       toast(enabled ? 'Ticker disabled.' : 'Ticker enabled.');
       return;
     }
-    // Everything goes through Preview before it can be sent to Live.
+    // Programme content is always routed through the shared Preview channel;
+    // it updates OBS Preview only and never Program or any OBS transition.
     setPresentingItemId(item.id);
     try {
       const loaded = await loadItemSlides(item);
@@ -138,60 +85,62 @@ export function DashboardPage() {
         );
         return;
       }
-      const slides = stylePreviewSlides(loaded, featureStyles);
-      setPreview({
-        slides,
-        index: 0,
+      preparePreview({
+        slides: loaded,
         title: item.title || activeProgramme?.title || 'Programme',
+        feature: loaded[0]?.feature ?? null,
+        format: 'fullscreen',
+        index: 0,
+        sourceId: item.id,
       });
       setPreviewShow('preview');
-      toast(`Loaded in Preview: ${item.title}. Press Send to output when ready.`);
+      if (announce) {
+        toast(`Loaded in Preview: ${item.title}. OBS Studio controls when it goes live.`);
+      }
     } finally {
       setPresentingItemId(null);
     }
   };
 
-  const sendPreviewLive = () => {
-    if (!preview) return;
-    useLiveStore.getState().presentSlides(preview.slides, preview.title, preview.index);
-    setPreview(null);
-    setPreviewShow('live');
-    toast(`Now presenting: ${preview.title}`);
-  };
-
   const changePreviewSlide = (delta: number) => {
-    setPreview((current) => {
-      if (!current) return current;
-      const nextIndex = Math.max(0, Math.min(current.slides.length - 1, current.index + delta));
-      return { ...current, index: nextIndex };
-    });
+    if (delta < 0) usePreviewStore.getState().prev();
+    else usePreviewStore.getState().next();
     setPreviewShow('preview');
   };
 
-  const showSpeakerLowerThird = (id: string) => {
+  const previewSpeakerCard = (id: string) => {
     const speaker = speakers.find((s) => s.id === id);
     if (!speaker) return;
-    useLiveStore.getState().showLowerThird(speaker);
-    toast(`Lower third: ${speaker.name}`);
+    prepareSpeakerPreview(speaker, speaker.id);
+    toast(`Speaker card prepared in Preview: ${speaker.name}`);
     setSpeakerId(speaker.id);
-    setPreviewLowerThirdId(null);
+    setPreviewShow('preview');
   };
 
   const previewSpeakerLowerThird = (id: string) => {
     if (!id) {
-      setPreviewLowerThirdId(null);
+      setSpeakerId('');
+      if (usePreviewStore.getState().speakerCard) {
+        usePreviewStore.getState().clearPreview();
+        syncPreviewToChannel();
+        setPreviewShow('live');
+      }
       return;
     }
-    setSpeakerId(id);
-    setPreviewLowerThirdId(id);
-    setPreviewShow('preview');
+    previewSpeakerCard(id);
+  };
+
+  const discardPreview = () => {
+    usePreviewStore.getState().clearPreview();
+    syncPreviewToChannel();
+    setPreviewShow('live');
   };
 
   const clearAll = () => {
     useLiveStore.getState().stop();
     useLiveStore.getState().clearLowerThird();
-    setPreview(null);
-    setPreviewLowerThirdId(null);
+    usePreviewStore.getState().clearPreview();
+    syncPreviewToChannel();
     setPreviewShow('live');
     toast('All broadcast output cleared.');
   };
@@ -223,16 +172,7 @@ export function DashboardPage() {
                     >
                       {showLiveInPreview ? 'Show preview' : 'Show live'}
                     </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon="x"
-                      onClick={() => {
-                        setPreview(null);
-                        setPreviewLowerThirdId(null);
-                        setPreviewShow('live');
-                      }}
-                    >
+                    <Button size="sm" variant="ghost" icon="x" onClick={discardPreview}>
                       Discard
                     </Button>
                   </>
@@ -271,35 +211,35 @@ export function DashboardPage() {
               <div className="control-bar" role="group" aria-label="Preview controls">
                 <Button
                   icon="chevronLeft"
-                  disabled={!preview || preview.index <= 0}
+                  disabled={preview.slides.length === 0 || preview.index <= 0}
                   onClick={() => changePreviewSlide(-1)}
                 >
                   Prev
                 </Button>
                 <span className="small muted" style={{ minWidth: 48, textAlign: 'center' }}>
-                  {preview ? `${preview.index + 1} / ${preview.slides.length}` : 'Lower third'}
+                  {preview.speakerCard
+                    ? 'Lower third'
+                    : `${preview.index + 1} / ${preview.slides.length}`}
                 </span>
                 <Button
                   icon="chevronRight"
-                  disabled={!preview || preview.index >= preview.slides.length - 1}
+                  disabled={
+                    preview.slides.length === 0 || preview.index >= preview.slides.length - 1
+                  }
                   onClick={() => changePreviewSlide(1)}
                 >
                   Next
                 </Button>
-                {preview && (
-                  <Button variant="primary" icon="play" onClick={sendPreviewLive}>
-                    Send to output
-                  </Button>
-                )}
-                {previewSpeaker && (
-                  <Button
-                    variant="primary"
-                    icon="user"
-                    onClick={() => showSpeakerLowerThird(previewSpeaker.id)}
-                  >
-                    Show lower third
-                  </Button>
-                )}
+                <Button
+                  variant="primary"
+                  icon="monitor"
+                  onClick={() => {
+                    publishPreviewToObs();
+                    toast('Preview published to OBS Preview.');
+                  }}
+                >
+                  OBS Preview
+                </Button>
                 <span className="tiny dim truncate grow">{slidesTitle}</span>
               </div>
             ) : (
@@ -345,7 +285,6 @@ export function DashboardPage() {
                   disabled={queue.length === 0}
                   onClick={() => {
                     useLiveStore.getState().stop();
-                    setPreview(null);
                     toast('Presentation cleared.');
                   }}
                 >
@@ -479,9 +418,9 @@ export function DashboardPage() {
                             <span className="programme-mini-index">{itemIndex + 1}</span>
                             <button
                               type="button"
-                              className={`list-item grow${preview?.title === item.title ? ' dock-picked' : ''}`}
-                              title="Select to preview this item before sending it live"
-                              onClick={() => void previewItem(item)}
+                              className={`list-item grow${preview.sourceId === item.id ? ' dock-picked' : ''}`}
+                              title="Select to prepare this item in OBS Preview"
+                              onClick={() => void openItemInPreview(item)}
                             >
                               <span className="item-kind-icon" style={{ width: 24, height: 24 }}>
                                 <Icon name={programmeIcon(item)} size={13} />
@@ -508,8 +447,8 @@ export function DashboardPage() {
                                 <Button
                                   size="sm"
                                   icon="user"
-                                  title="Preview this speaker's lower third"
-                                  onClick={() => previewSpeakerLowerThird(item.refId as string)}
+                                  title="Preview this speaker's lower third in OBS Preview"
+                                  onClick={() => previewSpeakerCard(item.refId as string)}
                                 >
                                   Card
                                 </Button>
@@ -524,9 +463,9 @@ export function DashboardPage() {
                                     ? tickerEnabled
                                       ? 'Stop the ticker'
                                       : 'Start the ticker'
-                                    : 'Preview this item before sending it live'
+                                    : 'Prepare this item in OBS Preview'
                                 }
-                                onClick={() => void presentItem(item)}
+                                onClick={() => void openItemInPreview(item, true)}
                               >
                                 {item.kind === 'ticker'
                                   ? tickerEnabled
@@ -534,7 +473,7 @@ export function DashboardPage() {
                                     : 'Ticker'
                                   : presentingItemId === item.id
                                     ? '…'
-                                    : 'Show'}
+                                    : 'Preview'}
                               </Button>
                             </span>
                           </div>
@@ -729,7 +668,7 @@ export function DashboardPage() {
                     size="sm"
                     icon="eye"
                     disabled={!speakerId}
-                    title="Preview this speaker card in the 16:9 preview"
+                    title="Preview this speaker card in the 16:9 preview and OBS Preview"
                     onClick={() => previewSpeakerLowerThird(speakerId)}
                   >
                     Preview
@@ -737,11 +676,12 @@ export function DashboardPage() {
                   <Button
                     size="sm"
                     variant="primary"
-                    icon="user"
+                    icon="monitor"
                     disabled={!speakerId}
-                    onClick={() => showSpeakerLowerThird(speakerId)}
+                    title="Publish this speaker card to OBS Preview (never Program)"
+                    onClick={() => previewSpeakerCard(speakerId)}
                   >
-                    Show
+                    OBS Preview
                   </Button>
                   <Button
                     size="sm"

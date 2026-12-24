@@ -1360,7 +1360,7 @@ export function SettingsPage() {
             title={activeFeature ? `${FEATURE_LABELS[activeFeature]} preview` : 'Output preview'}
             description={
               activeFeature
-                ? 'Reflects the current feature settings instantly. Live output only changes when you send a new Preview to Live.'
+                ? 'Reflects the current feature settings instantly and publishes changes to OBS Preview. OBS Studio controls when content goes live.'
                 : 'Reflects the current appearance. When a service is live, this shows the actual output.'
             }
           >

@@ -3,7 +3,7 @@ import type { Sermon, SermonSection } from '../types';
 import { newId, todayIso } from '../lib/id';
 import { sermonSectionToSlides, sermonToSlides } from '../lib/slides/generate';
 import { useAppStore } from '../store/appStore';
-import { usePreviewStore } from '../store/previewStore';
+import { preparePreview } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -111,15 +111,16 @@ export function SermonsPage() {
       toast('Add at least one section with content to present.', 'error');
       return;
     }
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides: generatedSlides,
       title: selected.title,
-      feature: null,
+      feature: generatedSlides[0]?.feature ?? null,
       format: 'fullscreen',
       index: 0,
+      sourceId: selected.id,
     });
     toast(
-      `Loaded in Preview: ${selected.title} (${generatedSlides.length} slides). Send to Live when ready.`,
+      `Prepared in Preview: ${selected.title} (${generatedSlides.length} slides). Published to OBS Preview.`,
     );
   };
 

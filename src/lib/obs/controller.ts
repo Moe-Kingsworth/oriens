@@ -472,30 +472,6 @@ export class ObsController {
     }
   }
 
-  /** Tell OBS to transition its Preview scene to Program (Studio Mode). */
-  async triggerStudioTransition(): Promise<boolean> {
-    const socket = this.socket;
-    if (!socket || this.snapshot.status !== 'connected') {
-      this.update({ error: 'Connect to OBS first.' });
-      return false;
-    }
-    try {
-      const enabled = await this.getStudioModeEnabled();
-      if (!enabled) {
-        this.update({
-          lastMessage: 'OBS Studio Mode is not enabled; Live is updated in the program scene.',
-        });
-        return true;
-      }
-      await socket.call('TriggerStudioModeTransition');
-      this.update({ error: null, lastMessage: 'OBS Studio Mode transition triggered.' });
-      return true;
-    } catch (err) {
-      this.update({ error: errorMessage(err) });
-      return false;
-    }
-  }
-
   /**
    * Ensure the ORIENS browser source exists in the current program scene and
    * points at the audience output URL. Creates it when missing, updates it

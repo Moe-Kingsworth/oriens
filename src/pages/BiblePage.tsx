@@ -26,6 +26,7 @@ import { biblePassageToFeatureSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
 import { usePreviewStore } from '../store/previewStore';
+import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import {
   initialBibleWorkspaceState,
   useBibleWorkspaceStore,
@@ -275,6 +276,43 @@ export function BiblePage() {
     formatReference(workspace.bookId, workspace.chapter, safeStart, safeEnd);
   const translationLabel = translation ? formatTranslationLabel(translation.meta) : undefined;
 
+  /** Explicitly prepare a resolved passage and send it to OBS Preview only. */
+  const publishResolvedSelection = useCallback(
+    (
+      nextBookId: string,
+      nextChapter: number,
+      nextStart: number,
+      nextEnd: number,
+      parsed: ParsedBibleReference | null,
+      formatted?: string,
+    ) => {
+      const built = buildSlidesForSelection({
+        translation,
+        secondaryTranslation: dualActive ? secondaryTranslation : null,
+        bookId: nextBookId,
+        chapter: nextChapter,
+        verseStart: nextStart,
+        verseEnd: nextEnd,
+        activeReference: parsed,
+        linesPerPage: bibleSettings.linesPerPage,
+        dualEnabled: dualActive,
+      });
+      if (built.slides.length === 0) return;
+      const title =
+        built.referenceLabel ||
+        formatted ||
+        formatReference(nextBookId, nextChapter, nextStart, nextEnd);
+      preparePreview({
+        slides: built.slides,
+        title,
+        feature: 'bible',
+        format: bibleSettings.mode,
+        index: 0,
+      });
+    },
+    [translation, secondaryTranslation, dualActive, bibleSettings.linesPerPage, bibleSettings.mode],
+  );
+
   /* -------------------------- Reference autocomplete ------------------------ */
 
   const bookSuggestions = useMemo(
@@ -341,10 +379,11 @@ export function BiblePage() {
       commitSelection(nextBookId, nextChapter, nextStart, nextEnd, formatted, parsed);
       resetWorkflow();
       setFocused(false);
+      publishResolvedSelection(nextBookId, nextChapter, nextStart, nextEnd, parsed, formatted);
       toast(`Selected ${formatted}`);
       refInputRef.current?.blur();
     },
-    [commitSelection, resetWorkflow],
+    [commitSelection, resetWorkflow, publishResolvedSelection],
   );
 
   const selectBookForEntry = (suggestion: BibleBook) => {
@@ -399,6 +438,16 @@ export function BiblePage() {
       previewPageIndex: 0,
     });
     resetWorkflow();
+    publishResolvedSelection(
+      parsed.bookId,
+      firstVerse?.chapter ?? firstSpan.chapterStart,
+      firstVerse?.number ?? firstSpan.verseStart ?? 1,
+      resolved.verses.length > 0
+        ? (resolved.verses[resolved.verses.length - 1].number ?? 1)
+        : (firstSpan.verseEnd ?? firstSpan.verseStart ?? 1),
+      parsed,
+      parsed.display,
+    );
     return true;
   };
 
@@ -736,6 +785,7 @@ export function BiblePage() {
         const preview = usePreviewStore.getState();
         if (preview.feature === 'bible' && preview.slides.length > 0) {
           usePreviewStore.getState().clearPreview();
+          syncPreviewToChannel();
         }
       }
       return;
@@ -751,10 +801,11 @@ export function BiblePage() {
     if (sameContent) {
       if (preview.index !== pageIndex) {
         usePreviewStore.getState().goTo(pageIndex);
+        syncPreviewToChannel();
       }
       return;
     }
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       ...buildPreviewInput(generatedSlides, referenceLabel, bibleSettings.mode),
       index: pageIndex,
     });
@@ -787,11 +838,11 @@ export function BiblePage() {
       toast(generated.error ?? 'Nothing to preview yet.', 'error');
       return;
     }
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       ...buildPreviewInput(generatedSlides, referenceLabel, bibleSettings.mode),
       index: Math.min(workspace.previewPageIndex, generatedSlides.length - 1),
     });
-    toast(`Loaded ${referenceLabel} in Preview.`);
+    toast(`Prepared ${referenceLabel} in OBS Preview.`);
   };
 
   /* -------------------------------- Search --------------------------------- */
@@ -857,11 +908,11 @@ export function BiblePage() {
       translationName: label.trim() || 'Manual entry',
       linesPerPage: bibleSettings.linesPerPage,
     });
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       ...buildPreviewInput(slides, referenceText.trim() || 'Scripture', bibleSettings.mode),
       index: 0,
     });
-    toast('Manual passage loaded in Preview.');
+    toast('Manual passage prepared in OBS Preview.');
   };
 
   const handleSaveManualPassage = () => {
@@ -957,7 +1008,7 @@ export function BiblePage() {
     <div className="page">
       <PageHeader
         title="Bible"
-        subtitle="Type a reference, pick a book visually, and preview the passage before sending it to Live or OBS Preview."
+        subtitle="Type a reference, pick a book visually, and prepare the passage in Preview and OBS Studio Preview."
         actions={
           <Button icon="settings" onClick={() => setTranslationModalOpen(true)}>
             Manage translations
@@ -1524,7 +1575,8 @@ export function BiblePage() {
               </li>
               <li>
                 Use ← → in Preview to move through the passage page by page; <code>Enter</code>{' '}
-                sends Preview to Live (explicit Take Live).
+                prepares the selected passage and publishes it to OBS Studio Preview only. Use OBS
+                Studio&apos;s own transition controls to take it Live.
               </li>
               <li>
                 Presentation mode (Fullscreen / Lower Third), lines per page, dual translation,

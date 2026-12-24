@@ -156,7 +156,8 @@ Testimony is a full production feature alongside Bible, Prayers, Announcements, 
   slides) with the reference outlined slide number at the bottom right.
 - Selecting a testimony previews only that testimony; editing it updates the same Preview deck and
   keeps the active slide. Select individual slides, preview them in **Testimony Preview**, then
-  press **Send to Live** when ready. Preview and Live stay independent.
+  press **Enter** or **OBS Preview** to publish them to OBS Studio Preview. OBS Studio's Studio
+  Mode controls when content goes Live.
 - Each row's **Add to programme** action adds that specific testimony to the active programme.
 - Search, duplicate, reorder and delete testimonies from the list. **Add to programme** inserts the
   testimony into the active service programme.

@@ -61,7 +61,7 @@ output in a browser window or an OBS Studio Browser Source.
   per-section projection, and multi-slide splitting with formatting preserved.
 - **Notes** — the pastor’s notes presented as clean lower thirds by default (with an optional
   fullscreen format), replacing the old Pastor’s Title feature. Create, edit, duplicate, reorder,
-  delete and search notes; preview first and send to Live. Independently configurable typography,
+  delete and search notes; preview first and publish to OBS Studio Preview. Independently configurable typography,
   background, layout, positioning and animation in **Settings → Notes**, with the outlined slide
   number.
 - **Testimony** — a separate fullscreen production feature with an optional title, testifier’s
@@ -167,15 +167,15 @@ OBS is optional. Full details and troubleshooting are in [docs/OBS_INTEGRATION.m
 
 Shortcuts are ignored while typing in a field or when a dialog is open.
 
-| Key              | Action                                                   |
-| ---------------- | -------------------------------------------------------- |
-| `→` / `PageDown` | Next Preview slide (or Live slide when Preview is empty) |
-| `←` / `PageUp`   | Previous Preview slide (or Live slide)                   |
-| `Space`          | Next Preview slide (when not typing in a field)          |
-| `Enter`          | Send Preview to Live (when not typing in a field)        |
-| `B`              | Toggle blank screen (black)                              |
-| `H`              | Hide / show presentation                                 |
-| `F`              | Open full-screen audience output                         |
+| Key              | Action                                                          |
+| ---------------- | --------------------------------------------------------------- |
+| `→` / `PageDown` | Next Preview slide (or Live slide when Preview is empty)        |
+| `←` / `PageUp`   | Previous Preview slide (or Live slide)                          |
+| `Space`          | Next Preview slide (when not typing in a field)                 |
+| `Enter`          | Send Preview to OBS Studio Preview (when not typing in a field) |
+| `B`              | Toggle blank screen (black)                                     |
+| `H`              | Hide / show presentation                                        |
+| `F`              | Open full-screen audience output                                |
 
 Inside the Bible reference input the keys are handled by the reference workflow instead: `Space`
 advances from chapter to verse (and from verse to ending verse), and `Enter` confirms the

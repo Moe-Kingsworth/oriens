@@ -4,8 +4,8 @@ import { getLiveSync } from './sync';
 /**
  * Publish a Preview snapshot to the independent Preview channel that the
  * audience-facing output (`#/output?view=preview`) renders as OBS Preview.
- * Preview changes never modify the Live channel; only an explicit Take Live
- * replaces Live content.
+ * Preview changes never modify the Live channel. OBS Studio controls the
+ * transition from Preview to Program.
  */
 export function publishPreviewState(state: LiveState, relayUrl?: string | null): void {
   if (relayUrl !== undefined) {

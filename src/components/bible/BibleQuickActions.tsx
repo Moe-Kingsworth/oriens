@@ -44,7 +44,7 @@ function ChevronIcon({ up }: { up: boolean }) {
 /**
  * Contextual Bible Quick Actions. Every control updates the same settings
  * storage used by the full Settings page; nothing here writes to Live, so the
- * operator can tune Preview freely before pressing Take Live.
+ * operator can tune Preview freely before publishing to OBS Preview.
  */
 export function BibleQuickActions({ translationList, current }: BibleQuickActionsProps) {
   const settings = useAppStore((s) => s.data.settings);

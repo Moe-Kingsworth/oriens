@@ -13,7 +13,7 @@ import { PresentationStage } from '../components/presentation/PresentationStage'
  *  - default (`#/output`) — the Live broadcast output.
  *  - preview (`#/output?view=preview`) — the independent ORIENS Preview
  *    channel, used by the separate OBS Preview Browser Source so the operator
- *    can check the actual OBS Preview before pressing Take Live.
+ *    can check the actual OBS Preview before OBS Studio takes it to Program.
  *
  * On static deployments (e.g. Vercel) the output can be given a relay URL via
  * the hash query, e.g. #/output?relay=ws://127.0.0.1:4173, so it syncs through

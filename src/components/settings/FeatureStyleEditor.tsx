@@ -97,7 +97,7 @@ export function FeatureStyleEditor({ feature }: { feature: FeatureKey }) {
     <div className="col col-gap-lg">
       <Card
         title={`${featureLabel} presentation appearance`}
-        description="Changes apply to Preview immediately. Current Live output uses the snapshot sent when you last pressed Send to Live, so editing never unexpectedly overwrites what is on air."
+        description="Changes apply to Preview and OBS Preview immediately. Editing never changes what is already on air in OBS Studio."
         actions={
           <Button
             size="sm"

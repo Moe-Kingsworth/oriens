@@ -5,8 +5,7 @@ import { parseReference } from '../lib/bible/books';
 import { slidesForProgrammeItem } from '../lib/slides/fromProgramme';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
-import { usePreviewStore } from '../store/previewStore';
-import { useLiveStore } from '../store/liveStore';
+import { preparePreview, prepareSpeakerPreview } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -258,14 +257,15 @@ export function ProgrammePage() {
         toast(`No content could be generated for "${item.title}".`, 'error');
         return;
       }
-      usePreviewStore.getState().setPreview({
+      preparePreview({
         slides,
         title: item.title || selected?.title || 'Programme',
-        feature: null,
+        feature: slides[0]?.feature ?? null,
         format: 'fullscreen',
         index: 0,
+        sourceId: item.id,
       });
-      toast(`Loaded in Preview: ${item.title}. Send to Live when ready.`);
+      toast(`Prepared in Preview: ${item.title}. OBS Studio controls when it goes live.`);
     } finally {
       setBusyItemId(null);
     }
@@ -656,7 +656,7 @@ export function ProgrammePage() {
 
               <Card
                 title={`Order of service (${selected.items.length})`}
-                description="Drag items or use the arrows to reorder. Preview loads the item into Preview; use Send to Live to put it on air."
+                description="Drag items or use the arrows to reorder. Preview loads the item into Preview and publishes it to OBS Preview; OBS Studio controls when it goes live."
               >
                 {selected.items.length === 0 ? (
                   <EmptyState
@@ -734,8 +734,8 @@ export function ProgrammePage() {
                             onClick={() => {
                               const sp = speakers.find((s) => s.id === item.refId);
                               if (sp) {
-                                useLiveStore.getState().showLowerThird(sp);
-                                toast(`Lower third: ${sp.name}`);
+                                prepareSpeakerPreview(sp, sp.id);
+                                toast(`Speaker card prepared in OBS Preview: ${sp.name}`);
                               }
                             }}
                           >

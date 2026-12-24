@@ -3,6 +3,7 @@ import type { Note } from '../types';
 import { noteToFullscreenSlide, notesToFullscreenSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
+import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Button,
@@ -50,13 +51,14 @@ export function NotesPage() {
       return { ...fresh, slideNumber: slide.slideNumber };
     });
     usePreviewStore.getState().updateSlides(mapped);
+    syncPreviewToChannel();
   }, [notes]);
 
   const previewNotes = (queue: Note[], startIndex = 0) => {
     if (queue.length === 0) return;
     const current = usePreviewStore.getState();
     const format = current.feature === 'notes' ? current.format : ('lower-third' as const);
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides: notesToFullscreenSlides(queue),
       title: 'Notes',
       feature: 'notes',
@@ -112,7 +114,7 @@ export function NotesPage() {
     <div className="page">
       <PageHeader
         title="Notes"
-        subtitle="Display the pastor's notes as clean lower thirds. Everything previews first and only goes on air when you send it to Live."
+        subtitle="Display the pastor's notes as clean lower thirds. Everything is prepared in Preview and published to OBS Studio Preview."
         actions={
           <>
             <Button icon="play" disabled={!selected} onClick={sendSelectedToPreview}>
@@ -296,6 +298,7 @@ export function NotesPage() {
               } else {
                 preview.clearPreview();
               }
+              syncPreviewToChannel();
             }
             toast('Note deleted.');
           }
