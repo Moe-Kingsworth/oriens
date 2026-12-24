@@ -1,17 +1,27 @@
 import { create } from 'zustand';
-import type { FeatureKey, FeatureStyleSettings, LiveState, MediaAsset, Slide } from '../types';
+import type {
+  BibleLowerThirdSettings,
+  FeatureKey,
+  FeatureStyleSettings,
+  LiveState,
+  MediaAsset,
+  PresentationMode,
+  Slide,
+} from '../types';
 import { numberSlides, padSlideNumber, snapshotSlidesForLive } from '../lib/slides/features';
 import { buildLiveState } from '../lib/live/buildLiveState';
 import { useAppStore } from './appStore';
 import { useLiveStore } from './liveStore';
 
-export type PreviewFormat = 'fullscreen' | 'lower-third';
+export type PreviewFormat = PresentationMode;
 
 export interface SetPreviewInput {
   slides: Slide[];
   title: string;
   feature?: FeatureKey | null;
   format?: PreviewFormat;
+  /** Bible lower-third layout overrides (only used for Bible lower thirds). */
+  bibleLowerThird?: Partial<BibleLowerThirdSettings>;
   index?: number;
   /** Renumber outlined slide numbers sequentially for the preview deck (default true). */
   renumber?: boolean;
@@ -23,6 +33,8 @@ export interface PreviewStore {
   title: string;
   feature: FeatureKey | null;
   format: PreviewFormat;
+  /** Bible lower-third layout snapshot while previewing a Bible lower third. */
+  bibleLowerThird: BibleLowerThirdSettings | null;
   contentKey: string;
 
   setPreview: (input: SetPreviewInput) => void;
@@ -49,6 +61,7 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
   title: '',
   feature: null,
   format: 'fullscreen',
+  bibleLowerThird: null,
   contentKey: '',
 
   setPreview: (input) => {
@@ -56,19 +69,25 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
     const firstFeature = input.slides[0]?.feature ?? null;
     const feature = input.feature ?? firstFeature;
     const requestedFormat = input.format ?? (feature === 'notes' ? 'lower-third' : 'fullscreen');
-    // Lower-third output is supported for Notes; other features are fullscreen.
+    // Lower-third output is supported for Notes and Bible; other features are fullscreen.
+    const supportsLowerThird = feature === 'notes' || feature === 'bible';
     const format: PreviewFormat =
-      feature === 'notes' && requestedFormat === 'lower-third' ? 'lower-third' : 'fullscreen';
+      supportsLowerThird && requestedFormat === 'lower-third' ? 'lower-third' : 'fullscreen';
     const renumber = input.renumber ?? (feature ? NUMBERED_FEATURES.includes(feature) : false);
     const slides = renumber ? numberSlides(input.slides) : input.slides;
     previewKeyCounter += 1;
     const index = Math.max(0, Math.min(input.index ?? 0, slides.length - 1));
+    const bibleSettings =
+      feature === 'bible' && format === 'lower-third' && input.bibleLowerThird
+        ? { ...useAppStore.getState().data.settings.bible.lowerThird, ...input.bibleLowerThird }
+        : null;
     set({
       slides,
       index,
       title: input.title,
       feature,
       format,
+      bibleLowerThird: bibleSettings,
       contentKey: `preview-${Date.now()}-${previewKeyCounter}`,
     });
   },
@@ -96,8 +115,10 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
 
   setFormat: (format) => {
     const { feature } = get();
-    if (format === 'lower-third' && feature !== 'notes') return;
-    set({ format });
+    if (format === 'lower-third' && feature !== 'notes' && feature !== 'bible') return;
+    // Bible lower-third layout is read from current settings (Quick Actions and
+    // Settings update it live); no stale snapshot is kept between format changes.
+    set({ format, bibleLowerThird: null });
   },
 
   updateSlides: (slides, title) => {
@@ -119,6 +140,7 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
       title: '',
       feature: null,
       format: 'fullscreen',
+      bibleLowerThird: null,
       contentKey: '',
     }),
 
@@ -139,13 +161,26 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
       return true;
     }
 
+    if (preview.feature === 'bible' && preview.format === 'lower-third') {
+      // Bible lower third replaces the previous live presentation cleanly and
+      // preserves the frozen slide snapshot (including dual translation identities).
+      live.showBibleLowerThird({
+        slide,
+        settings: preview.bibleLowerThird ?? settings.bible.lowerThird,
+        pageIndex: preview.index,
+        pageTotal: preview.slides.length,
+      });
+      return true;
+    }
     // A new fullscreen feature replaces previous presentation content; remove a
-    // note lower third from another feature to prevent stacked layers.
-    if (live.lowerThird.kind === 'note' && live.lowerThird.visible) {
+    // lower third from another kind to prevent stacked layers.
+    if (live.lowerThird.kind && live.lowerThird.kind !== 'speaker' && live.lowerThird.visible) {
       live.clearLowerThird();
     }
     const snapshot = snapshotSlidesForLive(preview.slides, settings.featureStyles);
-    useLiveStore.getState().presentSlides(snapshot, preview.title, preview.index);
+    useLiveStore
+      .getState()
+      .presentSlides(snapshot, preview.title, preview.index, null, 'fullscreen');
     return true;
   },
 }));
@@ -171,7 +206,8 @@ export function stylePreviewSlide(
  * OBS output, using the current settings (not the frozen Live snapshot).
  */
 export function buildPreviewPresentation(
-  preview: Pick<PreviewStore, 'slides' | 'index' | 'title' | 'feature' | 'format' | 'contentKey'>,
+  preview: Pick<PreviewStore, 'slides' | 'index' | 'title' | 'feature' | 'format' | 'contentKey'> &
+    Partial<Pick<PreviewStore, 'bibleLowerThird'>>,
   settings: ReturnType<typeof useAppStore.getState>['data']['settings'],
   media: MediaAsset[],
   liveState?: LiveState | null,
@@ -185,6 +221,7 @@ export function buildPreviewPresentation(
     return buildLiveState({
       revision: 0,
       mode: 'live',
+      presentationMode: 'lower-third',
       slide: liveState?.mode === 'live' ? liveState.slide : null,
       index: preview.index,
       total: preview.slides.length,
@@ -212,10 +249,43 @@ export function buildPreviewPresentation(
     });
   }
 
+  if (preview.feature === 'bible' && preview.format === 'lower-third' && slide) {
+    const lowerThirdSettings = preview.bibleLowerThird ?? settings.bible.lowerThird;
+    const styledSlide = stylePreviewSlide(slide, settings.featureStyles);
+    return buildLiveState({
+      revision: 0,
+      mode: 'live',
+      presentationMode: 'lower-third',
+      slide: null,
+      index: preview.index,
+      total: preview.slides.length,
+      sourceTitle: preview.title,
+      contentKey: preview.contentKey,
+      lowerThird: {
+        visible: true,
+        kind: 'bible',
+        name: styledSlide.reference ?? '',
+        title: '',
+        description: '',
+        bible: {
+          slide: styledSlide,
+          settings: lowerThirdSettings,
+          pageIndex: preview.index,
+          pageTotal: preview.slides.length,
+        },
+      },
+      settings,
+      announcements: [],
+      media,
+      now,
+    });
+  }
+
   const styled = slide ? stylePreviewSlide(slide, settings.featureStyles) : null;
   return buildLiveState({
     revision: 0,
     mode: styled ? 'live' : 'hidden',
+    presentationMode: 'fullscreen',
     slide: styled,
     index: preview.index,
     total: preview.slides.length,

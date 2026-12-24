@@ -9,6 +9,10 @@ export interface ObsSnapshot {
   obsVersion: string | null;
   sourceReady: boolean;
   sourceVisible: boolean | null;
+  /** OBS Studio Mode (actual OBS Preview) availability. */
+  studioModeEnabled: boolean | null;
+  previewSceneName: string | null;
+  previewSourceReady: boolean;
   lastMessage: string | null;
 }
 
@@ -21,11 +25,16 @@ export interface ObsSocketLike {
 
 export interface ObsOutputInfo {
   outputUrl: string;
+  /** Optional separate Preview output URL (independent OBS Preview channel). */
+  previewUrl?: string;
   width: number;
   height: number;
 }
 
-export interface ObsControllerConfig extends ObsSettings, ObsOutputInfo {}
+export interface ObsControllerConfig extends ObsSettings, ObsOutputInfo {
+  /** Dedicated OBS Preview scene name (Studio Mode). */
+  previewSceneName?: string;
+}
 
 export interface ObsControllerOptions {
   createSocket: () => ObsSocketLike;
@@ -36,6 +45,8 @@ export interface ObsControllerOptions {
 }
 
 const BROWSER_SOURCE_KIND = 'browser_source';
+/** Separate Browser Source shown in OBS Studio's actual Preview (Studio Mode). */
+export const PREVIEW_SOURCE_SUFFIX = ' Preview';
 
 /** True when the OBS address is on the local loopback interface. */
 export function isLoopbackObsAddress(address: string): boolean {
@@ -89,6 +100,9 @@ export class ObsController {
     obsVersion: null,
     sourceReady: false,
     sourceVisible: null,
+    studioModeEnabled: null,
+    previewSceneName: null,
+    previewSourceReady: false,
     lastMessage: null,
   };
   private readonly opts: ObsControllerOptions;
@@ -216,8 +230,11 @@ export class ObsController {
       /* non-fatal */
     }
     try {
-      const scene = (await socket.call('GetCurrentProgramScene')) as { sceneName?: string };
-      this.update({ sceneName: scene?.sceneName ?? null });
+      const scene = (await socket.call('GetCurrentProgramScene')) as {
+        currentProgramSceneName?: string;
+        sceneName?: string;
+      };
+      this.update({ sceneName: scene?.currentProgramSceneName ?? scene?.sceneName ?? null });
     } catch {
       /* non-fatal */
     }
@@ -229,6 +246,32 @@ export class ObsController {
       this.update({ sourceReady: isBrowser });
     } catch {
       this.update({ sourceReady: false });
+    }
+    try {
+      const studio = (await socket.call('GetStudioModeEnabled')) as {
+        studioModeEnabled?: boolean;
+      };
+      const enabled = Boolean(studio?.studioModeEnabled);
+      const previewScene = enabled
+        ? ((await socket.call('GetCurrentPreviewScene')) as {
+            currentPreviewSceneName?: string;
+            sceneName?: string;
+          })
+        : null;
+      this.update({
+        studioModeEnabled: enabled,
+        previewSceneName: previewScene?.currentPreviewSceneName ?? previewScene?.sceneName ?? null,
+      });
+    } catch {
+      this.update({ studioModeEnabled: null, previewSceneName: null });
+    }
+    try {
+      const settings = (await socket.call('GetInputSettings', {
+        inputName: this.previewSourceName(),
+      })) as { inputKind?: string };
+      this.update({ previewSourceReady: settings?.inputKind === BROWSER_SOURCE_KIND });
+    } catch {
+      this.update({ previewSourceReady: false });
     }
   }
 
@@ -274,13 +317,16 @@ export class ObsController {
       sourceReady: false,
       sourceVisible: null,
       sceneName: null,
+      studioModeEnabled: null,
+      previewSceneName: null,
+      previewSourceReady: false,
       lastMessage: null,
     });
   }
 
-  private browserSourceSettings(): Record<string, unknown> {
+  private browserSourceSettings(url = this.config?.outputUrl ?? ''): Record<string, unknown> {
     return {
-      url: this.config?.outputUrl ?? '',
+      url,
       width: this.config?.width ?? 1920,
       height: this.config?.height ?? 1080,
       shutdown: false,
@@ -289,12 +335,165 @@ export class ObsController {
     };
   }
 
+  /** The Browser Source name that feeds OBS Studio's actual Preview. */
+  previewSourceName(): string {
+    const base = this.config?.sourceName || 'ORIENS Presentation';
+    return `${base}${PREVIEW_SOURCE_SUFFIX}`;
+  }
+
   private async getCurrentScene(): Promise<string> {
     const socket = this.socket;
     if (!socket) throw new Error('Not connected to OBS.');
-    const scene = (await socket.call('GetCurrentProgramScene')) as { sceneName?: string };
-    if (!scene?.sceneName) throw new Error('Could not determine the current OBS scene.');
-    return scene.sceneName;
+    const scene = (await socket.call('GetCurrentProgramScene')) as {
+      currentProgramSceneName?: string;
+      sceneName?: string;
+    };
+    const name = scene?.currentProgramSceneName ?? scene?.sceneName;
+    if (!name) throw new Error('Could not determine the current OBS scene.');
+    return name;
+  }
+
+  /** The dedicated OBS scene that holds the Preview browser source. */
+  previewSceneName(): string {
+    return this.config?.previewSceneName || 'ORIENS Preview';
+  }
+
+  /** Query whether OBS Studio Mode (the actual OBS Preview) is enabled. */
+  async getStudioModeEnabled(): Promise<boolean> {
+    const socket = this.socket;
+    if (!socket || this.snapshot.status !== 'connected') return false;
+    try {
+      const result = (await socket.call('GetStudioModeEnabled')) as {
+        studioModeEnabled?: boolean;
+      };
+      const enabled = Boolean(result?.studioModeEnabled);
+      this.update({ studioModeEnabled: enabled });
+      return enabled;
+    } catch {
+      this.update({ studioModeEnabled: null });
+      return false;
+    }
+  }
+
+  /**
+   * Ensure the Preview Browser Source exists in a dedicated scene and, when
+   * OBS Studio Mode is enabled, make that scene OBS's current Preview scene so
+   * the operator checks the actual OBS Preview. Preview content is sent over
+   * an independent channel and never modifies Live.
+   */
+  async ensurePreviewSource(): Promise<boolean> {
+    const socket = this.socket;
+    if (!socket || this.snapshot.status !== 'connected' || !this.config) {
+      this.update({ error: 'Connect to OBS first.' });
+      return false;
+    }
+    const previewUrl = this.config.previewUrl || this.config.outputUrl;
+    const sceneName = this.previewSceneName();
+    const sourceName = this.previewSourceName();
+    const settings = this.browserSourceSettings(previewUrl);
+    try {
+      // Ensure the dedicated scene exists.
+      let scenes: string[] = [];
+      try {
+        const list = (await socket.call('GetSceneList')) as {
+          scenes?: { sceneName?: string }[];
+        };
+        scenes = (list?.scenes ?? []).map((item) => String(item.sceneName ?? ''));
+      } catch {
+        scenes = [];
+      }
+      if (!scenes.includes(sceneName)) {
+        try {
+          await socket.call('CreateScene', { sceneName });
+        } catch {
+          /* scene may have been created by the user */
+        }
+      }
+      let inputExists = false;
+      try {
+        await socket.call('GetInputSettings', { inputName: sourceName });
+        inputExists = true;
+      } catch {
+        inputExists = false;
+      }
+      if (!inputExists) {
+        await socket.call('CreateInput', {
+          sceneName,
+          inputName: sourceName,
+          inputKind: BROWSER_SOURCE_KIND,
+          inputSettings: settings,
+          sceneItemEnabled: true,
+        });
+      } else {
+        await socket.call('SetInputSettings', {
+          inputName: sourceName,
+          inputSettings: settings,
+          overlay: true,
+        });
+        let sceneItemId: number | null = null;
+        try {
+          const found = (await socket.call('GetSceneItemId', { sceneName, sourceName })) as {
+            sceneItemId?: number;
+          };
+          sceneItemId = found?.sceneItemId ?? null;
+        } catch {
+          sceneItemId = null;
+        }
+        if (sceneItemId === null) {
+          await socket.call('CreateSceneItem', {
+            sceneName,
+            sourceName,
+            sceneItemEnabled: true,
+          });
+        } else {
+          await socket.call('SetSceneItemEnabled', {
+            sceneName,
+            sceneItemId,
+            sceneItemEnabled: true,
+          });
+        }
+      }
+      const studioMode = await this.getStudioModeEnabled();
+      if (studioMode) {
+        await socket.call('SetCurrentPreviewScene', { sceneName });
+        this.update({ previewSceneName: sceneName });
+      }
+      this.update({
+        previewSourceReady: true,
+        error: null,
+        lastMessage: studioMode
+          ? `OBS Preview source "${sourceName}" ready in Preview scene "${sceneName}".`
+          : `Preview source "${sourceName}" ready in scene "${sceneName}". Enable OBS Studio Mode to see it in OBS's actual Preview.`,
+      });
+      return true;
+    } catch (err) {
+      this.update({ error: errorMessage(err) });
+      return false;
+    }
+  }
+
+  /** Tell OBS to transition its Preview scene to Program (Studio Mode). */
+  async triggerStudioTransition(): Promise<boolean> {
+    const socket = this.socket;
+    if (!socket || this.snapshot.status !== 'connected') {
+      this.update({ error: 'Connect to OBS first.' });
+      return false;
+    }
+    try {
+      const enabled = await this.getStudioModeEnabled();
+      if (!enabled) {
+        this.update({
+          lastMessage: 'OBS Studio Mode is not enabled; Live is updated in the program scene.',
+        });
+        return true;
+      }
+      await socket.call('TriggerStudioModeTransition');
+      this.update({ error: null, lastMessage: 'OBS Studio Mode transition triggered.' });
+      return true;
+    } catch (err) {
+      this.update({ error: errorMessage(err) });
+      return false;
+    }
   }
 
   /**

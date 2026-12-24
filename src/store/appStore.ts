@@ -3,6 +3,8 @@ import type {
   Announcement,
   AppData,
   AppSettings,
+  BibleLowerThirdSettings,
+  BiblePresentationSettings,
   BibleTranslation,
   DisplaySettings,
   FeatureKey,
@@ -61,6 +63,10 @@ export interface AppStore {
     feature: FeatureKey,
     patch: Partial<FeatureStyleSettings['animation']>,
   ) => void;
+  /** Update Bible workspace presentation settings (mode, lines per page, dual translation). */
+  updateBibleSettings: (patch: Partial<BiblePresentationSettings>) => void;
+  /** Update Bible lower-third layout settings. */
+  updateBibleLowerThird: (patch: Partial<BibleLowerThirdSettings>) => void;
   applyStylePreset: (presetId: string) => void;
   createStylePreset: (name: string, description?: string) => StylePreset;
   renameStylePreset: (id: string, name: string) => void;
@@ -334,6 +340,27 @@ export const useAppStore = create<AppStore>((set) => ({
             ...d.settings.featureStyles[feature],
             animation: { ...d.settings.featureStyles[feature].animation, ...patch },
           },
+        },
+      },
+    })),
+
+  updateBibleSettings: (patch) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        bible: { ...d.settings.bible, ...patch },
+      },
+    })),
+
+  updateBibleLowerThird: (patch) =>
+    mutate((d) => ({
+      ...d,
+      settings: {
+        ...d.settings,
+        bible: {
+          ...d.settings.bible,
+          lowerThird: { ...d.settings.bible.lowerThird, ...patch },
         },
       },
     })),

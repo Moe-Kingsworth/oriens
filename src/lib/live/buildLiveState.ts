@@ -5,6 +5,7 @@ import type {
   LiveState,
   MediaAsset,
   OutputMode,
+  PresentationMode,
   Slide,
   TickerSettings,
 } from '../../types';
@@ -13,6 +14,8 @@ import { todayIso } from '../id';
 export interface LiveComputationInput {
   revision: number;
   mode: OutputMode;
+  /** Audience-facing presentation mode: Fullscreen or Lower Third. */
+  presentationMode?: PresentationMode;
   slide: Slide | null;
   index: number;
   total: number;
@@ -75,6 +78,8 @@ export function buildLiveState(input: LiveComputationInput): LiveState {
     if (lowerThird.visible && lowerThird.photoMediaId) wanted.add(lowerThird.photoMediaId);
     const noteBg = lowerThird.noteStyle?.backgroundMediaId;
     if (lowerThird.visible && noteBg) wanted.add(noteBg);
+    const bibleBg = lowerThird.bible?.settings.backgroundMediaId;
+    if (lowerThird.visible && bibleBg) wanted.add(bibleBg);
     for (const asset of input.media) {
       if (wanted.has(asset.id)) mediaTypes[asset.id] = asset.mime;
     }
@@ -83,6 +88,7 @@ export function buildLiveState(input: LiveComputationInput): LiveState {
     revision: input.revision,
     updatedAt: input.now ?? Date.now(),
     mode: input.mode,
+    presentationMode: input.presentationMode ?? 'fullscreen',
     slide: input.slide,
     index: input.index,
     total: input.total,
@@ -116,5 +122,7 @@ export function collectLiveMediaIds(state: LiveState): string[] {
     ids.add(state.lowerThird.photoMediaId);
   if (state.lowerThird.visible && state.lowerThird.noteStyle?.backgroundMediaId)
     ids.add(state.lowerThird.noteStyle.backgroundMediaId);
+  if (state.lowerThird.visible && state.lowerThird.bible?.settings.backgroundMediaId)
+    ids.add(state.lowerThird.bible.settings.backgroundMediaId);
   return [...ids];
 }

@@ -118,8 +118,12 @@ function useLiveShortcuts(enabled: boolean): void {
         const tag = target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable)
           return;
+        // A focused button/link handles its own Enter/Space activation.
+        const role = target.getAttribute('role');
+        if (role === 'combobox' || role === 'option') return;
       }
       if (document.querySelector('.modal-overlay')) return;
+      if (target?.closest('.quick-actions-panel')) return;
       const live = useLiveStore.getState();
       const preview = usePreviewStore.getState();
       const hasPreview = preview.slides.length > 0;
@@ -191,8 +195,10 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
     document.documentElement.style.colorScheme = uiTheme;
   }, [uiTheme]);
 
-  // Switching to another production feature replaces the previous feature's
-  // working Preview state. Live output is never cleared or switched here.
+  // Switching to another production feature updates Preview to that feature's
+  // workspace; switching back to Bible restores its preserved workspace state
+  // (which republishes the Bible preview). Live output is never cleared or
+  // switched here. Non-feature routes (Settings, Media, Programme) keep Preview.
   useEffect(() => {
     const feature = ROUTE_FEATURE[currentPath];
     if (!feature) return;

@@ -17,16 +17,39 @@ name, abbreviation, language, licence and source URL wherever it is used.
 
 ## How to import
 
-1. Open **Bible** in ORIENS.
-2. Click **Import translation**.
-3. Choose a `.json` file (primary format) or a plain `.txt` file (simple line format).
-4. ORIENS validates the file, stores the text locally in IndexedDB, and selects it as the active
-   translation.
-5. Use the **Active translation** selector or abbreviation chips to switch translations.
+1. Open **Bible** in ORIENS and click **Manage translations**.
+2. Click **Import translation** and choose one or more files (see supported formats below).
+3. ORIENS detects the format from the file's own bytes (the extension is only a fallback),
+   validates the translation identity, books, chapters and verses, stores the text locally in
+   IndexedDB, and selects the last imported translation as the active one.
+4. Use the **Active translation** selector, abbreviation chips or Quick Actions to switch
+   translations.
 
-You can export the active translation (bundled or imported) back to the JSON format on the Bible
-page, and remove imported translations you no longer need. Bundled translations are built in and
-cannot be removed. Importing never modifies or deletes bundled translations.
+You can export the active translation (bundled or imported) back to the JSON format from Manage
+translations, and remove imported translations you no longer need. Bundled translations are built
+in and cannot be removed. Importing never modifies, deletes or silently replaces an existing
+translation: a file with the same name or abbreviation as an installed translation is refused and
+reported with a clear message. Review every import message before trusting the result.
+
+## Supported formats
+
+| Format           | Detection                                                      | Notes                                                                                                                  |
+| ---------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| **JSON**         | Content starts with `{` or `.json`                             | Documented below; always supported.                                                                                    |
+| **Plain text**   | Line format documented below                                   | `.txt` fallback; always supported.                                                                                     |
+| **Zefania XML**  | `<XMLBIBLE>` / `<BIBLEBOOK>`                                   | Reads `bnumber`/`bname`, `CHAPTER`, `VERS` and header metadata.                                                        |
+| **OSIS XML**     | `<osis>` / `<osisText>`                                        | Handles nested section `<div>`s and `osisID` book/chapter/verse references.                                            |
+| **OpenSong XML** | `<bible>` with `<b n>`/`<c n>`/`<v n>`                         | XML entities and tags are decoded.                                                                                     |
+| **USFM**         | `\id` marker or `.usfm`/`.sfm` extension                       | Reads `\id`, `\h`, `\c`, `\v`; strips inline markers, word markers and footnotes.                                      |
+| **USFX**         | `<usfx>` or `.usfx` extension                                  | Reads `<book id>`, `<c id>`, `<v id>`.                                                                                 |
+| **CSV**          | Header row naming book, chapter, verse, text columns or `.csv` | Handles quoted fields with commas; column names may vary (`book`/`book_name`/`b`, `text`/`scripture`/`verse_text`).    |
+| **SQLite**       | File header `SQLite format 3`                                  | Pure-JS reader for tables with `book`, `chapter`, `verse`, `text` columns and optional book-name table (OpenLP-style). |
+
+A file that is not one of these formats is refused with a message describing what was expected;
+ORIENS never claims to have imported a file it could not parse. Licence, territorial and trademark
+notices supplied by the file are preserved and displayed in Manage translations. When a file does
+not declare a licence, the import uses a clear "Not specified" placeholder and warns you — it does
+not invent a licence.
 
 ## JSON format
 

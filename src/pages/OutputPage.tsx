@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LiveState } from '../types';
-import { getLiveSync } from '../lib/live/sync';
+import { getLiveSync, type SyncChannel } from '../lib/live/sync';
 import { getRouteQuery } from '../lib/router';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 
@@ -8,6 +8,12 @@ import { PresentationStage } from '../components/presentation/PresentationStage'
  * Audience-facing output. This page is a pure renderer of LiveState: it has
  * no operator controls and can be opened as a normal browser window/tab or as
  * an OBS Studio Browser Source (custom size = display resolution).
+ *
+ * The same document renders either channel:
+ *  - default (`#/output`) — the Live broadcast output.
+ *  - preview (`#/output?view=preview`) — the independent ORIENS Preview
+ *    channel, used by the separate OBS Preview Browser Source so the operator
+ *    can check the actual OBS Preview before pressing Take Live.
  *
  * On static deployments (e.g. Vercel) the output can be given a relay URL via
  * the hash query, e.g. #/output?relay=ws://127.0.0.1:4173, so it syncs through
@@ -20,7 +26,10 @@ export function OutputPage() {
     const raw = getRouteQuery().get('relay');
     return raw && raw.trim() ? raw.trim() : null;
   });
-  const client = useMemo(() => getLiveSync('output', relayParam), [relayParam]);
+  const [channel] = useState<SyncChannel>(() =>
+    getRouteQuery().get('view') === 'preview' ? 'preview' : 'live',
+  );
+  const client = useMemo(() => getLiveSync('output', relayParam, channel), [relayParam, channel]);
   const [state, setState] = useState<LiveState | null>(() => client.getCachedState());
   // OBS Browser Sources identify themselves in the user agent; never draw the
   // fullscreen hint over the audience feed inside OBS.
@@ -38,7 +47,7 @@ export function OutputPage() {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'ORIENS Output';
+    document.title = channel === 'preview' ? 'ORIENS Preview' : 'ORIENS Output';
     const unsubscribe = client.subscribe((next) => setState(next));
     client.requestState();
     // Fallback polling of the stored snapshot in case BroadcastChannel is unavailable.
@@ -69,18 +78,22 @@ export function OutputPage() {
       window.removeEventListener('message', onMessage);
       document.title = previousTitle;
     };
-  }, [client, toggleFullscreen, isObsBrowser]);
+  }, [client, channel, toggleFullscreen, isObsBrowser]);
 
   if (!state) {
     // No content: the audience output stays fully transparent so an OBS
     // Browser Source composites cleanly over cameras and other scenes.
-    return <div className="output-root" data-mode="hidden" aria-hidden="true" />;
+    return (
+      <div className="output-root" data-mode="hidden" data-channel={channel} aria-hidden="true" />
+    );
   }
 
   return (
     <div
       className="output-root"
       data-mode={state.mode}
+      data-channel={channel}
+      data-presentation={state.presentationMode ?? 'fullscreen'}
       onDoubleClick={() => void toggleFullscreen()}
     >
       <PresentationStage state={state} variant="output" />

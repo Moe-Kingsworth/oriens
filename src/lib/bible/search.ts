@@ -124,3 +124,58 @@ export function searchTranslation(
 export function searchableVerseCount(translation: BibleTranslation | null): number {
   return translation ? buildIndex(translation).length : 0;
 }
+
+/**
+ * Chunked full-text search that yields between batches so larger translations
+ * do not block the operator interface. Pass `isCancelled` to stop early when
+ * the query changes.
+ */
+export async function searchTranslationAsync(
+  translation: BibleTranslation | null,
+  query: string,
+  options: { limit?: number; bookId?: string; isCancelled?: () => boolean } = {},
+): Promise<BibleSearchResponse> {
+  const limit = Math.max(1, Math.min(options.limit ?? 100, 500));
+  const tokens = tokenizeSearchQuery(query);
+  if (!translation || tokens.length === 0) {
+    return { results: [], total: 0, limit, truncated: false, query };
+  }
+  const index = buildIndex(translation);
+  const results: BibleSearchResult[] = [];
+  let total = 0;
+  const chunkSize = 4000;
+  const yieldControl = () =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  for (let start = 0; start < index.length; start += chunkSize) {
+    if (options.isCancelled?.()) {
+      return { results: [], total: 0, limit, truncated: false, query };
+    }
+    const end = Math.min(index.length, start + chunkSize);
+    for (let i = start; i < end; i++) {
+      const entry = index[i];
+      if (options.bookId && entry.bookId !== options.bookId) continue;
+      if (!tokens.every((token) => entry.lower.includes(token))) continue;
+      total += 1;
+      if (results.length < limit) {
+        results.push({
+          bookId: entry.bookId,
+          bookName: entry.bookName,
+          chapter: entry.chapter,
+          verse: entry.verse,
+          reference: entry.reference,
+          text: entry.text,
+        });
+      }
+    }
+    if (end < index.length) await yieldControl();
+  }
+  return {
+    results,
+    total,
+    limit,
+    truncated: total > results.length,
+    query: query.trim(),
+  };
+}

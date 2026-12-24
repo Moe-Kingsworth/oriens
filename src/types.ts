@@ -36,6 +36,9 @@ export type FeatureTextTransform = 'none' | 'uppercase' | 'lowercase' | 'capital
 export type HorizontalAlign = 'left' | 'center' | 'right';
 export type ReferenceHighlightStyle = 'pill' | 'box' | 'underline' | 'bar' | 'tag' | 'none';
 
+/** Exactly two audience-facing OBS presentation modes are supported. */
+export type PresentationMode = 'fullscreen' | 'lower-third';
+
 /**
  * Independent presentation customization for each production feature.
  * Defaults reproduce the church website / OBS reference visual language;
@@ -88,6 +91,10 @@ export interface FeatureStyleSettings {
   referenceFontWeight: 700;
   referenceTextColor: string;
   referenceHighlightStyle: ReferenceHighlightStyle;
+  /** Bible workspace display toggles (frozen into the live snapshot). */
+  bibleShowBookName: boolean;
+  bibleShowReference: boolean;
+  bibleShowTranslation: boolean;
 
   /* Outlined slide number (Announcements, Hymns, Notes) */
   slideNumberEnabled: boolean;
@@ -330,6 +337,98 @@ export interface SlideStyle {
   padding?: number;
 }
 
+export interface BibleSlideVerse {
+  chapter: number;
+  verse: number;
+  text: string;
+}
+
+export interface BibleMissingVerse {
+  chapter: number;
+  verse: number;
+}
+
+/** Secondary translation comparison on a Bible slide (matched by reference). */
+export interface BibleSlideDual {
+  translationId: string;
+  translationAbbreviation: string;
+  translationName: string;
+  translationLabel: string;
+  verses: BibleSlideVerse[];
+  missing: BibleMissingVerse[];
+  notice: string | null;
+}
+
+/** Presentation metadata preserved for every generated Bible slide. */
+export interface BibleSlideMeta {
+  bookId: string;
+  bookName: string;
+  chapter: number;
+  chapterEnd: number;
+  verses: BibleSlideVerse[];
+  startVerse: number;
+  verseCount: number;
+  rawText: string;
+  renderedText: string;
+  reference: string;
+  translationId: string;
+  translationAbbreviation: string;
+  translationName: string;
+  translationLabel: string;
+  dual?: BibleSlideDual;
+}
+
+export interface BibleLowerThirdSettings {
+  /** Width as a percentage of the canvas width (30–100). */
+  width: number;
+  /** Vertical anchoring (top or bottom of the canvas). */
+  anchor: 'top' | 'bottom';
+  /** Distance from the anchored edge, percentage of canvas height. */
+  edgeOffset: number;
+  align: HorizontalAlign;
+  /** Corner radius in design pixels at a 1080-high canvas. */
+  radius: number;
+  padding: number;
+  /** Independent scripture typography in design pixels at 1080-height. */
+  scriptureFontSize: number;
+  /** Independent reference typography in design pixels at 1080-height. */
+  referenceFontSize: number;
+  lineHeight: number;
+  fontFamily: string;
+  referenceFontFamily: string;
+  textColor: string;
+  referenceTextColor: string;
+  referencePosition: 'top' | 'bottom';
+  backgroundType: BackgroundType;
+  backgroundColor: string;
+  gradientFrom: string;
+  gradientTo: string;
+  gradientAngle: number;
+  backgroundMediaId: ID | null;
+  backgroundOpacity: number;
+  backgroundBlur: number;
+  backgroundFit: BackgroundFit;
+  backgroundScale: number;
+  backgroundPositionX: number;
+  backgroundPositionY: number;
+  overlayColor: string;
+  overlayOpacity: number;
+  videoPlaybackRate: number;
+  videoLoop: boolean;
+  animation: AnimationSettings;
+}
+
+export interface BiblePresentationSettings {
+  /** Scripture lines (verses) per page. Maximum two. */
+  linesPerPage: 1 | 2;
+  /** Audience-facing presentation mode for Bible content. */
+  mode: PresentationMode;
+  /** Optional secondary translation for side-by-side comparison. */
+  secondaryEnabled: boolean;
+  secondaryTranslationId: ID | null;
+  lowerThird: BibleLowerThirdSettings;
+}
+
 export interface Slide {
   id: ID;
   layout: SlideLayout;
@@ -374,6 +473,8 @@ export interface Slide {
   items?: AnnouncementItem[];
   /** Optional supporting line (reference `.sb2`). */
   subtitle?: string;
+  /** Bible passage metadata (verses, translation identities, dual comparison). */
+  bible?: BibleSlideMeta;
   /** Hymn presentation metadata. */
   hymn?: {
     frame: 'title' | 'verse' | 'refrain';
@@ -536,16 +637,27 @@ export interface AppSettings {
   /** Saved reusable configurations. */
   presets: StylePreset[];
   activePresetId: string | null;
+  /** Bible production workspace presentation settings (mode, pagination, dual translation, lower third). */
+  bible: BiblePresentationSettings;
 }
 
 /* ------------------------------- Live state ------------------------------ */
 
 export type OutputMode = 'live' | 'blank' | 'hidden';
 
+export interface LiveBibleLowerThird {
+  /** Frozen slide snapshot for the lower third (includes dual translation identities). */
+  slide: Slide;
+  /** Frozen lower-third settings snapshot. */
+  settings: BibleLowerThirdSettings;
+  pageIndex: number;
+  pageTotal: number;
+}
+
 export interface LiveLowerThird {
   visible: boolean;
-  /** Speaker card (default) or a pastor's note lower third. */
-  kind?: 'speaker' | 'note';
+  /** Speaker card (default), pastor's note, or Bible scripture lower third. */
+  kind?: 'speaker' | 'note' | 'bible';
   name: string;
   title: string;
   description: string;
@@ -559,6 +671,8 @@ export interface LiveLowerThird {
   noteStyle?: FeatureStyleSettings;
   noteAnimation?: AnimationSettings;
   noteFormat?: 'lower-third' | 'fullscreen';
+  /* Bible lower-third fields */
+  bible?: LiveBibleLowerThird;
   options: LowerThirdOptions;
   appearance: LowerThirdAppearance;
 }
@@ -573,6 +687,8 @@ export interface LiveState {
   revision: number;
   updatedAt: number;
   mode: OutputMode;
+  /** Audience-facing presentation mode: exactly Fullscreen or Lower Third. */
+  presentationMode: PresentationMode;
   slide: Slide | null;
   /** Non-null only when a presenter needs output to know queue info. */
   index: number;

@@ -1,6 +1,6 @@
 import type { BibleTranslation, TranslationMeta } from '../../types';
 import { newId, nowIso } from '../id';
-import { BIBLE_BOOKS, BOOKS_BY_ID, formatReference, resolveBook } from './books';
+import { BIBLE_BOOKS, BOOKS_BY_ID, formatReference, resolveBook, type BibleBook } from './books';
 
 export class TranslationImportError extends Error {
   constructor(message: string) {
@@ -256,6 +256,10 @@ export function getVerse(
 }
 
 /** Human-readable translation attribution used on projected slides and UI. */
+export function pluralizeVerses(count: number): string {
+  return `${count.toLocaleString()} verse${count === 1 ? '' : 's'}`;
+}
+
 export function formatTranslationLabel(
   meta: Pick<TranslationMeta, 'abbreviation' | 'name'>,
 ): string {
@@ -317,6 +321,31 @@ export function chaptersInTranslation(
 ): number {
   if (!translation) return 0;
   return Object.keys(translation.books[bookId] ?? {}).length;
+}
+
+/** Chapter numbers actually present in a translation, in ascending order. */
+export function getAvailableChapters(
+  translation: BibleTranslation | null,
+  bookId: string,
+): number[] {
+  if (!translation) return [];
+  const chapters = translation.books[bookId] ?? {};
+  return Object.keys(chapters)
+    .map(Number)
+    .filter((n) => Number.isInteger(n) && n >= 1)
+    .sort((a, b) => a - b);
+}
+
+/** Books actually present in a translation, in canon order. */
+export function getTranslationBooks(translation: BibleTranslation | null): BibleBook[] {
+  if (!translation) return [];
+  return BIBLE_BOOKS.filter((book) => {
+    const chapters = translation.books[book.id];
+    if (!chapters) return false;
+    return Object.values(chapters).some((verses) =>
+      verses.some((verse) => typeof verse === 'string' && verse.trim() !== ''),
+    );
+  });
 }
 
 export interface TranslationExportMeta {

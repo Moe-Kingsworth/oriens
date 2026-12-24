@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import type {
   AnimationSettings,
+  BibleLowerThirdSettings,
   FeatureStyleSettings,
   LiveState,
   Note,
   OutputMode,
   Presentation,
+  PresentationMode,
   Slide,
   Speaker,
 } from '../types';
@@ -16,9 +18,18 @@ import { getLiveSync, type SyncStatus } from '../lib/live/sync';
 import { snapshotSlidesForLive } from '../lib/slides/features';
 import { useAppStore } from './appStore';
 
+export interface ActiveBibleLowerThird {
+  /** Frozen slide snapshot (includes dual translation identities). */
+  slide: Slide;
+  /** Frozen Bible lower-third layout settings. */
+  settings: BibleLowerThirdSettings;
+  pageIndex: number;
+  pageTotal: number;
+}
+
 export interface ActiveLowerThird {
   visible: boolean;
-  kind?: 'speaker' | 'note';
+  kind?: 'speaker' | 'note' | 'bible';
   name: string;
   title: string;
   description: string;
@@ -31,10 +42,13 @@ export interface ActiveLowerThird {
   noteStyle?: FeatureStyleSettings;
   noteAnimation?: AnimationSettings;
   noteFormat?: 'lower-third' | 'fullscreen';
+  bible?: ActiveBibleLowerThird;
 }
 
 export interface LiveStore {
   mode: OutputMode;
+  /** Exactly two audience-facing presentation modes: Fullscreen or Lower Third. */
+  presentationMode: PresentationMode;
   queue: Slide[];
   index: number;
   sourceTitle: string;
@@ -52,8 +66,11 @@ export interface LiveStore {
     title: string,
     startIndex?: number,
     presentationId?: string | null,
+    mode?: PresentationMode,
   ) => void;
   presentPresentation: (presentation: Presentation, startIndex?: number) => void;
+  /** Present the current queue in the given audience-facing mode without clearing it. */
+  setPresentationMode: (mode: PresentationMode) => void;
   next: () => void;
   prev: () => void;
   goTo: (index: number) => void;
@@ -70,6 +87,13 @@ export interface LiveStore {
   ) => void;
   /** Show a pastor's note as a lower third (optionally over the current live slide). */
   showNote: (note: Pick<Note, 'heading' | 'text'>, index?: number, total?: number) => void;
+  /** Show a Bible verse as a lower third (replaces any previous live slide/lower third). */
+  showBibleLowerThird: (input: {
+    slide: Slide;
+    settings: BibleLowerThirdSettings;
+    pageIndex?: number;
+    pageTotal?: number;
+  }) => void;
   hideLowerThird: () => void;
   clearLowerThird: () => void;
   refresh: () => void;
@@ -87,6 +111,7 @@ let revision = 0;
 
 function computeState(partial: {
   mode: OutputMode;
+  presentationMode: PresentationMode;
   queue: Slide[];
   index: number;
   sourceTitle: string;
@@ -98,6 +123,7 @@ function computeState(partial: {
   return buildLiveState({
     revision,
     mode: partial.mode,
+    presentationMode: partial.presentationMode,
     slide: partial.queue[partial.index] ?? null,
     index: partial.index,
     total: partial.queue.length,
@@ -118,6 +144,7 @@ function publishLiveState(state: LiveState): void {
 const initialLiveState: LiveState = buildLiveState({
   revision: 0,
   mode: 'hidden',
+  presentationMode: 'fullscreen',
   slide: null,
   index: 0,
   total: 0,
@@ -135,13 +162,21 @@ export const useLiveStore = create<LiveStore>((set, get) => {
     patch: Partial<
       Pick<
         LiveStore,
-        'mode' | 'queue' | 'index' | 'sourceTitle' | 'contentKey' | 'lowerThird' | 'presentationId'
+        | 'mode'
+        | 'presentationMode'
+        | 'queue'
+        | 'index'
+        | 'sourceTitle'
+        | 'contentKey'
+        | 'lowerThird'
+        | 'presentationId'
       >
     >,
   ) => {
     const current = get();
     const next = {
       mode: patch.mode ?? current.mode,
+      presentationMode: patch.presentationMode ?? current.presentationMode,
       queue: patch.queue ?? current.queue,
       index: patch.index ?? current.index,
       sourceTitle: patch.sourceTitle ?? current.sourceTitle,
@@ -157,6 +192,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
 
   return {
     mode: 'hidden',
+    presentationMode: 'fullscreen',
     queue: [],
     index: 0,
     sourceTitle: '',
@@ -166,7 +202,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
     presentationId: null,
     relayConnected: false,
 
-    presentSlides: (slides, title, startIndex = 0, presentationId = null) => {
+    presentSlides: (slides, title, startIndex = 0, presentationId = null, mode) => {
       if (slides.length === 0) return;
       const index = Math.max(0, Math.min(startIndex, slides.length - 1));
       const contentKey = `live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -181,12 +217,23 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         sourceTitle: title,
         contentKey,
         mode: 'live',
+        presentationMode: mode ?? 'fullscreen',
+        // Replacing Live content cleanly removes an active Bible/Note lower third
+        // from another feature so old and new content never stack unintentionally.
+        lowerThird:
+          get().lowerThird.visible && get().lowerThird.kind !== 'speaker'
+            ? { ...EMPTY_LOWER_THIRD }
+            : get().lowerThird,
         presentationId,
       });
     },
 
     presentPresentation: (presentation, startIndex = 0) => {
       get().presentSlides(presentation.slides, presentation.title, startIndex, presentation.id);
+    },
+
+    setPresentationMode: (mode) => {
+      commit({ presentationMode: mode });
     },
 
     next: () => {
@@ -230,12 +277,14 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         sourceTitle: '',
         contentKey: '',
         mode: 'hidden',
+        presentationMode: 'fullscreen',
         presentationId: null,
       }),
     setMode: (mode) => commit({ mode }),
 
     showLowerThird: (speaker) =>
       commit({
+        presentationMode: 'lower-third',
         lowerThird: {
           visible: true,
           kind: 'speaker',
@@ -252,6 +301,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
       const noteStyle = JSON.parse(JSON.stringify(style)) as FeatureStyleSettings;
       const slideNumber = String(index + 1).padStart(2, '0');
       commit({
+        presentationMode: 'lower-third',
         lowerThird: {
           visible: true,
           kind: 'note',
@@ -270,6 +320,40 @@ export const useLiveStore = create<LiveStore>((set, get) => {
       });
     },
 
+    showBibleLowerThird: ({ slide, settings, pageIndex = 0, pageTotal = 1 }) => {
+      if (!slide) return;
+      const snapshotStyle = snapshotSlidesForLive(
+        [slide],
+        useAppStore.getState().data.settings.featureStyles,
+      );
+      const frozenSlide = snapshotStyle[0] ?? slide;
+      const frozenSettings = JSON.parse(JSON.stringify(settings)) as BibleLowerThirdSettings;
+      // A Bible lower third replaces the previous fullscreen presentation content
+      // cleanly, so old slides never linger behind the overlay.
+      commit({
+        mode: 'live',
+        presentationMode: 'lower-third',
+        queue: [],
+        index: 0,
+        sourceTitle: frozenSlide.reference ?? frozenSlide.title ?? 'Scripture',
+        contentKey: `live-lt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        presentationId: null,
+        lowerThird: {
+          visible: true,
+          kind: 'bible',
+          name: frozenSlide.reference ?? '',
+          title: '',
+          description: '',
+          bible: {
+            slide: frozenSlide,
+            settings: frozenSettings,
+            pageIndex,
+            pageTotal,
+          },
+        },
+      });
+    },
+
     hideLowerThird: () => commit({ lowerThird: { ...get().lowerThird, visible: false } }),
 
     clearLowerThird: () => commit({ lowerThird: { ...EMPTY_LOWER_THIRD } }),
@@ -278,6 +362,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
       const current = get();
       const liveState = computeState({
         mode: current.mode,
+        presentationMode: current.presentationMode,
         queue: current.queue,
         index: current.index,
         sourceTitle: current.sourceTitle,

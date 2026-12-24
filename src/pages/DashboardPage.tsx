@@ -48,6 +48,7 @@ export function DashboardPage() {
   const index = useLiveStore((s) => s.index);
   const sourceTitle = useLiveStore((s) => s.sourceTitle);
   const mode = useLiveStore((s) => s.mode);
+  const presentationMode = useLiveStore((s) => s.presentationMode);
   const lowerThird = useLiveStore((s) => s.lowerThird);
   const programmes = useAppStore((s) => s.data.programmes);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
@@ -195,7 +196,8 @@ export function DashboardPage() {
     toast('All broadcast output cleared.');
   };
 
-  const nothingToClear = queue.length === 0 && !lowerThird.visible && !previewing;
+  const nothingToClear =
+    queue.length === 0 && !lowerThird.visible && presentationMode !== 'lower-third' && !previewing;
 
   return (
     <div className="page">
@@ -352,11 +354,36 @@ export function DashboardPage() {
               </div>
             </div>
 
-            <div className={`dock-output-row${lowerThird.visible ? ' live' : ''}`}>
+            <div
+              className={`dock-output-row${lowerThird.visible || presentationMode === 'lower-third' ? ' live' : ''}`}
+            >
               <div className="grow" style={{ minWidth: 0 }}>
-                <small>Lower third</small>
-                <b title={lowerThird.visible ? lowerThird.name : 'Nothing'}>
-                  {lowerThird.visible ? lowerThird.name || 'Speaker' : 'Nothing'}
+                <small>
+                  Lower third
+                  {presentationMode === 'lower-third' ? ' · Lower Third mode' : ''}
+                </small>
+                <b
+                  title={
+                    lowerThird.visible
+                      ? lowerThird.kind === 'bible'
+                        ? (lowerThird.bible?.slide.reference ?? 'Scripture')
+                        : lowerThird.kind === 'note'
+                          ? lowerThird.noteHeading || 'Notes'
+                          : lowerThird.name
+                      : lowerThird.kind === 'bible' && lowerThird.bible
+                        ? (lowerThird.bible.slide.reference ?? 'Scripture')
+                        : lowerThird.kind === 'note'
+                          ? lowerThird.noteHeading || 'Notes'
+                          : 'Nothing'
+                  }
+                >
+                  {lowerThird.visible
+                    ? lowerThird.kind === 'bible'
+                      ? `Scripture · ${lowerThird.bible?.slide.reference ?? ''}`
+                      : lowerThird.kind === 'note'
+                        ? `Notes · ${lowerThird.noteHeading || ''}`
+                        : lowerThird.name || 'Speaker'
+                    : 'Nothing'}
                 </b>
               </div>
               <div className="row-actions">

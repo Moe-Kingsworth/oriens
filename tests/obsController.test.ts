@@ -66,7 +66,15 @@ function defaultCalls(existingSource = false) {
       case 'GetVersion':
         return { obsVersion: '30.2.0', obsWebSocketVersion: '5.4.0', rpcVersion: 1 };
       case 'GetCurrentProgramScene':
-        return { sceneName: 'Main Scene', sceneUuid: 'u1' };
+        return { currentProgramSceneName: 'Main Scene', sceneName: 'Main Scene', sceneUuid: 'u1' };
+      case 'GetStudioModeEnabled':
+        return { studioModeEnabled: false };
+      case 'GetSceneList':
+        return { scenes: [{ sceneName: 'Main Scene' }] };
+      case 'TriggerStudioModeTransition':
+      case 'SetCurrentPreviewScene':
+      case 'CreateScene':
+        return {};
       case 'GetInputSettings':
         if (existingSource) return { inputKind: 'browser_source', inputSettings: {} };
         throw new Error('No source');
@@ -324,5 +332,82 @@ describe('ObsController', () => {
     expect(controller.getSnapshot().error).toBe('Connect to OBS first.');
     expect(await controller.setSourceVisible(true)).toBe(false);
     expect(await controller.refreshSource()).toBe(false);
+  });
+});
+
+describe('OBS Studio Mode Preview source', () => {
+  function studioSetup(studioMode: boolean) {
+    const sockets: FakeSocket[] = [];
+    const controller = new ObsController({
+      createSocket: () => {
+        const socket = new FakeSocket(
+          async () => ({}),
+          async (type) => {
+            if (type === 'GetCurrentProgramScene') return { currentProgramSceneName: 'Main Scene' };
+            if (type === 'GetStudioModeEnabled') return { studioModeEnabled: studioMode };
+            if (type === 'GetCurrentPreviewScene')
+              return { currentPreviewSceneName: 'ORIENS Preview' };
+            if (type === 'GetInputSettings') {
+              throw new Error('No source');
+            }
+            if (type === 'GetSceneItemId') return { sceneItemId: 11 };
+            if (type === 'GetSceneList') return { scenes: [{ sceneName: 'Main Scene' }] };
+            if (type === 'GetVersion') return { obsVersion: '30.2.0' };
+            return {};
+          },
+        );
+        sockets.push(socket);
+        return socket;
+      },
+      onChange: () => undefined,
+    });
+    return { controller, sockets };
+  }
+
+  it('detects Studio Mode and preview source readiness', async () => {
+    const { controller } = studioSetup(true);
+    await controller.connect({
+      ...baseConfig,
+      previewUrl: 'http://127.0.0.1:4173/#/output?view=preview',
+    });
+    expect(controller.getSnapshot().studioModeEnabled).toBe(true);
+  });
+
+  it('creates the preview browser source in a dedicated scene and sets it as OBS Preview when Studio Mode is on', async () => {
+    const { controller, sockets } = studioSetup(true);
+    await controller.connect({
+      ...baseConfig,
+      previewUrl: 'http://127.0.0.1:4173/#/output?view=preview',
+    });
+    const ok = await controller.ensurePreviewSource();
+    expect(ok).toBe(true);
+    const socket = sockets[0];
+    const created = socket.called('CreateInput');
+    expect(created?.data).toMatchObject({
+      sceneName: 'ORIENS Preview',
+      inputName: 'ORIENS Presentation Preview',
+      inputKind: 'browser_source',
+    });
+    expect((created?.data?.inputSettings as Record<string, unknown>).url).toBe(
+      'http://127.0.0.1:4173/#/output?view=preview',
+    );
+    expect(socket.called('SetCurrentPreviewScene')?.data).toMatchObject({
+      sceneName: 'ORIENS Preview',
+    });
+    expect(controller.getSnapshot().previewSourceReady).toBe(true);
+  });
+
+  it('triggers a Studio Mode transition only when Studio Mode is enabled', async () => {
+    const { controller, sockets } = studioSetup(true);
+    await controller.connect(baseConfig);
+    expect(await controller.triggerStudioTransition()).toBe(true);
+    expect(sockets[0].called('TriggerStudioModeTransition')).toBeDefined();
+  });
+
+  it('does not trigger a transition when Studio Mode is disabled', async () => {
+    const { controller, sockets } = studioSetup(false);
+    await controller.connect(baseConfig);
+    await controller.triggerStudioTransition();
+    expect(sockets[0].called('TriggerStudioModeTransition')).toBeUndefined();
   });
 });

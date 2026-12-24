@@ -30,6 +30,7 @@ export function SlidePreview({ slide }: { slide: Slide | null }) {
     revision: 0,
     updatedAt: 0,
     mode: styledSlide ? 'live' : 'hidden',
+    presentationMode: 'fullscreen',
     slide: styledSlide,
     index: 0,
     total: 0,

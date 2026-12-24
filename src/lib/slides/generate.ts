@@ -1,5 +1,7 @@
 import type {
   Announcement,
+  BibleSlideMeta,
+  BibleSlideVerse,
   Hymn,
   PrayerPoint,
   Sermon,
@@ -8,7 +10,8 @@ import type {
   SlideLayout,
   Testimony,
 } from '../../types';
-import { formatReference } from '../bible/books';
+import { BOOKS_BY_ID } from '../bible/books';
+import { formatVerseReferenceLabel } from '../bible/reference';
 import type { VerseText } from '../bible/translations';
 import { newId } from '../id';
 import { chunkLines, chunkText } from '../text';
@@ -181,58 +184,151 @@ export function prayerPointToSlides(
 export interface BiblePassageSlidesInput {
   bookId?: string;
   chapter?: number;
+  /** Optional end chapter for cross-chapter passages. */
+  chapterEnd?: number;
   reference: string;
   verses: VerseText[];
+  /** Per-verse chapter numbers (cross-chapter passages). Defaults to `chapter`. */
+  verseChapters?: number[];
   translationLabel?: string;
+  /** Translation identity preserved in the slide snapshot. */
+  translationId?: string;
+  translationAbbreviation?: string;
+  translationName?: string;
+  /** Optional resolved secondary translation for side-by-side comparison. */
+  dual?: BibleSlideDualInput;
+  /** Maximum scripture lines (verses) per page. Clamped to 1–2. */
+  linesPerPage?: number;
+  /** Legacy character-based splitting limit (used only when linesPerPage is not provided). */
+  maxChars?: number;
+}
+
+export interface BibleDualVerseInput extends VerseText {
+  chapter: number;
+}
+
+export interface BibleSlideDualInput {
+  translationId: string;
+  translationAbbreviation: string;
+  translationName: string;
+  translationLabel: string;
+  /** Verses matched by reference; missing verses are absent (never substituted). */
+  verses: BibleDualVerseInput[];
+  missing: { chapter: number; verse: number }[];
+  /** Notice shown when a matching verse is unavailable in the secondary translation. */
+  notice?: string | null;
 }
 
 /**
- * Group verses into readable slides. Verse ranges are kept intact where
- * possible; a single long verse is split across multiple slides while keeping
- * the same verse reference. Each slide's reference reflects the verses shown.
+ * Group verses into readable presentation pages. Each page shows one or two
+ * scripture lines (configurable, maximum two) and preserves the starting
+ * verse, verse count, raw and rendered text, reference label and translation
+ * identity. A single long verse is split across pages with the same verse
+ * number. When a secondary translation is supplied, its verses are matched by
+ * chapter and verse number — never by page position — and unavailable verses
+ * are reported, never substituted.
  */
 export function biblePassageToSlides(
   input: BiblePassageSlidesInput,
   options: GenerateOptions = {},
 ): Slide[] {
-  const maxChars = options.maxChars ?? DEFAULT_SLIDE_CHARS;
+  const rawLines = Number(input.linesPerPage);
+  const linesPerPage = Number.isFinite(rawLines)
+    ? Math.max(1, Math.min(2, Math.floor(rawLines)))
+    : null;
+  const maxChars = options.maxChars ?? input.maxChars ?? DEFAULT_SLIDE_CHARS;
   const { bookId, chapter, verses, translationLabel } = input;
+  const translationId = input.translationId ?? '';
+  const translationAbbreviation = input.translationAbbreviation ?? '';
+  const translationName = input.translationName ?? '';
   if (verses.length === 0) {
     if (!input.reference.trim()) return [];
     return [
       createSlide('scripture', {
         reference: input.reference.trim(),
         footer: translationLabel,
+        bible: {
+          bookId: bookId ?? '',
+          bookName: bookId ? getBookName(bookId) : '',
+          chapter: chapter ?? 0,
+          chapterEnd: input.chapterEnd ?? chapter ?? 0,
+          verses: [],
+          startVerse: 0,
+          verseCount: 0,
+          rawText: '',
+          renderedText: '',
+          reference: input.reference.trim(),
+          translationId,
+          translationAbbreviation,
+          translationName,
+          translationLabel: translationLabel ?? '',
+        },
       }),
     ];
   }
 
-  const refFor = (first: number, last: number): string => {
-    if (bookId && chapter) return formatReference(bookId, chapter, first, last);
-    return input.reference;
-  };
-
   interface Unit {
+    chapter: number;
     verseNumber: number;
     text: string;
-    ref: string;
+    raw: string;
+    chunkIndex: number;
+    chunkCount: number;
   }
   const units: Unit[] = [];
-  for (const verse of verses) {
+  verses.forEach((verse, index) => {
     const text = verse.text.trim();
-    if (!text) continue;
-    if (text.length > maxChars) {
-      for (const part of chunkText(text, maxChars)) {
+    if (!text) return;
+    const verseChapter = input.verseChapters?.[index] ?? chapter ?? 1;
+    if (linesPerPage !== null) {
+      if (text.length > (options.maxChars ?? DEFAULT_SLIDE_CHARS) * 3) {
+        // Only split exceptionally long verses; ordinary verses never shrink text.
+        const parts = chunkText(text, options.maxChars ?? DEFAULT_SLIDE_CHARS * 3);
+        parts.forEach((part, partIndex) => {
+          units.push({
+            chapter: verseChapter,
+            verseNumber: verse.number,
+            text: part,
+            raw: text,
+            chunkIndex: partIndex,
+            chunkCount: parts.length,
+          });
+        });
+      } else {
         units.push({
+          chapter: verseChapter,
           verseNumber: verse.number,
-          text: part,
-          ref: refFor(verse.number, verse.number),
+          text,
+          raw: text,
+          chunkIndex: 0,
+          chunkCount: 1,
         });
       }
-    } else {
-      units.push({ verseNumber: verse.number, text, ref: refFor(verse.number, verse.number) });
+      return;
     }
-  }
+    if (text.length > maxChars) {
+      const parts = chunkText(text, maxChars);
+      parts.forEach((part, partIndex) => {
+        units.push({
+          chapter: verseChapter,
+          verseNumber: verse.number,
+          text: part,
+          raw: text,
+          chunkIndex: partIndex,
+          chunkCount: parts.length,
+        });
+      });
+    } else {
+      units.push({
+        chapter: verseChapter,
+        verseNumber: verse.number,
+        text,
+        raw: text,
+        chunkIndex: 0,
+        chunkCount: 1,
+      });
+    }
+  });
   if (units.length === 0) return [];
 
   interface Group {
@@ -242,13 +338,45 @@ export function biblePassageToSlides(
   const groups: Group[] = [];
   let current: Group | null = null;
   for (const unit of units) {
-    const sameVerse = current && current.units[0].verseNumber === unit.verseNumber;
+    if (linesPerPage !== null) {
+      if (!current) {
+        current = { units: [unit], length: unit.text.length };
+        groups.push(current);
+        continue;
+      }
+      const currentUnit = current.units[0];
+      const continuingLongVerse =
+        currentUnit.chunkCount > 1 &&
+        currentUnit.chunkIndex + 1 < currentUnit.chunkCount &&
+        unit.verseNumber === currentUnit.verseNumber &&
+        unit.chapter === currentUnit.chapter &&
+        unit.chunkIndex === currentUnit.chunkIndex + 1 &&
+        current.units.length === 1;
+      if (continuingLongVerse) {
+        // A long verse split across several pages keeps the same verse number
+        // and reference on each page.
+        current = { units: [unit], length: unit.text.length };
+        groups.push(current);
+        continue;
+      }
+      if (current.units.length >= linesPerPage) {
+        current = { units: [unit], length: unit.text.length };
+        groups.push(current);
+        continue;
+      }
+      current.units.push(unit);
+      current.length += 1 + unit.text.length;
+      continue;
+    }
+    const sameVerse =
+      current &&
+      current.units[0].verseNumber === unit.verseNumber &&
+      current.units[0].chapter === unit.chapter;
     const projected = current ? current.length + 1 + unit.text.length : unit.text.length;
     if (current && !sameVerse && projected <= maxChars) {
       current.units.push(unit);
       current.length = projected;
     } else if (current && sameVerse && current.units.length === 1 && projected <= maxChars) {
-      // Two chunks of the same long verse can share a slide if small enough.
       current.units.push(unit);
       current.length = projected;
     } else {
@@ -257,21 +385,104 @@ export function biblePassageToSlides(
     }
   }
 
+  const dualLookup = new Map<string, string>();
+  if (input.dual) {
+    for (const verse of input.dual.verses) {
+      const text = verse.text.trim();
+      if (text) dualLookup.set(`${verse.chapter}:${verse.number}`, text);
+    }
+  }
+
   return groups.map((group, groupIndex) => {
-    const firstVerse = group.units[0].verseNumber;
-    const lastVerse = group.units[group.units.length - 1].verseNumber;
-    const reference = refFor(firstVerse, lastVerse);
+    const first = group.units[0];
+    const last = group.units[group.units.length - 1];
+    const pageVerses: BibleSlideVerse[] = [];
+    const seen = new Set<string>();
+    for (const unit of group.units) {
+      const key = `${unit.chapter}:${unit.verseNumber}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      pageVerses.push({ chapter: unit.chapter, verse: unit.verseNumber, text: unit.raw });
+    }
+    const reference = bookId
+      ? formatVerseReferenceLabel(
+          bookId,
+          pageVerses.map((v) => ({ chapter: v.chapter, verse: v.verse })),
+        )
+      : input.reference;
     const body = group.units.map((u) => u.text).join(' ');
     const footerParts: string[] = [];
     if (translationLabel) footerParts.push(translationLabel);
     if (groups.length > 1) footerParts.push(`${groupIndex + 1}/${groups.length}`);
+
+    let dual: BibleSlideMeta['dual'];
+    if (input.dual) {
+      const dualVerses: BibleSlideVerse[] = [];
+      const dualMissing: { chapter: number; verse: number }[] = [];
+      const missingSet = new Set(
+        input.dual.missing.map((entry) => `${entry.chapter}:${entry.verse}`),
+      );
+      const examined = new Set<string>();
+      for (const unit of group.units) {
+        const key = `${unit.chapter}:${unit.verseNumber}`;
+        if (examined.has(key)) continue;
+        examined.add(key);
+        const text = dualLookup.get(key);
+        if (text) {
+          dualVerses.push({ chapter: unit.chapter, verse: unit.verseNumber, text });
+        } else if (missingSet.has(key) || input.dual.verses.length > 0) {
+          dualMissing.push({ chapter: unit.chapter, verse: unit.verseNumber });
+        } else {
+          // The secondary translation is loaded but has no verse with this
+          // reference: report it rather than substituting a neighbouring verse.
+          dualMissing.push({ chapter: unit.chapter, verse: unit.verseNumber });
+        }
+      }
+      const missing = dualMissing.length > 0;
+      dual = {
+        translationId: input.dual.translationId,
+        translationAbbreviation: input.dual.translationAbbreviation,
+        translationName: input.dual.translationName,
+        translationLabel: input.dual.translationLabel,
+        verses: dualVerses,
+        missing: dualMissing,
+        notice: missing
+          ? (input.dual.notice ??
+            `This verse is not available in ${input.dual.translationAbbreviation}.`)
+          : null,
+      };
+    }
+
+    const bible: BibleSlideMeta = {
+      bookId: bookId ?? '',
+      bookName: bookId ? getBookName(bookId) : '',
+      chapter: first.chapter,
+      chapterEnd: last.chapter,
+      verses: pageVerses,
+      startVerse: first.verseNumber,
+      verseCount: pageVerses.length,
+      rawText: pageVerses.map((v) => v.text).join(' '),
+      renderedText: body,
+      reference,
+      translationId,
+      translationAbbreviation,
+      translationName,
+      translationLabel: translationLabel ?? '',
+      dual,
+    };
+
     return createSlide('scripture', {
       reference,
       body,
       footer: footerParts.join(' • ') || undefined,
       source: { kind: 'bible', label: reference },
+      bible,
     });
   });
+}
+
+function getBookName(bookId: string): string {
+  return BOOKS_BY_ID[bookId]?.name ?? bookId;
 }
 
 /* ------------------------------ Announcements ----------------------------- */

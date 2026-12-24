@@ -5,6 +5,8 @@ export interface RelayEndpoint {
   wsUrl: string;
   /** HTTP base URL used for the media cache, e.g. http://127.0.0.1:4173 */
   httpBase: string;
+  /** Optional path prefix before /live (e.g. "/oriens"). */
+  pathname?: string;
 }
 
 /**
@@ -36,6 +38,7 @@ export function normalizeRelayUrl(input: string | null | undefined): RelayEndpoi
     input: input.trim(),
     wsUrl: `${protocol}//${parsed.host}${pathname}/live`,
     httpBase: `${httpProtocol}//${parsed.host}${pathname}`,
+    pathname: pathname || '',
   };
 }
 

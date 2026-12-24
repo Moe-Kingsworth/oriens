@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { ObsSettings } from '../types';
 import { ObsController, type ObsSnapshot } from '../lib/obs/controller';
 import { createObsSocket } from '../lib/obs/obsSocket';
-import { getOutputUrl } from '../lib/output';
+import { getOutputUrl, getPreviewOutputUrl } from '../lib/output';
 import { useAppStore } from './appStore';
 
 export { getOutputUrl };
@@ -11,6 +11,8 @@ interface ObsStore extends ObsSnapshot {
   connect: (settings?: ObsSettings) => Promise<void>;
   disconnect: () => Promise<void>;
   ensureSource: (visible?: boolean) => Promise<boolean>;
+  ensurePreviewSource: () => Promise<boolean>;
+  triggerStudioTransition: () => Promise<boolean>;
   setSourceVisible: (visible: boolean) => Promise<boolean>;
   refreshSource: () => Promise<boolean>;
   clearMessage: () => void;
@@ -37,6 +39,9 @@ export const useObsStore = create<ObsStore>((set) => ({
   obsVersion: null,
   sourceReady: false,
   sourceVisible: null,
+  studioModeEnabled: null,
+  previewSceneName: null,
+  previewSourceReady: false,
   lastMessage: null,
 
   connect: async (settings) => {
@@ -46,6 +51,7 @@ export const useObsStore = create<ObsStore>((set) => ({
     await getController().connect({
       ...obs,
       outputUrl: getOutputUrl(data.settings.relayUrl),
+      previewUrl: getPreviewOutputUrl(data.settings.relayUrl),
       width: display.width,
       height: display.height,
     });
@@ -59,11 +65,25 @@ export const useObsStore = create<ObsStore>((set) => ({
     const { data } = useAppStore.getState();
     getController().setOutputInfo({
       outputUrl: getOutputUrl(data.settings.relayUrl),
+      previewUrl: getPreviewOutputUrl(data.settings.relayUrl),
       width: data.settings.display.width,
       height: data.settings.display.height,
     });
     return getController().ensureSource(visible);
   },
+
+  ensurePreviewSource: async () => {
+    const { data } = useAppStore.getState();
+    getController().setOutputInfo({
+      outputUrl: getOutputUrl(data.settings.relayUrl),
+      previewUrl: getPreviewOutputUrl(data.settings.relayUrl),
+      width: data.settings.display.width,
+      height: data.settings.display.height,
+    });
+    return getController().ensurePreviewSource();
+  },
+
+  triggerStudioTransition: async () => getController().triggerStudioTransition(),
 
   setSourceVisible: async (visible) => {
     return getController().setSourceVisible(visible);

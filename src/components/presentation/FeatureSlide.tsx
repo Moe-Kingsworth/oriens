@@ -192,10 +192,34 @@ function PrayerBody({ slide, style }: { slide: Slide; style: FeatureStyleSetting
 }
 
 function BibleBody({ slide, style }: { slide: Slide; style: FeatureStyleSettings }) {
-  const reference = slide.reference ? (
-    <ReferenceBadge text={slide.reference} style={style} className="ref-bible-reference" />
+  const meta = slide.bible;
+  const showBookName = style.bibleShowBookName ?? true;
+  const showReference = style.bibleShowReference ?? true;
+  const showTranslation = style.bibleShowTranslation ?? true;
+  let referenceText = '';
+  if (meta) {
+    const bookPrefix = `${meta.bookName} `;
+    let remainder = slide.reference ?? '';
+    if (meta.bookName && remainder.startsWith(bookPrefix)) {
+      remainder = remainder.slice(bookPrefix.length);
+    }
+    const parts: string[] = [];
+    if (showBookName && meta.bookName) parts.push(meta.bookName);
+    if (showReference) parts.push(remainder);
+    referenceText = parts.filter(Boolean).join(' ');
+  } else if (showReference) {
+    referenceText = slide.reference ?? '';
+  }
+  const footerParts = (slide.footer ?? '').split(' • ').filter(Boolean);
+  const footerText =
+    footerParts.length > 0
+      ? (showTranslation ? footerParts : footerParts.slice(1)).join(' • ')
+      : '';
+  const reference = referenceText ? (
+    <ReferenceBadge text={referenceText} style={style} className="ref-bible-reference" />
   ) : null;
   const above = style.referencePosition === 'top';
+  const dual = meta?.dual;
   return (
     <div className="ref-bible">
       {slide.kicker && <span className="ref-lb">{slide.kicker}</span>}
@@ -204,7 +228,26 @@ function BibleBody({ slide, style }: { slide: Slide; style: FeatureStyleSettings
         <div className={cx('ref-bible-body', `ref-align-${style.textAlign}`)}>{slide.body}</div>
       )}
       {!above && reference}
-      {slide.footer && <div className="ref-bible-footer">{slide.footer}</div>}
+      {dual && (
+        <div className="ref-bible-dual">
+          <div className="ref-bible-dual-head">
+            <span className="ref-bible-dual-label">{dual.translationLabel}</span>
+          </div>
+          {dual.verses.length > 0 ? (
+            <div className="ref-bible-dual-text">
+              {dual.verses.map((verse) => (
+                <span key={`${verse.chapter}:${verse.verse}`}>{verse.text}</span>
+              ))}
+            </div>
+          ) : (
+            <div className="ref-bible-dual-missing">{dual.notice}</div>
+          )}
+          {dual.verses.length > 0 && dual.missing.length > 0 && dual.notice && (
+            <div className="ref-bible-dual-missing ref-bible-dual-partial">{dual.notice}</div>
+          )}
+        </div>
+      )}
+      {footerText && <div className="ref-bible-footer">{footerText}</div>}
     </div>
   );
 }

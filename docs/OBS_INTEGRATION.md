@@ -130,6 +130,37 @@ resolves media from IndexedDB first and falls back to the relay.
 - If the server restarts, refresh the operator page or present the content again; media is
   re-pushed automatically after the relay reconnects.
 
+## Independent Preview and Live (OBS Studio Mode)
+
+ORIENS keeps **Preview** and **Live** as completely independent channels:
+
+- **Live** (`#/output`) is the broadcast output. It only changes when the operator explicitly
+  presses **Send to Live** (Take Live) or uses the Live transport controls.
+- **Preview** (`#/output?view=preview`) is a separate audience-facing renderer for the prepared
+  content. Selecting a passage, pressing Enter in a reference field, changing settings or clearing
+  Preview never modifies Live.
+
+To check the **actual OBS Studio Preview** before taking content Live:
+
+1. Enable **Studio Mode** in OBS Studio (it has its own Preview and Program panes).
+2. In ORIENS → **Settings → OBS Studio**, click **Add / update OBS Preview source**. ORIENS
+   creates a dedicated scene (default `ORIENS Preview`) containing a Browser Source named
+   `<source name> Preview` pointed at `#/output?view=preview`, and sets that scene as OBS's current
+   Preview scene.
+3. In any production panel press **OBS Preview** to publish the prepared content to the Preview
+   channel. Check OBS Studio's Preview pane.
+4. Press **Send to Live** to update the Live channel. OBS's own Preview/Program transition remains
+   under your control.
+
+Without OBS Studio Mode, Preview and Live can still be checked as separate browser outputs:
+`#/output` (Live) and `#/output?view=preview` (Preview).
+
+For Bible passages there are exactly two audience-facing presentation modes: **Fullscreen** and
+**Lower Third**. Lower Third mode renders a transparent overlay (for OBS compositing over cameras
+and scenes) with configurable width, vertical anchoring, alignment, corner radius, independent
+scripture/reference typography, wrapping with automatic height, and background options. Scripture
+text is never automatically shrunk to fit.
+
 ## Troubleshooting
 
 | Symptom                                           | Things to check                                                                                                                       |

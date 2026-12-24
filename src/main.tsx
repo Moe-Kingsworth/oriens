@@ -7,6 +7,7 @@ import { getCurrentPath } from './lib/router';
 import { flushPersist, initApp, useAppStore } from './store/appStore';
 import { initBibleStore } from './store/bibleStore';
 import { initLive } from './store/liveStore';
+import { initPreviewChannelBridge } from './lib/live/previewBridge';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('ORIENS root element was not found.');
@@ -41,6 +42,7 @@ if (isOutput) {
   initApp()
     .then(() => {
       initLive();
+      initPreviewChannelBridge();
       initBibleStore();
       const uiTheme = useAppStore.getState().data.settings.uiTheme;
       document.documentElement.dataset.uiTheme = uiTheme;

@@ -77,7 +77,14 @@ export function PresentationStage({
         }}
       >
         <div
-          className={cx('stage-canvas', `stage-mode-${state.mode}`)}
+          className={cx(
+            'stage-canvas',
+            `stage-mode-${state.mode}`,
+            (state.presentationMode ?? 'fullscreen') === 'lower-third' &&
+              !state.slide &&
+              'stage-canvas-lower-third',
+          )}
+          data-presentation={state.presentationMode ?? 'fullscreen'}
           style={
             {
               width: display.width,

@@ -1015,9 +1015,18 @@ export function SettingsPage() {
                             : 'Not connected'}
                     </span>
                     {obs.status === 'connected' && (
-                      <Badge tone={obs.sourceReady ? 'green' : 'neutral'}>
-                        {obs.sourceReady ? 'Source ready' : 'No source yet'}
-                      </Badge>
+                      <>
+                        <Badge tone={obs.sourceReady ? 'green' : 'neutral'}>
+                          {obs.sourceReady ? 'Source ready' : 'No source yet'}
+                        </Badge>
+                        {obs.studioModeEnabled && (
+                          <Badge tone={obs.previewSourceReady ? 'green' : 'gold'}>
+                            {obs.previewSourceReady
+                              ? 'OBS Preview ready'
+                              : 'OBS Preview not set up'}
+                          </Badge>
+                        )}
+                      </>
                     )}
                   </div>
                   {obs.error && <Notice tone="error">{obs.error}</Notice>}
@@ -1041,6 +1050,14 @@ export function SettingsPage() {
                       onClick={() => void obs.ensureSource(true)}
                     >
                       Add / update browser source
+                    </Button>
+                    <Button
+                      icon="monitor"
+                      disabled={obs.status !== 'connected'}
+                      title="Create the separate Preview browser source and show it in OBS Studio Preview (Studio Mode)"
+                      onClick={() => void obs.ensurePreviewSource()}
+                    >
+                      Add / update OBS Preview source
                     </Button>
                     <Button
                       icon="eye"
