@@ -54,6 +54,7 @@ type SettingsTab =
   | 'hymns'
   | 'notes'
   | 'testimony'
+  | 'choir'
   | 'pastor'
   | 'animations'
   | 'obs'
@@ -145,9 +146,11 @@ export function SettingsPage() {
               ? 'notes'
               : tab === 'testimony'
                 ? 'testimony'
-                : tab === 'animations'
-                  ? animationFeature
-                  : null;
+                : tab === 'choir'
+                  ? 'choir'
+                  : tab === 'animations'
+                    ? animationFeature
+                    : null;
 
   const settingsPreviewState = useMemo(() => {
     if (!activeFeature) return previewState;
@@ -370,6 +373,7 @@ export function SettingsPage() {
                 { value: 'hymns', label: 'Hymns' },
                 { value: 'notes', label: 'Notes' },
                 { value: 'testimony', label: 'Testimony' },
+                { value: 'choir', label: 'Choir Lyrics' },
                 { value: 'pastor', label: 'Pastor Card' },
                 { value: 'animations', label: 'Animations' },
                 { value: 'obs', label: 'OBS output' },
@@ -754,6 +758,8 @@ export function SettingsPage() {
           {tab === 'notes' && <FeatureStyleEditor key="notes" feature="notes" />}
 
           {tab === 'testimony' && <FeatureStyleEditor key="testimony" feature="testimony" />}
+
+          {tab === 'choir' && <FeatureStyleEditor key="choir" feature="choir" />}
 
           {tab === 'pastor' && <PastorCardSettings />}
 

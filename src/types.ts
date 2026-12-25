@@ -8,7 +8,8 @@ export type ID = string;
 
 /* ---------------------------- Feature customization ----------------------- */
 
-export type FeatureKey = 'bible' | 'prayers' | 'announcements' | 'hymns' | 'notes' | 'testimony';
+export type FeatureKey =
+  'bible' | 'prayers' | 'announcements' | 'hymns' | 'notes' | 'testimony' | 'choir';
 
 export type AnimationType =
   | 'none'
@@ -38,6 +39,22 @@ export type ReferenceHighlightStyle = 'pill' | 'box' | 'underline' | 'bar' | 'ta
 
 /** Exactly two audience-facing OBS presentation modes are supported. */
 export type PresentationMode = 'fullscreen' | 'lower-third';
+
+/** Independently styled Notes content sections. */
+export type NoteSectionName = 'heading' | 'notes' | 'references';
+
+export interface NoteSectionStyle {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  lineHeight: number;
+  letterSpacing: number;
+  textAlign: HorizontalAlign;
+  textColor: string;
+  textTransform: FeatureTextTransform;
+}
+
+export type NoteSectionStyles = Record<NoteSectionName, NoteSectionStyle>;
 
 /**
  * Independent presentation customization for each production feature.
@@ -116,6 +133,9 @@ export interface FeatureStyleSettings {
   lowerThirdPadding: number;
   lowerThirdRadius: number;
 
+  /* Notes independent section styles (Heading / Notes / Scriptural References) */
+  noteSections?: NoteSectionStyles;
+
   /* Animation */
   animation: AnimationSettings;
 }
@@ -133,6 +153,8 @@ export interface Note {
   id: ID;
   heading: string;
   text: string;
+  /** Scriptural references displayed in the Notes Scriptural References section. */
+  references?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -142,6 +164,8 @@ export interface Prayer {
   title: string;
   /** Prayer text written by the operator. */
   text: string;
+  /** Optional explicit parts; each part becomes its own presentation slide. */
+  parts?: string[];
   /** Scripture reference shown alongside the prayer. */
   reference: string;
   /** Bible text for the reference. */
@@ -152,6 +176,13 @@ export interface Prayer {
 
 /* ----------------------------- Library items ----------------------------- */
 
+export interface HymnSection {
+  id: ID;
+  /** Section label such as "Verse 1", "Refrain", "Chorus" or "Bridge". */
+  label: string;
+  text: string;
+}
+
 export interface Hymn {
   id: ID;
   title: string;
@@ -159,8 +190,20 @@ export interface Hymn {
   composer: string;
   verses: string[];
   refrain: string;
+  /** Structured lyric sections (verses, choruses, refrains, bridges) when available. */
+  sections?: HymnSection[];
   tags: string[];
   collection: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Dedicated manual line-by-line choir lyrics presentation set. */
+export interface ChoirLyrics {
+  id: ID;
+  title: string;
+  /** Each line is a separate presentation unit shown one at a time. */
+  lines: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -202,6 +245,10 @@ export interface Announcement {
   bgVariant?: 1 | 2 | 3 | 4 | 5;
   /** Optional schedule/detail rows (reference: `.its2` / `.it2`). */
   items?: AnnouncementItem[];
+  /** Optional explicit announcement parts; each part becomes its own slide. */
+  parts?: string[];
+  /** Scrolling text used for urgent announcements in the ticker. */
+  scrollText?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -475,6 +522,10 @@ export interface Slide {
   subtitle?: string;
   /** Bible passage metadata (verses, translation identities, dual comparison). */
   bible?: BibleSlideMeta;
+  /** Scriptural references list (Notes Scriptural References section). */
+  references?: string[];
+  /** Part position for multi-part content (Prayers, Announcements, Hymns/Songs). */
+  part?: { index: number; total: number };
   /** Hymn presentation metadata. */
   hymn?: {
     frame: 'title' | 'verse' | 'refrain';
@@ -656,8 +707,8 @@ export interface LiveBibleLowerThird {
 
 export interface LiveLowerThird {
   visible: boolean;
-  /** Speaker card (default), pastor's note, or Bible scripture lower third. */
-  kind?: 'speaker' | 'note' | 'bible';
+  /** Speaker card (default), pastor's note, Bible scripture or generic feature lower third. */
+  kind?: 'speaker' | 'note' | 'bible' | 'feature';
   name: string;
   title: string;
   description: string;
@@ -671,6 +722,9 @@ export interface LiveLowerThird {
   noteStyle?: FeatureStyleSettings;
   noteAnimation?: AnimationSettings;
   noteFormat?: 'lower-third' | 'fullscreen';
+  noteReferences?: string[];
+  /** Generic feature lower third (Prayers, Announcements, Hymns, Choir Lyrics). */
+  featureSlide?: { slide: Slide; feature: FeatureKey };
   /* Bible lower-third fields */
   bible?: LiveBibleLowerThird;
   options: LowerThirdOptions;
@@ -758,6 +812,8 @@ export interface AppData {
   prayers: Prayer[];
   /** Notes shown as lower thirds. */
   notes: Note[];
+  /** Dedicated manual line-by-line choir lyrics sets. */
+  choirLyrics: ChoirLyrics[];
   announcements: Announcement[];
   speakers: Speaker[];
   sermons: Sermon[];

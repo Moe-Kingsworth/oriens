@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Hymn } from '../types';
 import { hymnToFeatureSlides } from '../lib/slides/features';
+import { buildImportedRecord, type HymnImportDraft } from '../lib/import/contentImport';
+import { ImportDialog } from '../components/import/ImportDialog';
 import {
   exportHymnCollection,
   parseHymnCollection,
@@ -47,6 +49,7 @@ export function HymnsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Hymn | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const [docImportOpen, setDocImportOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchWrapRef = useRef<HTMLDivElement>(null);
 
@@ -334,7 +337,10 @@ export function HymnsPage() {
               New hymn
             </Button>
             <Button icon="upload" onClick={() => fileInputRef.current?.click()}>
-              Import
+              Import JSON
+            </Button>
+            <Button icon="upload" onClick={() => setDocImportOpen(true)}>
+              Import (.docx / .txt)
             </Button>
             <Button icon="download" onClick={handleExport}>
               Export ({filtered.length})
@@ -660,6 +666,80 @@ export function HymnsPage() {
               </Field>
             </div>
 
+            {Array.isArray(selected.sections) && selected.sections.length > 0 && (
+              <div>
+                <div className="row-between" style={{ marginBottom: 8 }}>
+                  <span className="section-label" style={{ marginBottom: 0 }}>
+                    Lyric sections ({selected.sections.length})
+                  </span>
+                  <Button
+                    size="sm"
+                    icon="plus"
+                    onClick={() =>
+                      updateSelected({
+                        sections: [
+                          ...(selected.sections ?? []),
+                          {
+                            id: `sec_${Date.now()}`,
+                            label: `Verse ${(selected.sections ?? []).length + 1}`,
+                            text: '',
+                          },
+                        ],
+                      })
+                    }
+                  >
+                    Add section
+                  </Button>
+                </div>
+                <div className="col col-gap-sm">
+                  {(selected.sections ?? []).map((section, index) => (
+                    <div key={section.id} className="row-start">
+                      <Input
+                        value={section.label}
+                        aria-label={`Section ${index + 1} label`}
+                        style={{ maxWidth: 130 }}
+                        onChange={(e) =>
+                          updateSelected({
+                            sections: (selected.sections ?? []).map((item) =>
+                              item.id === section.id ? { ...item, label: e.target.value } : item,
+                            ),
+                          })
+                        }
+                      />
+                      <Textarea
+                        rows={3}
+                        value={section.text}
+                        aria-label={`Section ${index + 1} lyrics`}
+                        onChange={(e) =>
+                          updateSelected({
+                            sections: (selected.sections ?? []).map((item) =>
+                              item.id === section.id ? { ...item, text: e.target.value } : item,
+                            ),
+                          })
+                        }
+                      />
+                      <IconButton
+                        icon="trash"
+                        label={`Delete section ${index + 1}`}
+                        variant="danger"
+                        onClick={() =>
+                          updateSelected({
+                            sections: (selected.sections ?? []).filter(
+                              (item) => item.id !== section.id,
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+                <p className="tiny dim" style={{ marginTop: 6 }}>
+                  Structured sections keep the exact order written (Verse 1, Refrain, Chorus, Bridge
+                  …). Each section becomes its own presentation slide with a part indicator (3/6).
+                </p>
+              </div>
+            )}
+
             <div>
               <div className="row-between" style={{ marginBottom: 8 }}>
                 <span className="section-label" style={{ marginBottom: 0 }}>
@@ -726,6 +806,34 @@ export function HymnsPage() {
           </div>
         )}
       </Modal>
+
+      <ImportDialog
+        open={docImportOpen}
+        kind="hymns"
+        title="Import hymns (.docx or .txt)"
+        onClose={() => setDocImportOpen(false)}
+        existing={{ hymns }}
+        onImport={(drafts: HymnImportDraft[]) => {
+          const store = useAppStore.getState();
+          let saved = 0;
+          for (const draft of drafts) {
+            const payload = buildImportedRecord('hymns', draft);
+            store.addHymn({
+              title: payload.title ?? 'Untitled Hymn',
+              author: payload.author ?? '',
+              composer: payload.composer ?? '',
+              verses: payload.verses ?? [],
+              refrain: payload.refrain ?? '',
+              sections: payload.sections,
+              tags: [],
+              collection: payload.collection ?? 'Imported',
+            });
+            saved += 1;
+          }
+          toast(`Imported ${saved} hymn${saved === 1 ? '' : 's'}.`, 'success');
+          return saved;
+        }}
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

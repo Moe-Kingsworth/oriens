@@ -7,6 +7,8 @@ import { canvasHeightPct, canvasHeightPx, canvasWidthPct } from '../../lib/lower
 import { FeatureBackground } from './FeatureBackground';
 import { BibleLowerThird } from './BibleLowerThird';
 import { MediaVisual } from './MediaVisual';
+import { FeatureSlide } from './FeatureSlide';
+import { defaultNoteSectionStyles } from '../../lib/features';
 
 /** Initials shown in the round photo frame when no photograph is available. */
 function initials(name: string): string {
@@ -52,6 +54,8 @@ function NoteLowerThird({
   );
   const layout = style.lowerThirdLayout ?? 'bar';
   const horizontal = style.lowerThirdHorizontal ?? 'left';
+  const sections = style.noteSections ?? defaultNoteSectionStyles();
+  const references = lowerThird.noteReferences ?? [];
 
   const vars = {
     '--feature-body-font': style.fontFamily,
@@ -102,9 +106,57 @@ function NoteLowerThird({
       >
         <FeatureBackground style={style} mediaTypes={mediaTypes} kind="note-panel" />
         <div className="note-lt-content">
-          <span className="ref-lb">Notes</span>
-          {heading && <div className="note-lt-heading">{heading}</div>}
-          {text && <div className="note-lt-text">{text}</div>}
+          {heading && (
+            <div
+              className="note-lt-heading"
+              style={{
+                fontFamily: sections.heading.fontFamily,
+                fontSize: `${sections.heading.fontSize}px`,
+                fontWeight: sections.heading.fontWeight,
+                lineHeight: sections.heading.lineHeight,
+                letterSpacing: `${sections.heading.letterSpacing}em`,
+                textAlign: sections.heading.textAlign,
+                color: sections.heading.textColor,
+                textTransform: sections.heading.textTransform,
+              }}
+            >
+              {heading}
+            </div>
+          )}
+          {text && (
+            <div
+              className="note-lt-text"
+              style={{
+                fontFamily: sections.notes.fontFamily,
+                fontSize: `${sections.notes.fontSize}px`,
+                fontWeight: sections.notes.fontWeight,
+                lineHeight: sections.notes.lineHeight,
+                letterSpacing: `${sections.notes.letterSpacing}em`,
+                textAlign: sections.notes.textAlign,
+                color: sections.notes.textColor,
+                textTransform: sections.notes.textTransform,
+              }}
+            >
+              {text}
+            </div>
+          )}
+          {references.length > 0 && (
+            <div
+              className="note-lt-references"
+              style={{
+                fontFamily: sections.references.fontFamily,
+                fontSize: `${sections.references.fontSize}px`,
+                fontWeight: 700,
+                lineHeight: sections.references.lineHeight,
+                letterSpacing: `${sections.references.letterSpacing}em`,
+                textAlign: sections.references.textAlign,
+                color: sections.references.textColor,
+                textTransform: sections.references.textTransform,
+              }}
+            >
+              {references.join(' · ')}
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -131,6 +183,24 @@ export function LowerThird({ lowerThird, mediaTypes = {} }: LowerThirdProps) {
   }
   if (lowerThird.kind === 'bible' && lowerThird.bible) {
     return <BibleLowerThird bible={lowerThird.bible} mediaTypes={mediaTypes} />;
+  }
+  if (lowerThird.kind === 'feature' && lowerThird.featureSlide) {
+    const { slide, feature } = lowerThird.featureSlide;
+    const style = slide.featureStyle;
+    if (!style) return null;
+    return (
+      <div className="lower-third feature-lower-third" role="presentation">
+        <div className="feature-lt-panel">
+          <FeatureSlide
+            slide={slide}
+            feature={feature}
+            style={style}
+            mediaTypes={mediaTypes}
+            disableAnimation={false}
+          />
+        </div>
+      </div>
+    );
   }
   const hasPhoto = options.showPhoto && Boolean(lowerThird.photoMediaId);
   const showPhoto = options.showPhoto && Boolean(lowerThird.name.trim() || lowerThird.photoMediaId);

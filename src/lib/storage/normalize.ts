@@ -2,6 +2,8 @@ import type {
   Announcement,
   AppData,
   AppSettings,
+  ChoirLyrics,
+  Hymn,
   Note,
   Prayer,
   PresentationTheme,
@@ -113,6 +115,9 @@ export function normalizeAppData(raw: unknown): AppData {
       id: item.id,
       title: item.title ?? '',
       text: item.text ?? '',
+      parts: Array.isArray(item.parts)
+        ? item.parts.filter((part) => typeof part === 'string')
+        : undefined,
       reference: item.reference ?? '',
       scriptureText: item.scriptureText ?? '',
       createdAt: item.createdAt ?? '',
@@ -124,6 +129,7 @@ export function normalizeAppData(raw: unknown): AppData {
         id: point.id,
         title: point.title ?? '',
         text: point.description ?? '',
+        parts: undefined,
         reference: point.reference ?? '',
         scriptureText: point.scriptureText ?? '',
         createdAt: '',
@@ -136,6 +142,9 @@ export function normalizeAppData(raw: unknown): AppData {
     id: note.id,
     heading: note.heading ?? '',
     text: note.text ?? '',
+    references: Array.isArray(note.references)
+      ? note.references.filter((ref) => typeof ref === 'string')
+      : undefined,
     createdAt: note.createdAt ?? '',
     updatedAt: note.updatedAt ?? '',
   }));
@@ -147,6 +156,34 @@ export function normalizeAppData(raw: unknown): AppData {
     slideType: ann.slideType ?? undefined,
     bgVariant: ann.bgVariant ?? undefined,
     items: Array.isArray(ann.items) ? ann.items : undefined,
+    parts: Array.isArray(ann.parts)
+      ? ann.parts.filter((part) => typeof part === 'string')
+      : undefined,
+    scrollText: typeof ann.scrollText === 'string' ? ann.scrollText : undefined,
+  }));
+
+  const hymns: Hymn[] = arrayOr(input.hymns, base.hymns).map((hymn) => ({
+    ...hymn,
+    sections: Array.isArray(hymn.sections)
+      ? hymn.sections
+          .filter(
+            (section) =>
+              section && typeof section === 'object' && typeof section.label === 'string',
+          )
+          .map((section, index) => ({
+            id: section.id || `sec-${index}`,
+            label: section.label ?? '',
+            text: section.text ?? '',
+          }))
+      : undefined,
+  }));
+
+  const choirLyrics: ChoirLyrics[] = arrayOr(input.choirLyrics, []).map((item) => ({
+    id: item.id,
+    title: item.title ?? '',
+    lines: Array.isArray(item.lines) ? item.lines.filter((line) => typeof line === 'string') : [],
+    createdAt: item.createdAt ?? '',
+    updatedAt: item.updatedAt ?? '',
   }));
 
   const testimonies = arrayOr(input.testimonies, []).map((testimony) => ({
@@ -158,10 +195,11 @@ export function normalizeAppData(raw: unknown): AppData {
 
   return {
     schemaVersion: 1,
-    hymns: arrayOr(input.hymns, base.hymns),
+    hymns,
     prayerCategories: legacyCategories,
     prayers,
     notes,
+    choirLyrics,
     announcements,
     speakers: arrayOr(input.speakers, []),
     sermons: arrayOr(input.sermons, []),

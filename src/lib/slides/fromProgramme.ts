@@ -4,7 +4,7 @@ import { DEFAULT_TRANSLATION_ID } from '../bible/bundled';
 import { parseReference } from '../bible/books';
 import { formatTranslationLabel, getPassage } from '../bible/translations';
 import {
-  announcementToFeatureSlide,
+  announcementsToFeatureSlides,
   biblePassageToFeatureSlides,
   hymnToFeatureSlides,
   prayerToFeatureSlides,
@@ -103,7 +103,7 @@ export async function slidesForProgrammeItem(
       const announcement = data.announcements.find((a) => a.id === item.refId);
       if (!announcement) return [];
       const index = data.announcements.findIndex((a) => a.id === announcement.id);
-      return [announcementToFeatureSlide(announcement, index >= 0 ? index : 0)];
+      return announcementsToFeatureSlides([announcement], index >= 0 ? index : 0);
     }
     case 'testimony': {
       const testimony = data.testimonies.find((t) => t.id === item.refId);

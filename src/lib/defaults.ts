@@ -362,6 +362,7 @@ export function defaultData(): AppData {
     prayerCategories: defaultPrayerCategories(),
     prayers: [],
     notes: [],
+    choirLyrics: [],
     announcements: [],
     speakers: [],
     sermons: [],

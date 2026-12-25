@@ -28,10 +28,11 @@ output in a browser window or an OBS Studio Browser Source.
   announcements, testimonies, speakers and the ticker can be reordered (drag-and-drop or arrows),
   then prepared and published to OBS Studio Preview. OBS Studio's native Studio Mode transition
   controls when content goes from Preview to Program; ORIENS never triggers that transition.
-- **Prayers** — a flat prayer list with title, prayer text, Bible reference and scripture text
-  (no forced categories, no CHOP schedules or date ranges). Create, edit, duplicate, reorder,
-  delete and search; long prayers split into readable slides, each previewed before publishing to
-  OBS Studio Preview.
+- **Prayers** — a flat prayer list with title, prayer text, optional explicit prayer parts, Bible
+  reference and scripture text (no forced categories, no CHOP schedules or date ranges). Create,
+  edit, duplicate, reorder, delete and search; long or multi-part prayers split into readable
+  slides with an outlined part indicator (1/4, 2/4 …) at the bottom-right. Operator-controlled
+  part navigation; import .docx/.txt; published to OBS Studio Preview only.
 - **Bible & scripture** — all 66 books with **13 bundled public-domain translations including the
   King James Version as the default**, working offline. Vertical book autocomplete from the first
   three letters, a horizontal book strip, and a keyboard-driven reference workflow: choose the
@@ -46,14 +47,24 @@ output in a browser window or an OBS Studio Browser Source.
   `KJV · King James Version`). Each translation displays its name, abbreviation, source,
   copyright/licence and availability (`Bundled · offline` or `Imported`), plus any territorial or
   trademark notices. Churches can still import additional translations as JSON or text files.
-- **Hymns & choir ministration** — add/edit/delete/search hymns, multiple verses and optional
-  refrain, verse selection, slide-by-slide lyrics, title slides with credits, collections/tags,
-  import/export of hymn collections and worship/choir sets (present a set or save it as a
-  presentation). Five clearly labelled public-domain hymns are included as a starter library.
-- **Announcements & ticker** — create/edit/delete announcements with dates, expiry dates, images
-  and an urgent flag; prepare announcements in OBS Studio Preview; add them to a programme; and
-  run an independent scrolling ticker with custom text, urgent announcements, colours, speed, font
-  size, opacity and position that updates in Preview without interrupting the current slide.
+- **Hymns & Songs** — add/edit/delete/search hymns, multiple verses and optional refrain plus
+  structured lyric sections (Verse 1, Chorus, Refrain, Bridge … kept in written order), verse
+  selection, slide-by-slide lyrics with a part indicator (3/6), title slides with credits,
+  collections/tags, import/export of hymn collections and .docx/.txt import, and worship/choir
+  sets (prepare a set or save it as a presentation). Five clearly labelled public-domain hymns are
+  included as a starter library.
+- **Choir Lyrics** — a dedicated manual line-by-line lyric workspace separate from Hymns/Songs:
+  one lyric line per presentation step, explicit **Previous line** / **Next line** controls, and
+  line selection. No automatic progression, no scrolling, no auto-cycling and no part-number
+  indicator. Uses the shared OBS Studio Preview infrastructure and Fullscreen/Lower Third modes.
+  Supports .docx/.txt import that preserves every line break.
+- **Announcements & urgent scrolling text** — create/edit/delete announcements with dates, expiry
+  dates, images, optional explicit announcement parts (part indicator 2/5 only for multi-part
+  announcements), urgent flag and urgent scrolling text integrated into the urgent announcement
+  behaviour. Scrolling text is part of urgent announcements (not a disconnected standalone
+  feature); the independent ticker combines urgent announcements' scrolling text with optional
+  custom text. Colours, speed, font size, opacity and position are configurable; update Preview
+  without interrupting the current slide. Supports .docx/.txt import.
 - **Speakers & lower thirds** — speaker photos from upload or the media library, name, ministerial
   title, description, independent show/hide toggles for every element, presets (pastor name only,
   photograph only, name and title, photo/name/title), and three layout styles (bar, card, minimal).
@@ -62,14 +73,16 @@ output in a browser window or an OBS Studio Browser Source.
   positioning, offsets, internal padding and spacing, image size/fit/position/radius/shape, and name
   and title font size/weight/colour/alignment/line spacing, with an immediate live visual preview.
   Sizing is canvas-relative and identical in Preview and the OBS output at every resolution.
-- **Sermon notes** — formatted notes with lightweight markdown (`**bold**`, `*italic*`,
-  `# heading`, `- bullet`), automatic Bible-reference detection coloured separately (configurable),
-  per-section selection, and multi-slide splitting with formatting preserved.
-- **Notes** — the pastor’s notes presented as clean lower thirds by default (with an optional
-  fullscreen format), replacing the old Pastor’s Title feature. Create, edit, duplicate, reorder,
-  delete and search notes; preview first and publish to OBS Studio Preview. Independently
-  configurable typography, background, layout, positioning and animation in **Settings → Notes**,
-  with the outlined slide number.
+- **Notes (with consolidated Sermon notes)** — consolidated home for service notes and useful
+  Sermon Notes functionality. Each note contains exactly four sections: **Heading**, **Notes**,
+  **Scriptural References** and **Independent styles** (each section has its own font, size,
+  weight, line height, spacing, alignment, colour and transformation; editing one section never
+  alters another). Notes are presented as lower thirds by default with an optional fullscreen
+  format, outlined slide number, and the shared OBS Preview-only workflow. Sermon notes (markdown
+  formatting, automatic Bible-reference detection, per-section selection, multi-slide splitting,
+  add to programme) are available inside Notes as the **Sermon notes** tab, with existing Sermon
+  records preserved; the standalone Sermon Notes navigation item remains during Phase 2. Notes
+  support .docx/.txt import preserving heading, notes and references.
 - **Testimony** — a separate fullscreen production feature with an optional title, testifier’s
   name, content, scripture reference and image. Testimonies split into readable numbered slides,
   support individual slide selection, Preview/OBS Preview controls, search, duplicate, reorder and delete,
@@ -93,8 +106,8 @@ output in a browser window or an OBS Studio Browser Source.
   and stays open until explicitly closed, listing all six production features (Bible, Prayers,
   Announcements, Hymns, Notes, Testimony).
 - **Global appearance, feature settings, presets & Light Mode** — a dedicated Settings page with
-  sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Pastor
-  Card, Animations and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
+  sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Choir
+  Lyrics, Pastor Card, Animations and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
   opacity, blur, positioning, scaling, overlay, video speed/loop), layout, outlined slide number,
   reference highlighting and animation are configured independently. Saved presets include Sunday
   Service, Midweek Service, CHOP, Special Programme and Custom, and can be created, renamed,
@@ -181,6 +194,17 @@ sources nested in Program groups), never blanks, hides, clears or replaces Progr
 never triggers the Preview-to-Program Studio Mode transition. OBS Studio alone controls that
 transition. OBS is optional. Full details and troubleshooting are in
 [docs/OBS_INTEGRATION.md](docs/OBS_INTEGRATION.md).
+
+## Content import (Phase 2)
+
+Notes, Prayers, Announcements, Hymns/Songs and Choir Lyrics accept **.docx** (Word) and **.txt**
+uploads. The import dialog reads the file, parses the workspace structure (Note heading / notes /
+references; Prayer parts and scripture; Announcement parts, detail rows and urgent scrolling text;
+Hymn verses, choruses and section labels in written order; Choir Lyrics one line per row), shows a
+preview for inspection and correction, validates each item and saves only after confirmation.
+Existing records are never overwritten or discarded: conflicts with existing titles are reported
+and imported items are added as new records with fresh IDs. Reading or parsing failures show a
+clear message and leave the workspace unchanged.
 
 ## Preview keyboard shortcuts
 
@@ -286,7 +310,7 @@ src/
     importExport       Backup and hymn collection import/export
   store/               Zustand stores (app data, live state, Bible translation, OBS, UI toasts)
   components/          Reusable UI, app shell, presentation stage (slide/lower third/ticker)
-  pages/               Dashboard, Programme, Presentations, Bible, Hymns, Prayer,
+  pages/               Dashboard, Programme, Presentations, Bible, Hymns, Choir Lyrics, Prayer,
                        Announcements, Speakers, Sermon Notes, Testimonies, Media, Settings, Output
 public/translations/   Bundled offline Bible translation JSON files + SOURCES.md
 scripts/               build-bundled-translations.mjs (verifiable download/extraction pipeline)
@@ -309,6 +333,8 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
   (connection, reconnect/back-off, source creation/update, visibility, refresh) against a fake OBS
   socket, the live relay WebSocket protocol and media cache, OBS Preview scene safety (including
   native Studio Mode Preview/Program swaps and refusal when scene assignments cannot be verified),
+  Phase 2 workspace behaviour (Notes sections and styles, Prayer/Announcement/Hymn part numbers,
+  urgent scrolling text, manual Choir Lyrics, .docx/.txt import parsing and validation),
   and slide rendering (including testimony privacy).
 
 ## Known limitations

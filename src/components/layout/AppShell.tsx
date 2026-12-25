@@ -41,7 +41,8 @@ const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
     label: 'Libraries',
     items: [
       { to: '/bible', label: 'Bible', short: 'Bible', icon: 'book' },
-      { to: '/hymns', label: 'Hymns & Choir', short: 'Hymns', icon: 'music' },
+      { to: '/hymns', label: 'Hymns & Songs', short: 'Hymns', icon: 'music' },
+      { to: '/choir-lyrics', label: 'Choir Lyrics', short: 'Choir', icon: 'mic' },
       { to: '/prayer', label: 'Prayer & Intercession', short: 'Prayer', icon: 'pray' },
       {
         to: '/announcements',
@@ -69,6 +70,7 @@ const QUICK_FEATURES: NavEntry[] = [
   { to: '/prayer', label: 'Prayers', short: 'Prayers', icon: 'pray' },
   { to: '/announcements', label: 'Announcements', short: 'Announcements', icon: 'megaphone' },
   { to: '/hymns', label: 'Hymns', short: 'Hymns', icon: 'music' },
+  { to: '/choir-lyrics', label: 'Choir Lyrics', short: 'Choir', icon: 'mic' },
   { to: '/notes', label: 'Notes', short: 'Notes', icon: 'notes' },
   { to: '/testimonies', label: 'Testimony', short: 'Testimony', icon: 'heart' },
 ];
@@ -88,6 +90,7 @@ const ROUTE_FEATURE: Record<string, FeatureKey> = {
   '/prayer': 'prayers',
   '/announcements': 'announcements',
   '/hymns': 'hymns',
+  '/choir-lyrics': 'choir',
   '/notes': 'notes',
   '/testimonies': 'testimony',
 };
@@ -97,7 +100,8 @@ const ROUTE_TITLES: Record<string, string> = {
   '/programme': 'Service Programme',
   '/presentations': 'Presentations',
   '/bible': 'Bible & Scripture',
-  '/hymns': 'Hymns & Choir Ministration',
+  '/hymns': 'Hymns & Songs',
+  '/choir-lyrics': 'Choir Lyrics',
   '/prayer': 'Prayer Points & Intercessions',
   '/announcements': 'Announcements & Ticker',
   '/notes': 'Notes',

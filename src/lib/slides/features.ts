@@ -1,8 +1,10 @@
 import type {
   Announcement,
+  ChoirLyrics,
   FeatureKey,
   FeatureStyleSettings,
   Hymn,
+  HymnSection,
   Note,
   Prayer,
   Slide,
@@ -31,6 +33,36 @@ export function numberSlides(slides: Slide[]): Slide[] {
   return slides.map((slide, index) => withNumber(slide, index));
 }
 
+/** Assign part indicators (n/N) to multi-part content. Single-part content gets none. */
+export function withPartIndicators(slides: Slide[]): Slide[] {
+  if (slides.length <= 1) return slides.map((slide) => ({ ...slide, part: undefined }));
+  return slides.map((slide, index) => ({
+    ...slide,
+    part: { index: index + 1, total: slides.length },
+  }));
+}
+
+/** Normalised, ordered lyric sections for a hymn (structured sections or legacy verses/refrain). */
+export function hymnSectionsFor(hymn: Hymn): HymnSection[] {
+  if (Array.isArray(hymn.sections) && hymn.sections.length > 0) {
+    return hymn.sections.filter((section) => section.text.trim() || section.label.trim());
+  }
+  const sections: HymnSection[] = [];
+  const hasRefrain = Boolean(hymn.refrain.trim());
+  hymn.verses.forEach((verse, index) => {
+    if (verse.trim()) {
+      sections.push({ id: `${hymn.id}-v${index + 1}`, label: `Verse ${index + 1}`, text: verse });
+    }
+    if (index === 0 && hasRefrain) {
+      sections.push({ id: `${hymn.id}-r`, label: 'Refrain', text: hymn.refrain });
+    }
+  });
+  if (sections.length === 0 && hasRefrain) {
+    sections.push({ id: `${hymn.id}-r`, label: 'Refrain', text: hymn.refrain });
+  }
+  return sections;
+}
+
 /* --------------------------------- Hymns --------------------------------- */
 
 export interface FeatureHymnOptions {
@@ -48,7 +80,10 @@ export interface FeatureHymnOptions {
 export function hymnToFeatureSlides(hymn: Hymn, options: FeatureHymnOptions = {}): Slide[] {
   const includeTitle = options.includeTitleSlide ?? true;
   const includeRefrain = options.includeRefrain ?? true;
-  const hasRefrain = includeRefrain && Boolean(hymn.refrain.trim());
+  const structured = Array.isArray(hymn.sections) && hymn.sections.length > 0;
+  const hasRefrain = structured
+    ? hymn.sections!.some((section) => /^(refrain|chorus)/i.test(section.label.trim()))
+    : Boolean(hymn.refrain.trim());
   const hymnNumber = options.hymnNumber;
   const source = { kind: 'hymn', refId: hymn.id, label: hymn.title };
   const slides: Slide[] = [];
@@ -71,6 +106,41 @@ export function hymnToFeatureSlides(hymn: Hymn, options: FeatureHymnOptions = {}
     );
   }
 
+  if (structured) {
+    const sections = hymn.sections!;
+    const selected =
+      options.verses !== undefined
+        ? options.verses
+            .filter((i) => i >= 0 && i < sections.length)
+            .map((i) => sections[i])
+            .filter(Boolean)
+        : sections;
+    let verseCounter = 0;
+    for (const section of selected) {
+      const isRefrain = /^(refrain|chorus)/i.test(section.label.trim());
+      if (isRefrain && !includeRefrain) continue;
+      const verseMatch = section.label.match(/^verse\s*(\d+)/i);
+      if (!isRefrain) verseCounter += 1;
+      slides.push(
+        createSlide('hymn', {
+          feature: 'hymns',
+          kicker: hymn.title,
+          body: section.text,
+          footer: section.label || (isRefrain ? 'Refrain' : `Verse ${verseCounter}`),
+          source,
+          hymn: {
+            frame: isRefrain ? 'refrain' : 'verse',
+            verseNumber: verseMatch ? Number(verseMatch[1]) : verseCounter,
+            hymnNumber,
+            hasRefrain,
+          },
+        }),
+      );
+    }
+    return withPartIndicators(numberSlides(slides));
+  }
+
+  const refrain = includeRefrain && hymn.refrain.trim();
   const verseIndices =
     options.verses !== undefined
       ? options.verses.filter((i) => i >= 0 && i < hymn.verses.length)
@@ -88,12 +158,12 @@ export function hymnToFeatureSlides(hymn: Hymn, options: FeatureHymnOptions = {}
           frame: 'verse',
           verseNumber: verseIndex + 1,
           hymnNumber,
-          hasRefrain,
+          hasRefrain: Boolean(refrain),
         },
       }),
     );
     // The refrain follows Verse 1 (reference presentation order).
-    if (position === 0 && hasRefrain) {
+    if (position === 0 && refrain) {
       slides.push(
         createSlide('hymn', {
           feature: 'hymns',
@@ -101,13 +171,13 @@ export function hymnToFeatureSlides(hymn: Hymn, options: FeatureHymnOptions = {}
           body: hymn.refrain,
           footer: 'Refrain',
           source,
-          hymn: { frame: 'refrain', hymnNumber, hasRefrain },
+          hymn: { frame: 'refrain', hymnNumber, hasRefrain: true },
         }),
       );
     }
   });
 
-  if (slides.length === 0 && hasRefrain) {
+  if (slides.length === 0 && refrain) {
     slides.push(
       createSlide('hymn', {
         feature: 'hymns',
@@ -115,12 +185,12 @@ export function hymnToFeatureSlides(hymn: Hymn, options: FeatureHymnOptions = {}
         body: hymn.refrain,
         footer: 'Refrain',
         source,
-        hymn: { frame: 'refrain', hymnNumber, hasRefrain },
+        hymn: { frame: 'refrain', hymnNumber, hasRefrain: true },
       }),
     );
   }
 
-  return numberSlides(slides);
+  return withPartIndicators(numberSlides(slides));
 }
 
 /* -------------------------------- Prayers -------------------------------- */
@@ -138,24 +208,31 @@ export function prayerToSlide(prayer: Prayer): Slide {
 }
 
 /**
- * Split long prayer text into readable presentation slides. Short prayers
- * stay on a single slide; long ones continue across slides with the title
- * repeated for context.
+ * Split a prayer into its presentation parts (explicit parts or natural chunks
+ * of the prayer text). Short prayers stay on a single slide; multi-part
+ * prayers receive part indicators (1/4, 2/4 …).
  */
 export function prayerToFeatureSlides(prayer: Prayer, maxChars = 380): Slide[] {
-  const chunks = chunkText(prayer.text, maxChars);
-  if (chunks.length <= 1) return [prayerToSlide(prayer)];
-  return chunks.map((chunk, index) =>
+  const explicitParts = (prayer.parts ?? []).map((part) => part.trim()).filter(Boolean);
+  const chunks = explicitParts.length > 0 ? explicitParts : chunkText(prayer.text, maxChars);
+  if (chunks.length <= 1) {
+    const body = chunks[0] ?? prayer.text;
+    return [prayerToSlide({ ...prayer, text: body, parts: undefined })].map((slide) => ({
+      ...slide,
+      part: undefined,
+    }));
+  }
+  const slides = chunks.map((chunk, index) =>
     createSlide('prayer', {
       feature: 'prayers',
       title: prayer.title,
       body: chunk,
       reference: index === chunks.length - 1 ? prayer.reference : undefined,
       scripture: index === chunks.length - 1 ? prayer.scriptureText : undefined,
-      footer: `${index + 1}/${chunks.length}`,
       source: { kind: 'prayer', refId: prayer.id, label: prayer.title },
     }),
   );
+  return withPartIndicators(slides);
 }
 
 export function prayersToSlides(prayers: Prayer[]): Slide[] {
@@ -202,8 +279,40 @@ export function announcementToFeatureSlide(announcement: Announcement, index = 0
   });
 }
 
-export function announcementsToFeatureSlides(announcements: Announcement[]): Slide[] {
-  return announcements.map((ann, index) => announcementToFeatureSlide(ann, index));
+/** Expand one announcement into its parts/slides (single-part announcements produce one slide). */
+export function announcementToFeatureSlides(announcement: Announcement, index = 0): Slide[] {
+  const explicitParts = (announcement.parts ?? []).map((part) => part.trim()).filter(Boolean);
+  if (explicitParts.length > 1) {
+    const slides = explicitParts.map((part, partIndex) =>
+      createSlide('announcement', {
+        id: `slide-ann-${announcement.id}-${partIndex + 1}`,
+        feature: 'announcements',
+        kicker: announcement.label?.trim() || 'Announcement',
+        title: partIndex === 0 ? announcement.title : undefined,
+        body: part,
+        items: partIndex === 0 ? announcement.items?.map((item) => ({ ...item })) : undefined,
+        subtitle: partIndex === explicitParts.length - 1 ? announcement.subtitle : undefined,
+        mediaId: partIndex === 0 ? announcement.imageMediaId : undefined,
+        bgVariant: defaultBgVariant(announcement),
+        slideType: partIndex === 0 ? (announcement.slideType ?? 'content') : 'content',
+        slideNumber: padSlideNumber(index),
+        source: { kind: 'announcement', refId: announcement.id, label: announcement.title },
+      }),
+    );
+    return withPartIndicators(numberSlides(slides));
+  }
+  const single = announcementToFeatureSlide(
+    explicitParts.length === 1 ? { ...announcement, description: explicitParts[0] } : announcement,
+    index,
+  );
+  return [{ ...single, part: undefined }];
+}
+
+export function announcementsToFeatureSlides(
+  announcements: Announcement[],
+  baseIndex = 0,
+): Slide[] {
+  return announcements.flatMap((ann, index) => announcementToFeatureSlides(ann, baseIndex + index));
 }
 
 /* ---------------------------------- Notes --------------------------------- */
@@ -212,9 +321,9 @@ export function noteToFullscreenSlide(note: Note, index = 0, total = 0): Slide {
   return createSlide('content', {
     id: `slide-note-${note.id}`,
     feature: 'notes',
-    kicker: 'Notes',
     title: note.heading,
     body: note.text,
+    references: note.references ? [...note.references] : undefined,
     slideNumber: padSlideNumber(index),
     source: { kind: 'notes', refId: note.id, label: note.heading || 'Notes' },
     notes: total > 0 ? `${index + 1}/${total}` : undefined,
@@ -223,6 +332,22 @@ export function noteToFullscreenSlide(note: Note, index = 0, total = 0): Slide {
 
 export function notesToFullscreenSlides(notes: Note[]): Slide[] {
   return notes.map((note, index) => noteToFullscreenSlide(note, index, notes.length));
+}
+
+/* ------------------------------ Choir lyrics ------------------------------ */
+
+/** Dedicated manual line-by-line choir lyrics: one slide per lyric line, no part numbering. */
+export function choirLyricsToSlides(choir: ChoirLyrics): Slide[] {
+  return choir.lines
+    .filter((line) => line.trim().length > 0)
+    .map((line, index) =>
+      createSlide('content', {
+        id: `slide-choir-${choir.id}-${index}`,
+        feature: 'choir',
+        body: line.trim(),
+        source: { kind: 'choir', refId: choir.id, label: choir.title || 'Choir Lyrics' },
+      }),
+    );
 }
 
 /* ------------------------------- Testimony ------------------------------- */
@@ -299,6 +424,7 @@ function featureForLayout(slide: Slide): FeatureKey | undefined {
     default:
       if (slide.source?.kind === 'testimony') return 'testimony';
       if (slide.source?.kind === 'notes') return 'notes';
+      if (slide.source?.kind === 'choir') return 'choir';
       return undefined;
   }
 }

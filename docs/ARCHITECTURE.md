@@ -110,6 +110,17 @@ unavailable, the app falls back to an in-memory repository and shows a clear not
   `obs-websocket-js`.
 - `lib/importExport.ts`: full backup (data + optional inline media ≤ 20 MB + translations),
   hymn collections and data-URL helpers.
+- `lib/import/contentImport.ts`: Phase 2 document import (no dependencies). Reads `.docx`
+  archives directly (ZIP central directory + `word/document.xml` via `DecompressionStream`) and
+  `.txt` files, parses workspace-specific structure (Notes heading/notes/scriptural references;
+  Prayers parts and scripture; Announcements parts, detail rows and urgent scrolling text; Hymns
+  verses/choruses/section labels; Choir Lyrics one line per row), detects title conflicts and
+  validates drafts before saving. Imported records always receive fresh IDs; existing data is
+  never overwritten.
+- `lib/slides/features.ts`: Phase 2 additions — `withPartIndicators()` assigns `part: {index,
+total}` to multi-part Prayers/Announcements/Hymns/Songs (never Notes or Choir Lyrics);
+  `hymnSectionsFor()` supports structured Hymn `sections`; `announcementToFeatureSlides()` expands
+  multi-part announcements; `choirLyricsToSlides()` produces one slide per lyric line.
 - `lib/mediaLibrary.ts`: validation, category inference, content hashing (SHA-256 with fallback),
   deduplication and stored-blob lifecycle.
 
@@ -154,7 +165,12 @@ live store, so theme/ticker/lower-third edits appear on the output immediately.
 - `src/store/` — `appStore` (data + persistence), `liveStore` (queue/navigation/mode/lower third
   and publishing), `bibleStore` (active translation cache), `obsStore`, `uiStore` (toasts).
 - `src/components/presentation/` — `PresentationStage`, `SlideRenderer`, `LowerThird`, `Ticker`,
-  `MediaVisual`, `SlidePreview`.
+  `MediaVisual`, `SlidePreview`. `LowerThird` supports speaker cards, Notes (with independent
+  section styles and Scriptural References), Bible scripture and a generic feature lower third
+  (`featureSlide`) used by Prayers, Announcements, Hymns/Songs and Choir Lyrics.
+- `src/components/notes/SermonNotesPanel.tsx` — consolidated Sermon Notes workflow used by both
+  the Notes workspace (Sermon notes tab) and the standalone Sermon Notes workspace during Phase 2.
+- `src/components/import/ImportDialog.tsx` — shared import preview/edit/validate/confirm dialog.
 - `src/components/layout/AppShell.tsx` — compact OBS dock header (pill tab navigation,
   live/output/OBS status chips), global keyboard shortcuts, skip link.
 - `src/pages/` — one page per module plus `OutputPage`.

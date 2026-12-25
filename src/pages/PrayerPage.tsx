@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Prayer } from '../types';
-import { prayerToSlide, prayersToSlides } from '../lib/slides/features';
+import { prayerToFeatureSlides, prayerToSlide, prayersToSlides } from '../lib/slides/features';
+import { buildImportedRecord, type PrayerImportDraft } from '../lib/import/contentImport';
+import { ImportDialog } from '../components/import/ImportDialog';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
 import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
+  Badge,
   Button,
   Card,
   ConfirmDialog,
@@ -14,6 +17,7 @@ import {
   IconButton,
   Input,
   Modal,
+  Notice,
   PageHeader,
   SearchInput,
   Textarea,
@@ -21,7 +25,21 @@ import {
 import { PreviewPanel } from '../components/presentation/PreviewPanel';
 import { SlidePreview } from '../components/presentation/SlidePreview';
 
-const EMPTY_DRAFT = { title: '', text: '', reference: '', scriptureText: '' };
+interface PrayerDraft {
+  title: string;
+  text: string;
+  parts: string[];
+  reference: string;
+  scriptureText: string;
+}
+
+const EMPTY_DRAFT: PrayerDraft = {
+  title: '',
+  text: '',
+  parts: [],
+  reference: '',
+  scriptureText: '',
+};
 
 export function PrayerPage() {
   const prayers = useAppStore((s) => s.data.prayers);
@@ -32,8 +50,9 @@ export function PrayerPage() {
   const [selectedId, setSelectedId] = useState<string | null>(prayers[0]?.id ?? null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [draft, setDraft] = useState<PrayerDraft>(EMPTY_DRAFT);
   const [deleteTarget, setDeleteTarget] = useState<Prayer | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -65,6 +84,18 @@ export function PrayerPage() {
       }),
     [draft, editingId],
   );
+
+  const draftParts = draft.parts.map((part) => part.trim()).filter(Boolean);
+  const draftPartCount =
+    draftParts.length > 0
+      ? draftParts.length
+      : prayerToFeatureSlides({
+          ...draft,
+          id: 'draft',
+          parts: undefined,
+          createdAt: '',
+          updatedAt: '',
+        }).length;
 
   const sendQueueToPreview = (startIndex = 0, queue: Prayer[] = filtered) => {
     if (queue.length === 0) return;
@@ -110,6 +141,7 @@ export function PrayerPage() {
     setDraft({
       title: prayer.title,
       text: prayer.text,
+      parts: prayer.parts ? [...prayer.parts] : [],
       reference: prayer.reference,
       scriptureText: prayer.scriptureText,
     });
@@ -121,13 +153,24 @@ export function PrayerPage() {
       toast('Enter a prayer title, prayer text or scripture reference first.', 'error');
       return;
     }
+    const parts = draft.parts.map((part) => part.trim()).filter(Boolean);
+    const payload: Partial<Prayer> = {
+      title: draft.title,
+      text: parts.length > 0 ? parts.join('\n\n') : draft.text,
+      parts: parts.length > 1 ? parts : undefined,
+      reference: draft.reference,
+      scriptureText: draft.scriptureText,
+    };
     const store = useAppStore.getState();
     let saved: Prayer | null = null;
     if (editingId) {
-      store.updatePrayer(editingId, draft);
+      store.updatePrayer(editingId, payload);
       saved = useAppStore.getState().data.prayers.find((p) => p.id === editingId) ?? null;
     } else {
-      saved = store.addPrayer({ ...draft, title: draft.title.trim() || 'Prayer Point' });
+      saved = store.addPrayer({
+        ...payload,
+        title: draft.title.trim() || 'Prayer Point',
+      });
     }
     setEditorOpen(false);
     if (saved) {
@@ -189,6 +232,45 @@ export function PrayerPage() {
     toast('Prayer deleted.');
   };
 
+  /** Show the currently prepared part for the selected prayer (operator stays in control). */
+  const previewPartInfo = (prayer: Prayer) => {
+    const preview = usePreviewStore.getState();
+    if (preview.feature !== 'prayers' || preview.slides.length === 0) return null;
+    const active = preview.slides[preview.index];
+    if (!active || active.source?.refId !== prayer.id) return null;
+    const part = active.part;
+    if (!part) return null;
+    return (
+      <div className="row-wrap" style={{ marginTop: 4 }}>
+        <Badge tone="gold">
+          Preview part {part.index}/{part.total}
+        </Badge>
+        <Button
+          size="sm"
+          icon="chevronLeft"
+          disabled={preview.index === 0}
+          onClick={() => {
+            usePreviewStore.getState().prev();
+            syncPreviewToChannel();
+          }}
+        >
+          Previous part
+        </Button>
+        <Button
+          size="sm"
+          icon="chevronRight"
+          disabled={preview.index >= preview.slides.length - 1}
+          onClick={() => {
+            usePreviewStore.getState().next();
+            syncPreviewToChannel();
+          }}
+        >
+          Next part
+        </Button>
+      </div>
+    );
+  };
+
   const addToProgramme = (prayer: Prayer) => {
     if (!activeProgrammeId || !programmes.some((p) => p.id === activeProgrammeId)) {
       toast('Select an active programme first in Service Programme or on the Dashboard.', 'error');
@@ -215,6 +297,9 @@ export function PrayerPage() {
               onClick={() => sendQueueToPreview(0)}
             >
               Send all to Preview
+            </Button>
+            <Button icon="upload" onClick={() => setImportOpen(true)}>
+              Import (.docx / .txt)
             </Button>
             <Button variant="primary" icon="plus" onClick={openNewPrayer}>
               New prayer
@@ -273,6 +358,11 @@ export function PrayerPage() {
                           {prayer.text || prayer.scriptureText || 'No prayer text yet'}
                         </span>
                         {prayer.reference && <span className="tiny gold">{prayer.reference}</span>}
+                        {prayerToFeatureSlides(prayer).length > 1 && (
+                          <span className="tiny dim">
+                            {prayerToFeatureSlides(prayer).length} parts
+                          </span>
+                        )}
                       </span>
                     </button>
                     <div className="production-item-actions">
@@ -398,6 +488,7 @@ export function PrayerPage() {
                     {selected.scriptureText && <q>{selected.scriptureText}</q>}
                   </div>
                 )}
+                {previewPartInfo(selected)}
                 {selectedIndex >= 0 && (
                   <span className="tiny dim">
                     Slide {selectedIndex + 1} of {filtered.length} in the current list
@@ -443,6 +534,31 @@ export function PrayerPage() {
                 placeholder="Write the prayer point in the words the congregation should pray."
               />
             </Field>
+            <Field
+              label="Prayer parts (optional)"
+              hint="Leave blank to split automatically. Separate each part with a blank line; multi-part prayers show a 1/4, 2/4 … part indicator at the bottom-right."
+            >
+              <Textarea
+                rows={4}
+                aria-label="Prayer parts"
+                value={draft.parts.join('\n\n')}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    parts: e.target.value
+                      .split(/\n\s*\n/)
+                      .map((part) => part.trim())
+                      .filter(Boolean),
+                  }))
+                }
+                placeholder="Part 1 …\n\nPart 2 …\n\nPart 3 …"
+              />
+            </Field>
+            <Notice tone="info">
+              {draftPartCount > 1
+                ? `This prayer will be presented in ${draftPartCount} parts with a part indicator (1/${draftPartCount} … ${draftPartCount}/${draftPartCount}). Navigation is always operator-controlled.`
+                : 'Single-part prayer: no part indicator is shown.'}
+            </Notice>
             <div className="form-grid">
               <Field label="Scripture reference">
                 <Input
@@ -469,6 +585,31 @@ export function PrayerPage() {
           </div>
         </div>
       </Modal>
+
+      <ImportDialog
+        open={importOpen}
+        kind="prayers"
+        title="Import prayers (.docx or .txt)"
+        onClose={() => setImportOpen(false)}
+        existing={{ prayers }}
+        onImport={(drafts: PrayerImportDraft[]) => {
+          const store = useAppStore.getState();
+          let saved = 0;
+          for (const draft of drafts) {
+            const payload = buildImportedRecord('prayers', draft);
+            store.addPrayer({
+              title: payload.title ?? 'Prayer Point',
+              text: payload.text ?? '',
+              parts: payload.parts,
+              reference: payload.reference ?? '',
+              scriptureText: payload.scriptureText ?? '',
+            });
+            saved += 1;
+          }
+          toast(`Imported ${saved} prayer${saved === 1 ? '' : 's'}.`, 'success');
+          return saved;
+        }}
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

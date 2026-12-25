@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Announcement, AnnouncementItem } from '../types';
 import { announcementToFeatureSlide, announcementsToFeatureSlides } from '../lib/slides/features';
+import { buildImportedRecord, type AnnouncementImportDraft } from '../lib/import/contentImport';
+import { ImportDialog } from '../components/import/ImportDialog';
 import { computeTickerText } from '../lib/live/buildLiveState';
 import { formatDate, todayIso } from '../lib/id';
 import { importMediaFile } from '../lib/mediaLibrary';
@@ -59,6 +61,7 @@ export function AnnouncementsPage() {
   const [search, setSearch] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<Announcement | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const today = todayIso();
@@ -85,14 +88,35 @@ export function AnnouncementsPage() {
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'announcements' || preview.slides.length === 0) return;
-    const updated = preview.slides.map((slide, index) => {
+    const deckIds: string[] = [];
+    for (const slide of preview.slides) {
       const refId = slide.source?.refId;
-      const ann = announcements.find((a) => a.id === refId);
-      if (!ann) return slide;
-      const fresh = announcementToFeatureSlide(ann, index);
-      return { ...fresh, slideNumber: slide.slideNumber };
+      if (refId && !deckIds.includes(refId)) deckIds.push(refId);
+    }
+    const activeSlide = preview.slides[preview.index];
+    const activeRefId = activeSlide?.source?.refId;
+    let activeOffset = 0;
+    if (activeRefId) {
+      for (let i = 0; i < preview.index; i += 1) {
+        if (preview.slides[i]?.source?.refId === activeRefId) activeOffset += 1;
+      }
+    }
+    const lists = deckIds.map((id) => {
+      const ann = announcements.find((a) => a.id === id);
+      return ann ? announcementsToFeatureSlides([ann]) : [];
     });
-    usePreviewStore.getState().updateSlides(updated);
+    const nextSlides = lists.flat();
+    if (nextSlides.length === 0) return;
+    let nextIndex = Math.min(preview.index, nextSlides.length - 1);
+    if (activeRefId && deckIds.includes(activeRefId)) {
+      const refIndex = deckIds.indexOf(activeRefId);
+      let base = 0;
+      for (let i = 0; i < refIndex; i += 1) base += lists[i].length;
+      const maxLocal = Math.max(0, lists[refIndex].length - 1);
+      nextIndex = Math.min(base + Math.min(activeOffset, maxLocal), nextSlides.length - 1);
+    }
+    usePreviewStore.getState().updateSlides(nextSlides);
+    usePreviewStore.getState().goTo(nextIndex);
     syncPreviewToChannel();
   }, [announcements]);
 
@@ -113,12 +137,15 @@ export function AnnouncementsPage() {
       return;
     }
     const slides = announcementsToFeatureSlides(ordered);
-    const startIndex = startId
-      ? Math.max(
-          0,
-          ordered.findIndex((a) => a.id === startId),
-        )
-      : 0;
+    let startIndex = 0;
+    if (startId) {
+      const targetIndex = ordered.findIndex((a) => a.id === startId);
+      if (targetIndex > 0) {
+        startIndex = ordered
+          .slice(0, targetIndex)
+          .reduce((sum, a) => sum + announcementsToFeatureSlides([a]).length, 0);
+      }
+    }
     preparePreview({
       slides,
       title: 'Announcements',
@@ -195,6 +222,43 @@ export function AnnouncementsPage() {
     }
   };
 
+  /** Urgent announcements contribute their scrolling text to the ticker. */
+  const urgentScrollText = (ann: Announcement) => (ann.scrollText ?? '').trim() || ann.title.trim();
+
+  const sendUrgentScrollingToPreview = () => {
+    const urgent = announcements.filter((a) => a.urgent);
+    if (urgent.length === 0) {
+      toast('Mark at least one announcement as urgent first.', 'error');
+      return;
+    }
+    const lines = urgent.map((ann) => urgentScrollText(ann)).filter(Boolean);
+    const slide = announcementToFeatureSlide(
+      {
+        id: 'urgent-scroll',
+        title: 'Urgent Announcements',
+        description: lines.join('\n'),
+        label: 'Urgent',
+        slideType: 'content',
+        bgVariant: 3,
+        date: '',
+        expiryDate: '',
+        urgent: true,
+        createdAt: '',
+        updatedAt: '',
+      },
+      0,
+    );
+    preparePreview({
+      slides: [
+        { ...slide, source: { kind: 'announcement', refId: 'urgent-scroll', label: 'Urgent' } },
+      ],
+      title: 'Urgent Announcements',
+      feature: 'announcements',
+      index: 0,
+    });
+    toast('Urgent scrolling announcement prepared in OBS Preview.');
+  };
+
   const addToProgramme = (ann: Announcement) => {
     if (!activeProgrammeId || !programmes.some((p) => p.id === activeProgrammeId)) {
       toast('Select an active programme first (Programme page or Dashboard).', 'error');
@@ -222,9 +286,17 @@ export function AnnouncementsPage() {
         title="Announcements"
         subtitle="Present each announcement as a slide in the reference bulletin style, prepared in Preview and published to OBS Studio Preview."
         actions={
-          <Button variant="primary" icon="plus" onClick={handleNew}>
-            New announcement
-          </Button>
+          <>
+            <Button icon="upload" onClick={() => setImportOpen(true)}>
+              Import (.docx / .txt)
+            </Button>
+            <Button icon="radio" onClick={sendUrgentScrollingToPreview}>
+              Urgent scrolling preview
+            </Button>
+            <Button variant="primary" icon="plus" onClick={handleNew}>
+              New announcement
+            </Button>
+          </>
         }
       />
 
@@ -461,7 +533,12 @@ export function AnnouncementsPage() {
                         aria-label={`Preview slide ${index + 1}: ${ann.title || 'Announcement'}`}
                       >
                         <span className="stage-frame slide-preview-thumb">
-                          <SlidePreview slide={announcementToFeatureSlide(ann, index)} />
+                          <SlidePreview
+                            slide={
+                              announcementsToFeatureSlides([ann])[0] ??
+                              announcementToFeatureSlide(ann, index)
+                            }
+                          />
                         </span>
                       </button>
                     </div>
@@ -533,6 +610,42 @@ export function AnnouncementsPage() {
                     value={selected.description}
                     onChange={(e) => updateSelected({ description: e.target.value })}
                     placeholder="Announcement text shown on the slide and used in the ticker when urgent."
+                  />
+                </Field>
+                <Field
+                  label="Announcement parts (optional)"
+                  className="span-2"
+                  hint="Separate each part/slide with a blank line. Multi-part announcements show a 2/5 part indicator at the bottom-right; single-slide announcements do not."
+                >
+                  <Textarea
+                    rows={4}
+                    value={(selected.parts ?? []).join('\n\n')}
+                    onChange={(e) => {
+                      const parts = e.target.value
+                        .split(/\n\s*\n/)
+                        .map((part) => part.trim())
+                        .filter(Boolean);
+                      updateSelected({
+                        parts: parts.length > 1 ? parts : undefined,
+                        ...(parts.length > 0 ? { description: parts.join('\n') } : {}),
+                      });
+                    }}
+                    placeholder="Part 1 …\n\nPart 2 …\n\nPart 3 …"
+                  />
+                </Field>
+                <Field
+                  label="Urgent scrolling text (optional)"
+                  className="span-2"
+                  hint="Scrolling text used when this announcement is urgent. Urgent announcements also feed the independent ticker in Settings → Lower 3rd & ticker."
+                >
+                  <Input
+                    value={selected.scrollText ?? ''}
+                    onChange={(e) =>
+                      updateSelected({
+                        scrollText: e.target.value || undefined,
+                      })
+                    }
+                    placeholder="e.g. Youth Vigil this Friday at 10 PM — all are welcome"
                   />
                 </Field>
                 <Field label="Supporting line (optional)" className="span-2">
@@ -686,7 +799,7 @@ export function AnnouncementsPage() {
                         checked={selected.urgent}
                         onChange={(urgent) => updateSelected({ urgent })}
                         label="Urgent announcement"
-                        description="Urgent announcements are included in the scrolling ticker when enabled."
+                        description="Urgent announcements are included in the scrolling ticker (using their urgent scrolling text when provided)."
                       />
                     </div>
                   </div>
@@ -715,6 +828,37 @@ export function AnnouncementsPage() {
           )}
         </div>
       </div>
+
+      <ImportDialog
+        open={importOpen}
+        kind="announcements"
+        title="Import announcements (.docx or .txt)"
+        onClose={() => setImportOpen(false)}
+        existing={{ announcements }}
+        onImport={(drafts: AnnouncementImportDraft[]) => {
+          const store = useAppStore.getState();
+          let saved = 0;
+          for (const draft of drafts) {
+            const payload = buildImportedRecord('announcements', draft);
+            store.addAnnouncement({
+              title: payload.title ?? 'Untitled Announcement',
+              description: payload.description ?? '',
+              label: payload.label ?? 'Announcement',
+              date: '',
+              expiryDate: '',
+              urgent: false,
+              slideType: 'content',
+              bgVariant: 2,
+              parts: payload.parts,
+              items: payload.items,
+              scrollText: payload.scrollText,
+            });
+            saved += 1;
+          }
+          toast(`Imported ${saved} announcement${saved === 1 ? '' : 's'}.`, 'success');
+          return saved;
+        }}
+      />
 
       <ConfirmDialog
         open={deleteTarget !== null}

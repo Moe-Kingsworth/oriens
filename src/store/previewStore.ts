@@ -68,6 +68,16 @@ let previewKeyCounter = 0;
 
 const NUMBERED_FEATURES: FeatureKey[] = ['announcements', 'hymns', 'notes', 'testimony'];
 
+/** Production features that support the Lower Third presentation mode. */
+export const LOWER_THIRD_FEATURES: FeatureKey[] = [
+  'notes',
+  'bible',
+  'prayers',
+  'announcements',
+  'hymns',
+  'choir',
+];
+
 function sameSlideIdentity(previous: Slide, next: Slide): boolean {
   if (previous.layout !== next.layout) return false;
   if ((previous.source?.kind ?? null) !== (next.source?.kind ?? null)) return false;
@@ -107,8 +117,8 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
     const firstFeature = input.slides[0]?.feature ?? null;
     const feature = input.feature ?? firstFeature;
     const requestedFormat = input.format ?? (feature === 'notes' ? 'lower-third' : 'fullscreen');
-    // Lower-third output is supported for Notes and Bible; other features are fullscreen.
-    const supportsLowerThird = feature === 'notes' || feature === 'bible';
+    // Lower-third output is supported for the Phase 2 production features and Bible.
+    const supportsLowerThird = LOWER_THIRD_FEATURES.includes(feature as FeatureKey);
     const format: PreviewFormat =
       supportsLowerThird && requestedFormat === 'lower-third' ? 'lower-third' : 'fullscreen';
     const renumber = input.renumber ?? (feature ? NUMBERED_FEATURES.includes(feature) : false);
@@ -175,7 +185,7 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
 
   setFormat: (format) => {
     const { feature } = get();
-    if (format === 'lower-third' && feature !== 'notes' && feature !== 'bible') return;
+    if (format === 'lower-third' && (!feature || !LOWER_THIRD_FEATURES.includes(feature))) return;
     // Bible lower-third layout is read from current settings (Quick Actions and
     // Settings update it live); no stale snapshot is kept between format changes.
     set({ format, bibleLowerThird: null });
@@ -259,7 +269,7 @@ export function buildPreviewPresentation(
         photoMediaId: card.photoMediaId,
       },
       settings,
-      announcements: [],
+      announcements: useAppStore.getState().data.announcements,
       media,
       now,
     });
@@ -286,6 +296,7 @@ export function buildPreviewPresentation(
         description: '',
         noteHeading: slide.title ?? '',
         noteText: slide.body ?? '',
+        noteReferences: slide.references ?? [],
         noteIndex: preview.index,
         noteTotal: preview.slides.length,
         noteSlideNumber: number,
@@ -294,7 +305,7 @@ export function buildPreviewPresentation(
         noteFormat: 'lower-third',
       },
       settings,
-      announcements: [],
+      announcements: useAppStore.getState().data.announcements,
       media,
       now,
     });
@@ -326,7 +337,40 @@ export function buildPreviewPresentation(
         },
       },
       settings,
-      announcements: [],
+      announcements: useAppStore.getState().data.announcements,
+      media,
+      now,
+    });
+  }
+
+  if (
+    slide &&
+    preview.format === 'lower-third' &&
+    preview.feature &&
+    LOWER_THIRD_FEATURES.includes(preview.feature) &&
+    preview.feature !== 'notes' &&
+    preview.feature !== 'bible'
+  ) {
+    const styledSlide = stylePreviewSlide(slide, settings.featureStyles);
+    return buildLiveState({
+      revision: 0,
+      mode: 'live',
+      presentationMode: 'lower-third',
+      slide: null,
+      index: preview.index,
+      total: preview.slides.length,
+      sourceTitle: preview.title,
+      contentKey: preview.contentKey,
+      lowerThird: {
+        visible: true,
+        kind: 'feature',
+        name: preview.title,
+        title: '',
+        description: '',
+        featureSlide: { slide: styledSlide, feature: preview.feature },
+      },
+      settings,
+      announcements: useAppStore.getState().data.announcements,
       media,
       now,
     });
@@ -349,7 +393,7 @@ export function buildPreviewPresentation(
       description: '',
     },
     settings,
-    announcements: [],
+    announcements: useAppStore.getState().data.announcements,
     media,
     now,
   });

@@ -5,6 +5,7 @@ import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
 import { publishPreviewToObs, syncPreviewToChannel } from '../../lib/live/previewBridge';
 import {
+  LOWER_THIRD_FEATURES,
   buildPreviewPresentation,
   hasPreviewContent,
   usePreviewStore,
@@ -47,13 +48,20 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
 
   const hasPreview = hasPreviewContent(preview);
   const currentSlide = preview.slides[preview.index] ?? null;
-  const showFormatSwitch =
-    feature === 'notes' ||
-    preview.feature === 'notes' ||
-    (feature === 'bible' && (preview.feature === 'bible' || preview.feature === null)) ||
-    preview.feature === 'bible';
+  const activeFeature = preview.feature ?? feature ?? null;
+  const showFormatSwitch = Boolean(activeFeature && LOWER_THIRD_FEATURES.includes(activeFeature));
   const formatLabel =
-    preview.feature === 'bible' ? 'Bible presentation format' : 'Notes presentation format';
+    preview.feature === 'bible'
+      ? 'Bible presentation format'
+      : preview.feature === 'prayers'
+        ? 'Prayers presentation format'
+        : preview.feature === 'announcements'
+          ? 'Announcements presentation format'
+          : preview.feature === 'hymns'
+            ? 'Hymns presentation format'
+            : preview.feature === 'choir'
+              ? 'Choir Lyrics presentation format'
+              : 'Notes presentation format';
 
   const toggleFullscreen = async () => {
     try {
