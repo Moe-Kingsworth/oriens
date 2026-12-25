@@ -316,8 +316,9 @@ describe('Testimony production feature', () => {
         feature: 'testimony',
       });
     });
-    fireEvent.click(screen.getByRole('button', { name: 'Clear live' }));
-    expect(useLiveStore.getState().queue).toHaveLength(0);
+    // No application-level Live controls exist: Preview actions never clear Program.
+    expect(screen.queryByRole('button', { name: 'Clear live' })).toBeNull();
+    expect(useLiveStore.getState().queue.length).toBeGreaterThan(1);
     expect(usePreviewStore.getState().slides.length).toBeGreaterThan(0);
 
     // Search, duplicate and delete work in the production panel.

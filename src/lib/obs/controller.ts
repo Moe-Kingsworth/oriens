@@ -5,10 +5,9 @@ export type ObsStatus = 'disconnected' | 'connecting' | 'connected' | 'reconnect
 export interface ObsSnapshot {
   status: ObsStatus;
   error: string | null;
+  /** The current OBS Program scene (read-only status; ORIENS never modifies it). */
   sceneName: string | null;
   obsVersion: string | null;
-  sourceReady: boolean;
-  sourceVisible: boolean | null;
   /** OBS Studio Mode (actual OBS Preview) availability. */
   studioModeEnabled: boolean | null;
   previewSceneName: string | null;
@@ -47,6 +46,26 @@ export interface ObsControllerOptions {
 const BROWSER_SOURCE_KIND = 'browser_source';
 /** Separate Browser Source shown in OBS Studio's actual Preview (Studio Mode). */
 export const PREVIEW_SOURCE_SUFFIX = ' Preview';
+const MAX_PREVIEW_CANDIDATES = 10;
+const UNSAFE_PREVIEW_ERROR =
+  'Refusing to modify OBS: could not verify a safe Preview scene outside the Program scene.';
+
+interface SafeObsState {
+  studioMode: boolean;
+  programScene: string;
+  previewScene: string | null;
+  scenes: string[];
+  sceneItems: Map<string, string[]>;
+}
+
+interface PreviewTarget {
+  sceneName: string;
+  sourceName: string;
+  sceneExists: boolean;
+  inputKind: 'missing' | 'browser';
+}
+
+type InputKindResult = { status: 'ok'; kind: string } | { status: 'missing' } | { status: 'error' };
 
 /** True when the OBS address is on the local loopback interface. */
 export function isLoopbackObsAddress(address: string): boolean {
@@ -98,8 +117,6 @@ export class ObsController {
     error: null,
     sceneName: null,
     obsVersion: null,
-    sourceReady: false,
-    sourceVisible: null,
     studioModeEnabled: null,
     previewSceneName: null,
     previewSourceReady: false,
@@ -159,14 +176,12 @@ export class ObsController {
       if (generation !== this.generation) return;
       this.socket = null;
       if (this.manualDisconnect) {
-        this.update({ status: 'disconnected', sourceReady: false, sourceVisible: null });
+        this.update({ status: 'disconnected' });
         return;
       }
       this.update({
         status: this.config?.autoReconnect ? 'reconnecting' : 'disconnected',
         error: err ? errorMessage(err) : 'Connection to OBS was closed.',
-        sourceReady: false,
-        sourceVisible: null,
       });
       this.scheduleReconnect();
     };
@@ -206,8 +221,6 @@ export class ObsController {
       this.update({
         status: this.config.autoReconnect ? 'reconnecting' : 'disconnected',
         error: errorMessage(err),
-        sourceReady: false,
-        sourceVisible: null,
       });
       this.scheduleReconnect();
       return;
@@ -219,7 +232,7 @@ export class ObsController {
     await this.refreshObsInfo();
   }
 
-  /** Fetch OBS version and current program scene, and inspect the source. */
+  /** Fetch OBS version, current Program/Preview scenes and Preview source readiness. */
   private async refreshObsInfo(): Promise<void> {
     const socket = this.socket;
     if (!socket) return;
@@ -230,48 +243,22 @@ export class ObsController {
       /* non-fatal */
     }
     try {
-      const scene = (await socket.call('GetCurrentProgramScene')) as {
-        currentProgramSceneName?: string;
-        sceneName?: string;
-      };
-      this.update({ sceneName: scene?.currentProgramSceneName ?? scene?.sceneName ?? null });
-    } catch {
-      /* non-fatal */
-    }
-    try {
-      const settings = (await socket.call('GetInputSettings', {
-        inputName: this.config?.sourceName,
-      })) as { inputKind?: string };
-      const isBrowser = settings?.inputKind === BROWSER_SOURCE_KIND;
-      this.update({ sourceReady: isBrowser });
-    } catch {
-      this.update({ sourceReady: false });
-    }
-    try {
-      const studio = (await socket.call('GetStudioModeEnabled')) as {
-        studioModeEnabled?: boolean;
-      };
-      const enabled = Boolean(studio?.studioModeEnabled);
-      const previewScene = enabled
-        ? ((await socket.call('GetCurrentPreviewScene')) as {
-            currentPreviewSceneName?: string;
-            sceneName?: string;
-          })
-        : null;
+      const state = await this.readSafeObsState();
+      const previewTarget = await this.findPreviewTarget(state);
       this.update({
-        studioModeEnabled: enabled,
-        previewSceneName: previewScene?.currentPreviewSceneName ?? previewScene?.sceneName ?? null,
+        sceneName: state.programScene,
+        studioModeEnabled: state.studioMode,
+        previewSceneName: state.previewScene,
+        previewSourceReady: previewTarget?.inputKind === 'browser',
       });
     } catch {
-      this.update({ studioModeEnabled: null, previewSceneName: null });
-    }
-    try {
-      const settings = (await socket.call('GetInputSettings', {
-        inputName: this.previewSourceName(),
-      })) as { inputKind?: string };
-      this.update({ previewSourceReady: settings?.inputKind === BROWSER_SOURCE_KIND });
-    } catch {
-      this.update({ previewSourceReady: false });
+      this.update({
+        sceneName: null,
+        studioModeEnabled: null,
+        previewSceneName: null,
+        previewSourceReady: false,
+      });
+      return;
     }
   }
 
@@ -314,8 +301,6 @@ export class ObsController {
     this.update({
       status: 'disconnected',
       error: null,
-      sourceReady: false,
-      sourceVisible: null,
       sceneName: null,
       studioModeEnabled: null,
       previewSceneName: null,
@@ -335,135 +320,335 @@ export class ObsController {
     };
   }
 
+  /**
+   * The URL assigned to the Preview browser source. It always targets the
+   * independent Preview channel, never the Program/Live output channel.
+   */
+  private previewBrowserUrl(): string {
+    if (this.config?.previewUrl) return this.config.previewUrl;
+    const base = this.config?.outputUrl ?? '';
+    if (!base) return base;
+    if (base.includes('#/output')) {
+      if (/[?&]view=preview(?:&|$)/.test(base)) return base;
+      const [beforeHash, afterHash] = base.split('#');
+      const [path, query = ''] = afterHash.split('?');
+      const params = query ? `${query}&view=preview` : 'view=preview';
+      return `${beforeHash}#${path}?${params}`;
+    }
+    return base;
+  }
+
   /** The Browser Source name that feeds OBS Studio's actual Preview. */
   previewSourceName(): string {
     const base = this.config?.sourceName || 'ORIENS Presentation';
     return `${base}${PREVIEW_SOURCE_SUFFIX}`;
   }
 
-  private async getCurrentScene(): Promise<string> {
-    const socket = this.socket;
-    if (!socket) throw new Error('Not connected to OBS.');
-    const scene = (await socket.call('GetCurrentProgramScene')) as {
-      currentProgramSceneName?: string;
-      sceneName?: string;
-    };
-    const name = scene?.currentProgramSceneName ?? scene?.sceneName;
-    if (!name) throw new Error('Could not determine the current OBS scene.');
-    return name;
-  }
-
-  /** The dedicated OBS scene that holds the Preview browser source. */
-  previewSceneName(): string {
+  /** The base name of the dedicated OBS Preview scene. */
+  private previewSceneBaseName(): string {
     return this.config?.previewSceneName || 'ORIENS Preview';
   }
 
-  /** Query whether OBS Studio Mode (the actual OBS Preview) is enabled. */
-  async getStudioModeEnabled(): Promise<boolean> {
+  /**
+   * Read and verify OBS scene assignments. Any failure to read the Program
+   * scene, scene list or a scene's items throws so callers refuse unsafe
+   * mutations instead of guessing.
+   */
+  private async readSafeObsState(): Promise<SafeObsState> {
     const socket = this.socket;
-    if (!socket || this.snapshot.status !== 'connected') return false;
+    if (!socket) throw new Error('Not connected to OBS.');
     try {
-      const result = (await socket.call('GetStudioModeEnabled')) as {
+      const program = (await socket.call('GetCurrentProgramScene')) as {
+        currentProgramSceneName?: string;
+        sceneName?: string;
+      };
+      const programScene = program?.currentProgramSceneName ?? program?.sceneName;
+      if (!programScene) throw new Error('Could not determine the current OBS Program scene.');
+      const studio = (await socket.call('GetStudioModeEnabled')) as {
         studioModeEnabled?: boolean;
       };
-      const enabled = Boolean(result?.studioModeEnabled);
-      this.update({ studioModeEnabled: enabled });
-      return enabled;
-    } catch {
-      this.update({ studioModeEnabled: null });
-      return false;
+      const studioMode = Boolean(studio?.studioModeEnabled);
+      let previewScene: string | null = null;
+      if (studioMode) {
+        const preview = (await socket.call('GetCurrentPreviewScene')) as {
+          currentPreviewSceneName?: string;
+          sceneName?: string;
+        };
+        previewScene = preview?.currentPreviewSceneName ?? preview?.sceneName ?? null;
+        if (!previewScene) throw new Error('Could not determine the current OBS Preview scene.');
+      }
+      const list = (await socket.call('GetSceneList')) as {
+        scenes?: { sceneName?: string }[];
+      };
+      if (!Array.isArray(list?.scenes)) throw new Error('Could not read the OBS scene list.');
+      const scenes = list.scenes
+        .map((item) => String(item?.sceneName ?? ''))
+        .filter((name) => name.length > 0);
+      if (scenes.length === 0) throw new Error('Could not read the OBS scene list.');
+      if (!scenes.includes(programScene)) {
+        throw new Error(`OBS scene list does not include Program scene "${programScene}".`);
+      }
+      if (previewScene && !scenes.includes(previewScene)) {
+        throw new Error(`OBS scene list does not include Preview scene "${previewScene}".`);
+      }
+      const sceneItems = new Map<string, string[]>();
+      for (const sceneName of scenes) {
+        const items = (await socket.call('GetSceneItemList', { sceneName })) as {
+          sceneItems?: { sourceName?: string; isGroup?: boolean }[];
+        };
+        if (!Array.isArray(items?.sceneItems)) {
+          throw new Error(`Could not read the sources in OBS scene "${sceneName}".`);
+        }
+        const names = items.sceneItems
+          .map((item) => String(item?.sourceName ?? ''))
+          .filter((name) => name.length > 0);
+        // Expand OBS groups so sources nested in a Program group are also
+        // recognised as Program membership.
+        for (const item of items.sceneItems) {
+          if (item?.isGroup && item.sourceName) {
+            const groupItems = (await socket.call('GetGroupSceneItemList', {
+              groupName: String(item.sourceName),
+            })) as { sceneItems?: { sourceName?: string; isGroup?: boolean }[] };
+            if (!Array.isArray(groupItems?.sceneItems)) {
+              throw new Error(`Could not read sources in OBS group "${item.sourceName}".`);
+            }
+            for (const child of groupItems.sceneItems) {
+              const childName = String(child?.sourceName ?? '');
+              if (childName) names.push(childName);
+            }
+          }
+        }
+        sceneItems.set(sceneName, names);
+      }
+      return { studioMode, programScene, previewScene, scenes, sceneItems };
+    } catch (err) {
+      const message = errorMessage(err);
+      if (message.startsWith('Refusing')) throw err;
+      throw new Error(`${UNSAFE_PREVIEW_ERROR} (${message})`);
     }
   }
 
   /**
-   * Ensure the Preview Browser Source exists in a dedicated scene and, when
-   * OBS Studio Mode is enabled, make that scene OBS's current Preview scene so
-   * the operator checks the actual OBS Preview. Preview content is sent over
-   * an independent channel and never modifies Live.
+   * Everything that is part of OBS Program: the Program scene itself and every
+   * source item in the Program scene tree (including items inside nested
+   * scenes or groups). ORIENS must never modify any scene or source in this
+   * scope. Detection is deliberately conservative: an item is treated as part
+   * of Program even if a scene happens to share its name.
    */
-  async ensurePreviewSource(): Promise<boolean> {
+  private programScope(state: SafeObsState): { scenes: Set<string>; sources: Set<string> } {
+    const scenes = new Set<string>([state.programScene]);
+    const sources = new Set<string>();
+    const visited = new Set<string>();
+    const visit = (sceneName: string) => {
+      if (visited.has(sceneName)) return;
+      visited.add(sceneName);
+      if (sceneName !== state.programScene && state.scenes.includes(sceneName)) {
+        scenes.add(sceneName);
+      }
+      for (const item of state.sceneItems.get(sceneName) ?? []) {
+        sources.add(item);
+        // A nested scene item (referenced from this scope) is also part of Program.
+        if (state.scenes.includes(item) && state.sceneItems.has(item)) visit(item);
+      }
+    };
+    visit(state.programScene);
+    return { scenes, sources };
+  }
+
+  /** True when the target scene or source belongs to (or is nested inside) Program. */
+  private isProgramScopeUnsafe(
+    scope: { scenes: Set<string>; sources: Set<string> },
+    sceneName: string,
+    sourceName: string,
+  ): boolean {
+    return scope.scenes.has(sceneName) || scope.sources.has(sourceName);
+  }
+
+  /**
+   * Pick a scene/source pair that is verified to be outside Program. Candidates
+   * are ORIENS's dedicated Preview scenes; a scene currently assigned to
+   * Program (directly or nested) is skipped and the next free dedicated scene
+   * is chosen instead. This handles OBS Studio Mode swapping Preview and
+   * Program on transition without ever modifying Program or its sources.
+   */
+  private async findPreviewTarget(state: SafeObsState): Promise<PreviewTarget | null> {
+    const scope = this.programScope(state);
+    for (const candidate of this.previewCandidates()) {
+      if (this.isProgramScopeUnsafe(scope, candidate.sceneName, candidate.sourceName)) continue;
+      const sceneExists = state.scenes.includes(candidate.sceneName);
+      const input = await this.inputKindOf(candidate.sourceName);
+      if (input.status === 'error') return null;
+      if (input.status === 'ok' && input.kind !== BROWSER_SOURCE_KIND) continue;
+      if (input.status === 'ok') {
+        // An existing input may be shared across scenes. Only use it when it
+        // belongs to this safe Preview scene or to no scene at all; never
+        // touch an input owned by another scene.
+        const owners = state.scenes.filter((sceneName) =>
+          (state.sceneItems.get(sceneName) ?? []).includes(candidate.sourceName),
+        );
+        if (owners.length > 0 && !owners.includes(candidate.sceneName)) continue;
+      }
+      return {
+        sceneName: candidate.sceneName,
+        sourceName: candidate.sourceName,
+        sceneExists,
+        inputKind: input.status === 'ok' ? 'browser' : 'missing',
+      };
+    }
+    return null;
+  }
+
+  /** Deterministic dedicated Preview scenes/sources, in preference order. */
+  private previewCandidates(): { sceneName: string; sourceName: string }[] {
+    const sceneBase = this.previewSceneBaseName();
+    const sourceBase = this.previewSourceName();
+    return Array.from({ length: MAX_PREVIEW_CANDIDATES }, (_, index) => {
+      const n = index + 1;
+      return {
+        sceneName: n === 1 ? sceneBase : `${sceneBase} ${n}`,
+        sourceName: n === 1 ? sourceBase : `${sourceBase} ${n}`,
+      };
+    });
+  }
+
+  /** Query an input's kind, distinguishing "does not exist" from lookup failures. */
+  private async inputKindOf(sourceName: string): Promise<InputKindResult> {
+    const socket = this.socket;
+    if (!socket) return { status: 'error' };
+    try {
+      const settings = (await socket.call('GetInputSettings', { inputName: sourceName })) as {
+        inputKind?: string;
+      };
+      if (!settings?.inputKind) return { status: 'error' };
+      return { status: 'ok', kind: settings.inputKind };
+    } catch (err) {
+      // OBS RequestError code 600 = resource not found (input does not exist yet).
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code === 600 || /no source|not found|does not exist/i.test(errorMessage(err))) {
+        return { status: 'missing' };
+      }
+      return { status: 'error' };
+    }
+  }
+
+  /**
+   * Build a safety-checked plan for updating or refreshing the Preview source.
+   * Refuses (throws) when scene assignments cannot be verified or when the
+   * requested source cannot be proven to live outside the Program scene.
+   */
+  private async planPreviewOperation(options: { createIfMissing?: boolean }): Promise<{
+    state: SafeObsState;
+    target: PreviewTarget;
+    kind: 'missing' | 'browser';
+    settings: Record<string, unknown>;
+  }> {
     const socket = this.socket;
     if (!socket || this.snapshot.status !== 'connected' || !this.config) {
-      this.update({ error: 'Connect to OBS first.' });
-      return false;
+      throw new Error('Connect to OBS first.');
     }
-    const previewUrl = this.config.previewUrl || this.config.outputUrl;
-    const sceneName = this.previewSceneName();
-    const sourceName = this.previewSourceName();
+    const previewUrl = this.previewBrowserUrl();
     const settings = this.browserSourceSettings(previewUrl);
+    const state = await this.readSafeObsState();
+    const target = await this.findPreviewTarget(state);
+    if (!target) throw new Error(UNSAFE_PREVIEW_ERROR);
+    // Re-verify immediately before any mutation that could touch Program.
+    if (this.isTargetUnsafe(state, target)) throw new Error(UNSAFE_PREVIEW_ERROR);
+    const kind = target.inputKind;
+    if (kind === 'missing' && options.createIfMissing === false) {
+      throw new Error(UNSAFE_PREVIEW_ERROR);
+    }
+    return { state, target, kind, settings };
+  }
+
+  private isTargetUnsafe(
+    state: SafeObsState,
+    target: Pick<PreviewTarget, 'sceneName' | 'sourceName'>,
+  ): boolean {
+    const scope = this.programScope(state);
+    return this.isProgramScopeUnsafe(scope, target.sceneName, target.sourceName);
+  }
+
+  /** Assign the verified safe Preview scene as OBS's current Preview scene (Studio Mode only). */
+  private async assignPreviewScene(state: SafeObsState, sceneName: string): Promise<void> {
+    const socket = this.socket;
+    if (!socket) return;
+    if (this.isTargetUnsafe(state, { sceneName, sourceName: '' })) {
+      throw new Error(UNSAFE_PREVIEW_ERROR);
+    }
+    if (state.studioMode) {
+      if (state.previewScene === sceneName) return;
+      await socket.call('SetCurrentPreviewScene', { sceneName });
+      this.update({ previewSceneName: sceneName });
+      const after = await this.readSafeObsState();
+      if (this.isTargetUnsafe(after, { sceneName, sourceName: '' })) {
+        throw new Error(UNSAFE_PREVIEW_ERROR);
+      }
+    }
+  }
+
+  /** Re-verify the verified target is still outside Program right before a mutation. */
+  private async assertTargetSafe(target: PreviewTarget): Promise<void> {
+    const state = await this.readSafeObsState();
+    if (this.isTargetUnsafe(state, target)) {
+      throw new Error(UNSAFE_PREVIEW_ERROR);
+    }
+  }
+
+  /** Ensure the dedicated Preview scene and Browser Source exist safely and refresh Preview. */
+  async ensurePreviewSource(): Promise<boolean> {
     try {
-      // Ensure the dedicated scene exists.
-      let scenes: string[] = [];
-      try {
-        const list = (await socket.call('GetSceneList')) as {
-          scenes?: { sceneName?: string }[];
-        };
-        scenes = (list?.scenes ?? []).map((item) => String(item.sceneName ?? ''));
-      } catch {
-        scenes = [];
+      const plan = await this.planPreviewOperation({ createIfMissing: true });
+      const socket = this.socket;
+      if (!socket) throw new Error('Connect to OBS first.');
+      const { state, target, kind, settings } = plan;
+      if (!target.sceneExists) {
+        await socket.call('CreateScene', { sceneName: target.sceneName });
       }
-      if (!scenes.includes(sceneName)) {
-        try {
-          await socket.call('CreateScene', { sceneName });
-        } catch {
-          /* scene may have been created by the user */
-        }
-      }
-      let inputExists = false;
-      try {
-        await socket.call('GetInputSettings', { inputName: sourceName });
-        inputExists = true;
-      } catch {
-        inputExists = false;
-      }
-      if (!inputExists) {
+      await this.assertTargetSafe(target);
+      if (kind === 'missing') {
         await socket.call('CreateInput', {
-          sceneName,
-          inputName: sourceName,
+          sceneName: target.sceneName,
+          inputName: target.sourceName,
           inputKind: BROWSER_SOURCE_KIND,
           inputSettings: settings,
           sceneItemEnabled: true,
         });
       } else {
+        await this.assertTargetSafe(target);
         await socket.call('SetInputSettings', {
-          inputName: sourceName,
+          inputName: target.sourceName,
           inputSettings: settings,
           overlay: true,
         });
-        let sceneItemId: number | null = null;
-        try {
-          const found = (await socket.call('GetSceneItemId', { sceneName, sourceName })) as {
-            sceneItemId?: number;
-          };
-          sceneItemId = found?.sceneItemId ?? null;
-        } catch {
-          sceneItemId = null;
-        }
-        if (sceneItemId === null) {
+        await this.assertTargetSafe(target);
+        const found = await this.sceneItemId(target.sceneName, target.sourceName);
+        if (found === null) {
           await socket.call('CreateSceneItem', {
-            sceneName,
-            sourceName,
+            sceneName: target.sceneName,
+            sourceName: target.sourceName,
             sceneItemEnabled: true,
           });
         } else {
+          await this.assertTargetSafe(target);
           await socket.call('SetSceneItemEnabled', {
-            sceneName,
-            sceneItemId,
+            sceneName: target.sceneName,
+            sceneItemId: found,
             sceneItemEnabled: true,
           });
         }
       }
-      const studioMode = await this.getStudioModeEnabled();
-      if (studioMode) {
-        await socket.call('SetCurrentPreviewScene', { sceneName });
-        this.update({ previewSceneName: sceneName });
-      }
+      await this.assertTargetSafe(target);
+      await this.assignPreviewScene(state, target.sceneName);
+      const studioMode = state.studioMode;
       this.update({
+        sceneName: state.programScene,
+        studioModeEnabled: studioMode,
+        previewSceneName: studioMode ? target.sceneName : state.previewScene,
         previewSourceReady: true,
         error: null,
         lastMessage: studioMode
-          ? `OBS Preview source "${sourceName}" ready in Preview scene "${sceneName}".`
-          : `Preview source "${sourceName}" ready in scene "${sceneName}". Enable OBS Studio Mode to see it in OBS's actual Preview.`,
+          ? `OBS Preview source "${target.sourceName}" ready in Preview scene "${target.sceneName}". ORIENS never changes Program.`
+          : `Preview source "${target.sourceName}" ready in scene "${target.sceneName}". Enable OBS Studio Mode to see it in OBS's actual Preview.`,
       });
       return true;
     } catch (err) {
@@ -472,152 +657,54 @@ export class ObsController {
     }
   }
 
-  /**
-   * Ensure the ORIENS browser source exists in the current program scene and
-   * points at the audience output URL. Creates it when missing, updates it
-   * when present, and optionally shows/hides it.
-   */
-  async ensureSource(visible = true): Promise<boolean> {
+  private async sceneItemId(sceneName: string, sourceName: string): Promise<number | null> {
     const socket = this.socket;
-    if (!socket || this.snapshot.status !== 'connected' || !this.config) {
-      this.update({ error: 'Connect to OBS first.' });
-      return false;
-    }
-    const sourceName = this.config.sourceName || 'ORIENS Presentation';
-    const settings = this.browserSourceSettings();
+    if (!socket) return null;
     try {
-      const sceneName = await this.getCurrentScene();
-      let inputExists = false;
+      const found = (await socket.call('GetSceneItemId', { sceneName, sourceName })) as {
+        sceneItemId?: number;
+      };
+      return typeof found?.sceneItemId === 'number' ? found.sceneItemId : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Reload the Preview browser source contents without touching Program. */
+  async refreshPreviewSource(): Promise<boolean> {
+    try {
+      const plan = await this.planPreviewOperation({ createIfMissing: false });
+      const socket = this.socket;
+      if (!socket) throw new Error('Connect to OBS first.');
+      const { state, target } = plan;
+      if (plan.kind !== 'browser') throw new Error(UNSAFE_PREVIEW_ERROR);
+      await this.assertTargetSafe(target);
       try {
-        await socket.call('GetInputSettings', { inputName: sourceName });
-        inputExists = true;
-      } catch {
-        inputExists = false;
-      }
-      if (!inputExists) {
-        await socket.call('CreateInput', {
-          sceneName,
-          inputName: sourceName,
-          inputKind: BROWSER_SOURCE_KIND,
-          inputSettings: settings,
-          sceneItemEnabled: visible,
+        await socket.call('PressInputPropertiesButton', {
+          inputName: target.sourceName,
+          propertyName: 'refreshnocache',
         });
-      } else {
+      } catch {
+        // Older OBS versions may lack the refresh button; fall back to re-applying settings.
+        await this.assertTargetSafe(target);
         await socket.call('SetInputSettings', {
-          inputName: sourceName,
-          inputSettings: settings,
+          inputName: target.sourceName,
+          inputSettings: plan.settings,
           overlay: true,
         });
-        let sceneItemId: number | null = null;
-        try {
-          const found = (await socket.call('GetSceneItemId', { sceneName, sourceName })) as {
-            sceneItemId?: number;
-          };
-          sceneItemId = found?.sceneItemId ?? null;
-        } catch {
-          sceneItemId = null;
-        }
-        if (sceneItemId === null) {
-          const created = (await socket.call('CreateSceneItem', {
-            sceneName,
-            sourceName,
-            sceneItemEnabled: visible,
-          })) as { sceneItemId?: number };
-          sceneItemId = created?.sceneItemId ?? null;
-        } else {
-          await socket.call('SetSceneItemEnabled', {
-            sceneName,
-            sceneItemId,
-            sceneItemEnabled: visible,
-          });
-        }
       }
+      const after = await this.readSafeObsState();
+      if (this.isTargetUnsafe(after, target)) throw new Error(UNSAFE_PREVIEW_ERROR);
       this.update({
-        sceneName,
-        sourceReady: true,
-        sourceVisible: visible,
+        previewSourceReady: true,
+        previewSceneName: state.studioMode ? target.sceneName : state.previewScene,
         error: null,
-        lastMessage: inputExists
-          ? `Browser source "${sourceName}" updated in scene "${sceneName}".`
-          : `Browser source "${sourceName}" created in scene "${sceneName}".`,
+        lastMessage: `OBS Preview source "${target.sourceName}" refreshed in Preview scene "${target.sceneName}".`,
       });
       return true;
     } catch (err) {
       this.update({ error: errorMessage(err) });
       return false;
-    }
-  }
-
-  /** Show or hide the ORIENS browser source in OBS. */
-  async setSourceVisible(visible: boolean): Promise<boolean> {
-    const socket = this.socket;
-    if (!socket || this.snapshot.status !== 'connected') {
-      this.update({ error: 'Connect to OBS first.' });
-      return false;
-    }
-    const sourceName = this.config?.sourceName || 'ORIENS Presentation';
-    try {
-      const sceneName = await this.getCurrentScene();
-      let sceneItemId: number | null = null;
-      try {
-        const found = (await socket.call('GetSceneItemId', { sceneName, sourceName })) as {
-          sceneItemId?: number;
-        };
-        sceneItemId = found?.sceneItemId ?? null;
-      } catch {
-        sceneItemId = null;
-      }
-      if (sceneItemId === null) {
-        return this.ensureSource(visible);
-      }
-      await socket.call('SetSceneItemEnabled', {
-        sceneName,
-        sceneItemId,
-        sceneItemEnabled: visible,
-      });
-      this.update({
-        sceneName,
-        sourceReady: true,
-        sourceVisible: visible,
-        error: null,
-        lastMessage: visible ? 'Presentation shown in OBS.' : 'Presentation hidden in OBS.',
-      });
-      return true;
-    } catch (err) {
-      this.update({ error: errorMessage(err) });
-      return false;
-    }
-  }
-
-  /** Reload the browser source contents without restarting OBS. */
-  async refreshSource(): Promise<boolean> {
-    const socket = this.socket;
-    if (!socket || this.snapshot.status !== 'connected') {
-      this.update({ error: 'Connect to OBS first.' });
-      return false;
-    }
-    const sourceName = this.config?.sourceName || 'ORIENS Presentation';
-    try {
-      await socket.call('PressInputPropertiesButton', {
-        inputName: sourceName,
-        propertyName: 'refreshnocache',
-      });
-      this.update({ error: null, lastMessage: 'Browser source refreshed.' });
-      return true;
-    } catch (err) {
-      // Older OBS versions may lack the refresh button; fall back to re-applying settings.
-      try {
-        await socket.call('SetInputSettings', {
-          inputName: sourceName,
-          inputSettings: this.browserSourceSettings(),
-          overlay: true,
-        });
-        this.update({ error: null, lastMessage: 'Browser source settings re-applied.' });
-        return true;
-      } catch {
-        this.update({ error: errorMessage(err) });
-        return false;
-      }
     }
   }
 }

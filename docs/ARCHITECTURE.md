@@ -99,8 +99,12 @@ unavailable, the app falls back to an in-memory repository and shows a clear not
 - `lib/live/buildLiveState.ts`: pure snapshot builder and ticker composition from active urgent
   announcements (expired ones excluded).
 - `lib/obs/controller.ts`: transport-agnostic OBS controller (via `ObsSocketLike`) covering
-  connect, timeout, reconnect/back-off, browser-source create/update, scene-item visibility and
-  refresh with fallback. `obsSocket.ts` is a thin adapter over `obs-websocket-js`.
+  connect, timeout, reconnect/back-off, and scene-safe Preview-only browser-source
+  create/update/refresh. Before every Browser Source mutation it reads the actual Program scene,
+  Preview scene and scene/source membership; it refuses unsafe mutations and picks or creates
+  another dedicated Preview scene when a native OBS Studio Mode transition swaps Preview/Program.
+  It never modifies Program or triggers transitions. `obsSocket.ts` is a thin adapter over
+  `obs-websocket-js`.
 - `lib/importExport.ts`: full backup (data + optional inline media ≤ 20 MB + translations),
   hymn collections and data-URL helpers.
 - `lib/mediaLibrary.ts`: validation, category inference, content hashing (SHA-256 with fallback),
@@ -122,12 +126,17 @@ theme values are in design-resolution pixels. This makes OBS Browser Sources pix
 configured size and keeps previews identical to output. Per-slide style overrides (`Slide.style`)
 let the Bible page expose font/colour/alignment controls without mutating the global theme.
 
-### 7. OBS integration is optional
+### 7. OBS integration is optional and Preview-only
 
 The OBS store/controller is only used when the operator connects. Presenting, output windows,
 the ticker, lower thirds and all libraries work with no OBS installed. Connection failures and
 drops surface as friendly status/errors and retry with exponential back-off (2 s → 15 s) when
 auto-reconnect is enabled; manual disconnect never reconnects.
+
+ORIENS publishes only to OBS Studio Preview; OBS Studio's native Studio Mode transition takes
+content from Preview to Program (Live). There are no application-level Send to Live controls and
+no OBS Program-scene or transition mutations: the controller refuses any source update it cannot
+verify is outside Program.
 
 ### 8. Themes and appearance
 
@@ -142,7 +151,7 @@ live store, so theme/ticker/lower-third edits appear on the output immediately.
 - `src/store/` — `appStore` (data + persistence), `liveStore` (queue/navigation/mode/lower third
   and publishing), `bibleStore` (active translation cache), `obsStore`, `uiStore` (toasts).
 - `src/components/presentation/` — `PresentationStage`, `SlideRenderer`, `LowerThird`, `Ticker`,
-  `MediaVisual`, `SlidePreview`, `LiveControls`.
+  `MediaVisual`, `SlidePreview`.
 - `src/components/layout/AppShell.tsx` — compact OBS dock header (pill tab navigation,
   live/output/OBS status chips), global keyboard shortcuts, skip link.
 - `src/pages/` — one page per module plus `OutputPage`.
@@ -161,7 +170,9 @@ live store, so theme/ticker/lower-third edits appear on the output immediately.
   normalisation, programme reordering.
 - **Import/export** — full backup round-trip including media blobs and translations.
 - **OBS** (`obsController.test.ts`) — deterministic fake socket + fake timers for connect,
-  failures, reconnect back-off, manual disconnect, source creation/update, visibility, refresh.
+  failures, reconnect back-off, manual disconnect, Preview-only source creation/update/refresh,
+  Preview/Program scene swaps, refusal on uncertain scene assignments, and no transition or
+  Program-scene replacement calls.
 - **Relay** (`relay.test.ts`) — real HTTP + WebSocket server and clients in Node.
 - **Media** — validation, dedupe, hashing, blob deletion.
 - **Rendering** — `SlideRenderer` output including reference colouring, formatting, overrides and

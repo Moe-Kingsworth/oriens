@@ -24,7 +24,7 @@ import { getRepository } from '../lib/storage/repository';
 import { flushPersist, useAppStore } from '../store/appStore';
 import { clearTranslationCache, useBibleStore } from '../store/bibleStore';
 import { useLiveStore } from '../store/liveStore';
-import { useObsStore, getOutputUrl } from '../store/obsStore';
+import { useObsStore, getPreviewOutputUrl } from '../store/obsStore';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -266,8 +266,8 @@ export function SettingsPage() {
 
   const copyOutputUrl = async () => {
     try {
-      await navigator.clipboard.writeText(getOutputUrl(settings.relayUrl));
-      toast('Output URL copied.');
+      await navigator.clipboard.writeText(getPreviewOutputUrl(settings.relayUrl));
+      toast('Preview URL copied.');
     } catch {
       toast('Could not copy automatically — select and copy the URL manually.', 'error');
     }
@@ -1007,7 +1007,7 @@ export function SettingsPage() {
                     />
                     <span className="grow">
                       {obs.status === 'connected'
-                        ? `Connected${obs.obsVersion ? ` · OBS ${obs.obsVersion}` : ''}${obs.sceneName ? ` · scene “${obs.sceneName}”` : ''}`
+                        ? `Connected${obs.obsVersion ? ` · OBS ${obs.obsVersion}` : ''}${obs.sceneName ? ` · Program scene “${obs.sceneName}” (read-only)` : ''}`
                         : obs.status === 'connecting'
                           ? 'Connecting…'
                           : obs.status === 'reconnecting'
@@ -1015,18 +1015,11 @@ export function SettingsPage() {
                             : 'Not connected'}
                     </span>
                     {obs.status === 'connected' && (
-                      <>
-                        <Badge tone={obs.sourceReady ? 'green' : 'neutral'}>
-                          {obs.sourceReady ? 'Source ready' : 'No source yet'}
-                        </Badge>
-                        {obs.studioModeEnabled && (
-                          <Badge tone={obs.previewSourceReady ? 'green' : 'gold'}>
-                            {obs.previewSourceReady
-                              ? 'OBS Preview ready'
-                              : 'OBS Preview not set up'}
-                          </Badge>
-                        )}
-                      </>
+                      <Badge tone={obs.previewSourceReady ? 'green' : 'gold'}>
+                        {obs.previewSourceReady
+                          ? `OBS Preview ready${obs.previewSceneName ? ` · ${obs.previewSceneName}` : ''}`
+                          : 'OBS Preview not set up'}
+                      </Badge>
                     )}
                   </div>
                   {obs.error && <Notice tone="error">{obs.error}</Notice>}
@@ -1045,48 +1038,40 @@ export function SettingsPage() {
                       </Button>
                     )}
                     <Button
-                      icon="slides"
-                      disabled={obs.status !== 'connected'}
-                      onClick={() => void obs.ensureSource(true)}
-                    >
-                      Add / update browser source
-                    </Button>
-                    <Button
                       icon="monitor"
                       disabled={obs.status !== 'connected'}
-                      title="Create the separate Preview browser source and show it in OBS Studio Preview (Studio Mode)"
-                      onClick={() => void obs.ensurePreviewSource()}
+                      title="Create or update the Preview browser source in a verified Preview-only scene (never Program)"
+                      onClick={() =>
+                        void obs.ensurePreviewSource().then((ok) => {
+                          if (!ok) toast('OBS Preview could not be updated safely.', 'error');
+                        })
+                      }
                     >
-                      Add / update OBS Preview source
-                    </Button>
-                    <Button
-                      icon="eye"
-                      disabled={obs.status !== 'connected'}
-                      onClick={() => void obs.setSourceVisible(true)}
-                    >
-                      Show in OBS
-                    </Button>
-                    <Button
-                      icon="eyeOff"
-                      disabled={obs.status !== 'connected'}
-                      onClick={() => void obs.setSourceVisible(false)}
-                    >
-                      Hide in OBS
+                      {obs.previewSourceReady
+                        ? 'Update OBS Preview source'
+                        : 'Set up OBS Preview source'}
                     </Button>
                     <Button
                       icon="refresh"
-                      disabled={obs.status !== 'connected'}
-                      onClick={() => void obs.refreshSource()}
+                      disabled={obs.status !== 'connected' || !obs.previewSourceReady}
+                      title="Reload the Preview browser source (never touches Program)"
+                      onClick={() =>
+                        void obs.refreshPreviewSource().then((ok) => {
+                          if (!ok) toast('OBS Preview refresh failed.', 'error');
+                        })
+                      }
                     >
-                      Refresh source
+                      Refresh OBS Preview source
                     </Button>
                   </div>
                   <Notice tone="info">
-                    <strong>Browser source:</strong> “{settings.obs.sourceName}” ·{' '}
+                    <strong>OBS Preview source:</strong> “{settings.obs.sourceName} Preview” ·{' '}
                     {settings.display.width} × {settings.display.height} (
-                    {settings.display.aspectRatio}) · output URL {getOutputUrl(settings.relayUrl)}.
-                    Use “Add / update browser source” below to create or update it in the current
-                    OBS scene.
+                    {settings.display.aspectRatio}) · Preview URL{' '}
+                    {getPreviewOutputUrl(settings.relayUrl)}. ORIENS prepares and publishes content
+                    only to OBS Studio Preview; OBS Studio&apos;s native Studio Mode transition
+                    controls when it goes to Program (Live). ORIENS never changes the Program scene,
+                    its sources, or triggers a transition.
                   </Notice>
                 </div>
               </Card>
@@ -1097,14 +1082,8 @@ export function SettingsPage() {
                   style={{ margin: 0, paddingLeft: 20, lineHeight: 1.75 }}
                 >
                   <li>
-                    Open the operator page. For an OBS Browser Source on a static deployment (e.g.
-                    Vercel), run the existing local relay (<code className="mono">npm start</code>,
-                    default port 4173; or <code className="mono">npm run dev</code>, port 5173) on
-                    the OBS computer and enter its address as the Live relay URL in Settings →
-                    Output & preview — for example <code className="mono">ws://127.0.0.1:4173</code>
-                    . The operator and the OBS output URL then share live state. Locally,{' '}
-                    <code className="mono">npm start</code> serves both the app and relay on the
-                    same origin.
+                    In OBS Studio enable <strong>Studio Mode</strong> (it has its own Preview and
+                    Program panes) and add a scene you will use as Program.
                   </li>
                   <li>
                     In OBS Studio open <strong>Tools → WebSocket Server Settings</strong>, enable
@@ -1115,23 +1094,24 @@ export function SettingsPage() {
                     <strong>Connect to OBS</strong>. The status indicator turns green.
                   </li>
                   <li>
-                    Click <strong>Add / update browser source</strong>. ORIENS creates (or updates)
-                    a Browser Source named “{settings.obs.sourceName}” in the current OBS scene,
-                    sized {settings.display.width} × {settings.display.height}, pointing at the
-                    output URL.
+                    Click <strong>Set up OBS Preview source</strong>. ORIENS creates (or updates) a
+                    Browser Source named “{settings.obs.sourceName} Preview” in a dedicated Preview
+                    scene outside Program, sized {settings.display.width} ×{' '}
+                    {settings.display.height}, pointing at the Preview URL, and makes that scene
+                    OBS&apos;s current Preview scene.
                   </li>
                   <li>
-                    Use the dock controls (or keyboard shortcuts) to present slides. “Send to OBS”,
-                    “Show in OBS” and “Hide in OBS” control the browser source visibility in your
-                    scene.
+                    Prepare content in ORIENS (or press <strong>Enter</strong> /{' '}
+                    <strong>OBS Preview</strong>). ORIENS publishes only to OBS Preview. Review it
+                    in OBS Studio&apos;s Preview pane, then use OBS Studio&apos;s own Studio Mode
+                    transition to take it to Program.
                   </li>
                 </ol>
                 <p className="tiny dim" style={{ marginTop: 10 }}>
-                  You can also skip WebSocket entirely: add a Browser Source manually in OBS with
-                  the audience output URL from Settings → Output & preview. Include it in your scene
-                  with “Shutdown source when not visible” disabled if you want the output to stay
-                  connected while hidden. Media files used on slides are pushed through the local
-                  relay cache automatically.
+                  You can also add a Browser Source manually in OBS with the Preview URL from
+                  Settings → OBS output. Add it to your OBS Preview scene and use OBS Studio&apos;s
+                  Studio Mode transition to take it Live. Media files used on slides are pushed
+                  through the local relay cache automatically.
                 </p>
               </Card>
             </>
@@ -1140,8 +1120,8 @@ export function SettingsPage() {
           {tab === 'obs' && (
             <>
               <Card
-                title="Audience output"
-                description="The audience output is a separate renderer at #/output. Use it in a browser window or as an OBS Browser Source; it never shows operator controls."
+                title="OBS Preview output"
+                description="The Preview output is a separate renderer at #/output?view=preview. Use it as the OBS Preview Browser Source; ORIENS publishes only to this Preview channel and OBS Studio's own Studio Mode transition takes content to Program."
               >
                 <div className="col col-gap-lg">
                   <div className="row-wrap">
@@ -1157,23 +1137,25 @@ export function SettingsPage() {
                         wordBreak: 'break-all',
                       }}
                     >
-                      {getOutputUrl(settings.relayUrl)}
+                      {getPreviewOutputUrl(settings.relayUrl)}
                     </code>
                     <Button icon="copy" onClick={() => void copyOutputUrl()}>
-                      Copy URL
+                      Copy Preview URL
                     </Button>
                     <Button
                       icon="external"
-                      onClick={() => window.open(getOutputUrl(settings.relayUrl), 'oriens-output')}
+                      onClick={() =>
+                        window.open(getPreviewOutputUrl(settings.relayUrl), 'oriens-preview')
+                      }
                     >
-                      Open output
+                      Open Preview output
                     </Button>
                   </div>
                   <div className="obs-status-row">
                     <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
                     <span className="grow">
                       {relayConnected
-                        ? 'Broadcast relay connected — OBS Browser Sources and other browsers receive live updates.'
+                        ? 'Broadcast relay connected — OBS Preview Browser Source and other browsers receive Preview updates.'
                         : 'No relay connection — same-browser output tabs still sync via BroadcastChannel and local storage.'}
                     </span>
                     <Badge tone={relayConnected ? 'green' : 'neutral'}>
@@ -1183,8 +1165,7 @@ export function SettingsPage() {
                   <Notice tone="info">
                     <strong>Browser source size:</strong> {settings.display.width} ×{' '}
                     {settings.display.height}. The output canvas is transparent when nothing is
-                    displayed or when the presentation is hidden, so it composites cleanly over
-                    cameras in OBS.
+                    displayed, so it composites cleanly over cameras in OBS.
                   </Notice>
                 </div>
               </Card>

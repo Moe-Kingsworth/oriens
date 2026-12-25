@@ -5,7 +5,11 @@ import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
 import { hasPreviewContent, usePreviewStore } from '../../store/previewStore';
-import { initPreviewChannelBridge, publishPreviewToObs } from '../../lib/live/previewBridge';
+import {
+  initPreviewChannelBridge,
+  publishPreviewToObs,
+  syncPreviewToChannel,
+} from '../../lib/live/previewBridge';
 import { Icon, type IconName } from '../ui/Icon';
 import { IconButton, ToastHost } from '../ui';
 import { modeLabel } from '../../lib/live/labels';
@@ -125,7 +129,6 @@ function useLiveShortcuts(enabled: boolean): void {
       }
       if (document.querySelector('.modal-overlay')) return;
       if (target?.closest('.quick-actions-panel')) return;
-      const live = useLiveStore.getState();
       const preview = usePreviewStore.getState();
       const hasPreview = hasPreviewContent(preview);
       const tag = target?.tagName ?? '';
@@ -133,20 +136,24 @@ function useLiveShortcuts(enabled: boolean): void {
       switch (event.key) {
         case 'ArrowRight':
         case 'PageDown':
+          if (!hasPreview) break;
           event.preventDefault();
-          if (hasPreview) preview.next();
-          else live.next();
+          // Navigation publishes the resulting Preview selection to OBS Preview.
+          preview.next();
+          syncPreviewToChannel();
           break;
         case 'ArrowLeft':
         case 'PageUp':
+          if (!hasPreview) break;
           event.preventDefault();
-          if (hasPreview) preview.prev();
-          else live.prev();
+          preview.prev();
+          syncPreviewToChannel();
           break;
         case ' ':
           if (hasPreview && !interactive) {
             event.preventDefault();
             preview.next();
+            syncPreviewToChannel();
           }
           break;
         case 'Enter':
@@ -156,15 +163,6 @@ function useLiveShortcuts(enabled: boolean): void {
             event.preventDefault();
             publishPreviewToObs();
           }
-          break;
-        case 'b':
-        case 'B':
-          live.toggleBlank();
-          break;
-        case 'h':
-        case 'H':
-          if (live.mode === 'hidden') live.show();
-          else live.hide();
           break;
         case 'f':
         case 'F':
@@ -221,10 +219,10 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
 
   const liveBadge =
     mode === 'live' && queueLength > 0
-      ? { label: `LIVE · ${index + 1}/${queueLength}`, tone: 'live' as const }
+      ? { label: `PROGRAM · ${index + 1}/${queueLength}`, tone: 'live' as const }
       : mode === 'blank'
-        ? { label: 'BLANK', tone: 'warn' as const }
-        : { label: 'OFF AIR', tone: 'idle' as const };
+        ? { label: 'PROGRAM · BLANK', tone: 'warn' as const }
+        : { label: 'PROGRAM · OFF', tone: 'idle' as const };
 
   return (
     <div className={`app-shell${quickNavOpen ? ' quick-nav-open' : ''}`}>
@@ -392,9 +390,7 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
             <span>{modeLabel(mode)}</span>
           )}
         </span>
-        <span className="dock-subbar-hint">
-          ← → preview · Enter send to OBS Preview · B blank · H hide · F output
-        </span>
+        <span className="dock-subbar-hint">← → preview · Enter send to OBS Preview · F output</span>
       </div>
       {storageError && (
         <div style={{ padding: '8px 10px 0' }}>

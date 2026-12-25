@@ -34,7 +34,6 @@ export function SpeakersPage() {
   const lowerThirdOptions = settings.lowerThird;
   const appearance = settings.theme.lowerThird;
   const liveState = useLiveStore((s) => s.liveState);
-  const liveLowerThird = useLiveStore((s) => s.lowerThird);
   const preview = usePreviewStore();
 
   const [selectedId, setSelectedId] = useState<string | null>(speakers[0]?.id ?? null);
@@ -109,6 +108,12 @@ export function SpeakersPage() {
     prepareSpeakerPreview(speaker, speaker.id);
   };
 
+  const clearPreparedPreview = () => {
+    usePreviewStore.getState().clearPreview();
+    syncPreviewToChannel();
+    toast('Preview cleared.');
+  };
+
   const previewSlide =
     liveState.slide ??
     createSlide('title', {
@@ -167,12 +172,8 @@ export function SpeakersPage() {
             >
               Preview lower third
             </Button>
-            <Button
-              icon="eyeOff"
-              disabled={!liveLowerThird.visible}
-              onClick={() => useLiveStore.getState().hideLowerThird()}
-            >
-              Hide lower third
+            <Button icon="eyeOff" disabled={!preview.speakerCard} onClick={clearPreparedPreview}>
+              Clear preview
             </Button>
             <Button icon="plus" onClick={handleNew}>
               New speaker
@@ -250,23 +251,23 @@ export function SpeakersPage() {
             )}
           </Card>
 
-          <Card title="Lower third status">
+          <Card title="Preview status">
             <div className="obs-status-row">
-              <span className={`status-dot${liveLowerThird.visible ? ' ready' : ''}`} />
+              <span className={`status-dot${preview.speakerCard ? ' ready' : ''}`} />
               <span className="grow">
-                {liveLowerThird.visible
-                  ? `Showing: ${liveLowerThird.name}`
-                  : 'Lower third is hidden'}
+                {preview.speakerCard
+                  ? `Prepared in OBS Preview: ${preview.speakerCard.name}`
+                  : 'No speaker card prepared in Preview'}
               </span>
             </div>
-            {liveLowerThird.visible && (
+            {preview.speakerCard && (
               <Button
                 size="sm"
                 icon="eyeOff"
                 style={{ marginTop: 10 }}
-                onClick={() => useLiveStore.getState().hideLowerThird()}
+                onClick={clearPreparedPreview}
               >
-                Hide on output
+                Clear preview
               </Button>
             )}
           </Card>
@@ -401,7 +402,7 @@ export function SpeakersPage() {
               <EmptyState
                 icon="user"
                 title="Select or add a speaker"
-                message="Speaker details appear as lower-third graphics over the live presentation."
+                message="Speaker details appear as lower-third graphics over the presentation."
                 action={
                   <Button variant="primary" icon="plus" onClick={handleNew}>
                     New speaker
@@ -542,7 +543,7 @@ export function SpeakersPage() {
               </Field>
               <p className="tiny dim">
                 Custom layouts are built by combining the element toggles with any layout style.
-                Changes appear live on the output.
+                Changes update the prepared Preview and OBS Preview automatically.
               </p>
             </div>
           </Card>
@@ -602,7 +603,7 @@ export function SpeakersPage() {
                 />
               </Field>
               <div className="row" style={{ alignItems: 'flex-end' }}>
-                <Badge tone="gold">Live updates</Badge>
+                <Badge tone="gold">Preview updates</Badge>
               </div>
             </div>
           </Card>

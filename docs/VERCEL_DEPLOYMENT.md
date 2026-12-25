@@ -42,14 +42,14 @@ No duplicate output page is created — `#/output` remains the single audience r
   (the **Output** / **Full screen** buttons, or the URL above). Live state syncs immediately via
   BroadcastChannel and a localStorage snapshot. This includes presentations, slides,
   next/previous, Bible passages with translation attribution, hymns, prayer points,
-  announcements, the ticker, speaker lower thirds, blank/restore, and media stored in that
-  browser's IndexedDB.
+  announcements, the ticker, speaker lower thirds, and media stored in that browser's IndexedDB.
 - **All 13 bundled Bible translations** — served from `/translations/*.json` on the same static
   deployment; no external network requests. KJV remains the default. Imported translations and
   all other libraries persist in IndexedDB (per origin).
 - **OBS WebSocket control** — the deployed HTTPS operator page can connect directly to OBS Studio
   running on the same computer at `ws://127.0.0.1:4455` in Chromium-based browsers (Chrome/Edge),
-  and create/update/show/hide/refresh the OBS Browser Source. See the limitations below.
+  and set up/update/refresh a Preview-only OBS Browser Source in a verified scene outside Program.
+  ORIENS never modifies Program or triggers transitions. See the limitations below.
 
 ## The live relay on static hosting (important)
 
@@ -87,7 +87,7 @@ Then in the deployed operator page:
 3. The **Audience output URL** in Settings (and the URL created/updated in OBS, and links opened
    from the operator) automatically becomes
    `https://YOUR-VERCEL-DOMAIN/#/output?relay=ws%3A%2F%2F127.0.0.1%3A4173`.
-4. Load that URL in the OBS Browser Source (or click **Add / update browser source** after
+4. Load that URL in the OBS Preview Browser Source (or click **Set up OBS Preview source** after
    connecting OBS WebSocket).
 
 The deployed HTTPS operator page and the deployed HTTPS Browser Source both connect to the
@@ -106,8 +106,9 @@ share the same origin; no custom relay URL is needed.
 
 - **Verified in Chromium:** an HTTPS page (simulating the Vercel deployment) can connect to a local
   OBS WebSocket v5 server on `ws://127.0.0.1:<port>`, complete the OBS handshake, create a Browser
-  Source with the deployed output URL (including the relay parameter when configured), and
-  show/hide the source. Chromium treats loopback addresses as potentially trustworthy, so
+  Source with the deployed Preview output URL (including the relay parameter when configured),
+  and update/refresh it in a verified Preview-only scene. Chromium treats loopback addresses as
+  potentially trustworthy, so
   HTTPS → `ws://127.0.0.1` is not blocked as mixed content. The same applies to
   `http://127.0.0.1` fetches for relay media.
 - **Limit — non-loopback hosts:** from an HTTPS page, browsers block `ws://` connections to
@@ -143,17 +144,17 @@ network requests were blocked:
   contains no operator navigation/controls.
 - Same-browser live control works for presentations/slides, Bible passages and translation
   attribution, hymns with next/previous, announcements and the independent ticker, prayer points,
-  speaker lower thirds with IndexedDB media, and blank/restore.
+  and speaker lower thirds with IndexedDB media.
 - All 13 bundled Bible translations load with HTTP 200 from `/translations/*.json`; KJV is the
   default; translation switching updates projected attribution.
 - No relay WebSocket attempts and no console errors occur on the static deployment; IndexedDB
   data survives an operator refresh; output refresh restores the last live state.
 - With the local relay configured, an isolated browser context (OBS-like user agent) connected to
   the deployed output URL with `?relay=` and received state and media over the loopback relay.
-- OBS WebSocket handshake and Browser Source create/show/hide worked from the HTTPS page to a
-  loopback test server speaking the OBS WebSocket v5 JSON protocol. **This was a protocol test
-  server, not a live OBS Studio install on Windows** — run the same steps with real OBS before a
-  service.
+- OBS WebSocket handshake and Preview-only Browser Source create/update/refresh worked from the
+  HTTPS page to a loopback test server speaking the OBS WebSocket v5 JSON protocol. **This was a
+  protocol test server, not a live OBS Studio install on Windows** — run the same steps with real
+  OBS before a service.
 - The local production server flow (`npm start`) was re-run and all earlier end-to-end checks
   passed.
 
@@ -162,8 +163,9 @@ network requests were blocked:
 - The app has not yet been deployed to Vercel (deployment is intentionally left for approval).
   `vercel.json` follows the standard Vite static setup; verify the first preview deployment in
   Vercel's dashboard.
-- Real OBS Studio on Windows should be smoke-tested once: enable WebSocket Server, connect from
-  the deployed operator page using `127.0.0.1`, add/update the Browser Source, and confirm live
-  updates (using either the local relay URL or same-browser output).
+- Real OBS Studio on Windows should be smoke-tested once: enable WebSocket Server and Studio
+  Mode, connect from the deployed operator page using `127.0.0.1`, set up the Preview source, and
+  confirm Preview updates and OBS Studio's own Studio Mode transition takes it Live (using either
+  the local relay URL or same-browser output).
 - OBS Browser Source on Vercel without a reachable relay will stay on the "Waiting for the live
   presentation…" screen by design — use Option A, B or C above.

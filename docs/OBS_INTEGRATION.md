@@ -4,8 +4,28 @@ OBS integration is **optional**. ORIENS presents fully in a normal browser windo
 When you do use OBS, there are two layers:
 
 1. **Browser Source output** — the audience output URL rendered in OBS.
-2. **OBS WebSocket control** — ORIENS talks to OBS to create/update the Browser Source, show or
-   hide it in the current scene, and refresh it.
+2. **OBS WebSocket control** — ORIENS talks to OBS only to set up, update or refresh a Browser
+   Source in a verified **Preview-only scene**, never a scene or source assigned to Program.
+
+## Critical rule: ORIENS never controls Program
+
+ORIENS must ONLY prepare and publish content to OBS Studio Preview. OBS Studio controls the
+transition from Preview to Program (Live) using its native Studio Mode controls.
+
+ORIENS never:
+
+- changes the OBS Program scene (`SetCurrentProgramScene`);
+- modifies a Browser Source assigned to Program;
+- triggers an OBS transition (`TriggerStudioModeTransition`, `TriggerStudioModeTransitionWithDuration`);
+- blanks, hides, clears, replaces or navigates Program content;
+- provides application-level Send to Live or Take Live controls.
+
+The OBS Preview setup is **scene-safe**: before any Browser Source mutation ORIENS reads the
+current Program scene, the current Preview scene (when Studio Mode is on) and the scene/source
+inventory, and refuses the update if it cannot verify that the target is outside Program. If a
+native OBS Studio Mode transition swaps Preview and Program so the former Preview scene is now
+Program, ORIENS skips that scene and picks or creates the next free dedicated Preview scene
+(`ORIENS Preview 2`, `ORIENS Preview 3`, …) instead. Program and its sources are never touched.
 
 ## 1. Run ORIENS with the local relay
 
@@ -57,64 +77,82 @@ The status indicator (the dock header chip, Settings and the Dock page) shows co
 
 - **Not connected** — idle or manual disconnect.
 - **Connecting…** — attempting to connect.
-- **Connected** — connected to OBS; OBS version and current program scene are displayed.
+- **Connected** — connected to OBS; OBS version and current Program scene are displayed
+  read-only, together with whether the OBS Preview source is ready.
 - **Reconnecting…** — connection dropped/failed and ORIENS is retrying with exponential back-off
   (2 s, 4 s, 8 s, capped at 15 s) when auto-reconnect is enabled.
 - Errors (wrong password, wrong port, OBS closed) are shown as clear messages. Click
   **Disconnect** to stop retries.
 
-## 4. Create or update the Browser Source
+## 4. Set up the OBS Preview Browser Source
 
-With OBS connected, click **Add / update browser source** (Settings or Dashboard **Send to OBS**).
+With OBS connected and **Studio Mode** enabled, click **Set up OBS Preview source** (or **Update
+OBS Preview source** once ready) in **Settings → OBS output**. ORIENS:
 
-ORIENS:
+- verifies the current Program scene, current Preview scene and scene/source membership;
+- creates or reuses a dedicated scene that is **not** Program (default `ORIENS Preview`; numbered
+  candidates `ORIENS Preview 2`, `ORIENS Preview 3`, … after OBS swaps Preview/Program);
+- creates a Browser Source named `<source name> Preview` (default `ORIENS Presentation Preview`)
+  in that safe scene, using the Preview URL (`#/output?view=preview`) and your configured display
+  resolution (default 1920 × 1080);
+- if the source already exists, updates its URL/size with `SetInputSettings` only when the input
+  is verified to belong outside Program;
+- makes that safe scene OBS's current Preview scene with `SetCurrentPreviewScene`.
 
-- uses the **current program scene** in OBS,
-- creates a Browser Source named as configured (default `ORIENS Presentation`) if it does not
-  exist, using the output URL and your configured display resolution (default 1920 × 1080),
-- if the source already exists, updates its URL/size with `SetInputSettings` and ensures it is
-  present in the current scene,
-- shows the source (or hides it, depending on the action).
+ORIENS refuses the operation (with a clear error) when it cannot establish that the scene and
+source are outside Program, for example when the Program scene, Preview scene, scene list or
+scene item membership cannot be read.
 
 Available controls:
 
-| Control                                           | Effect                                                                                                 |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| **Send to OBS** / **Add / update browser source** | Create/update the source and show it in the current scene                                              |
-| **Show in OBS** / **Hide in OBS**                 | Toggle the scene item enabled state (or create it if missing)                                          |
-| **Refresh**                                       | Presses OBS's browser-source refresh button without restarting OBS; falls back to re-applying settings |
-| **Disconnect**                                    | Closes the WebSocket connection and stops reconnecting                                                 |
+| Control                                | Effect                                                                                                    |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Set up / Update OBS Preview source** | Create/update the dedicated Preview scene and Browser Source and assign it as OBS's current Preview scene |
+| **Refresh OBS Preview source**         | Reloads the Preview Browser Source; falls back to re-applying settings on older OBS versions              |
+| **Disconnect**                         | Closes the WebSocket connection and stops reconnecting                                                    |
 
-The Dashboard `LiveControls` row also shows a quick show/hide button next to the live status when
-OBS is connected.
+There are no legacy Program-scene source controls (no Add/update browser source in the current
+scene, no Show/Hide in OBS, no Refresh source, no Send to OBS).
 
-## 5. Present
+## 5. Prepare and publish to OBS Preview
 
-Use the Dashboard controls or keyboard shortcuts (`→`, `←`, `B` blank, `H` hide/show, `F` full
-screen output). Every change publishes a new `LiveState` snapshot through the relay; the OBS
-Browser Source updates immediately.
+Use Preview controls or keyboard shortcuts (`→`/`PageDown` next Preview slide, `←`/`PageUp`
+previous Preview slide, `Enter` publish selected Preview content to OBS Preview, `F` full-screen
+output). Arrow and PageUp/PageDown navigation publishes the resulting selection to OBS Preview.
+Every change publishes a new Preview snapshot through the Preview channel; the OBS Preview Browser
+Source updates immediately.
 
-### Output modes in OBS
+Enter and Bible rules:
 
-- **Live** — current slide with the theme background, ticker and lower third.
-- **Blank (`B`)** — solid black screen covering everything.
-- **Hidden (`H`)** — slide and theme background are removed and the canvas becomes transparent, so
-  the OBS scene underneath shows through. The ticker and lower third can still be shown if enabled
-  (useful for a camera shot with a lower third and ticker). In a normal browser window the page
-  background is black, so use **Blank** there if you want black.
+- Enter on selected presentation content publishes it to OBS Preview.
+- In Bible autocomplete, Enter first accepts the highlighted suggestion.
+- Enter does not execute a second action after accepting that suggestion.
+- Once the Bible reference is resolved and selected, Enter publishes that passage to OBS Preview.
+- Enter never sends content directly to Program.
+
+`B` and `H` are not keyboard shortcuts: no shortcut blanks, hides or otherwise modifies Program.
+
+### Taking content Live in OBS Studio
+
+1. ORIENS prepares content and sends it to OBS Preview.
+2. Review the content in OBS Studio's Preview pane.
+3. Use OBS Studio's native Studio Mode transition to take it Live.
+4. ORIENS never controls Program or transitions.
 
 > Tip: in OBS Browser Source properties, keep **Shutdown source when not visible** disabled if you
-> want the source to keep its connection while hidden by the scene, though the relay also sends the
-> latest state whenever a source (re)connects.
+> want the Preview source to keep its connection while hidden by the scene, though the relay also
+> sends the latest state whenever a source (re)connects.
 
 ## Manual Browser Source (no WebSocket)
 
-You can skip the WebSocket connection entirely:
+You can skip the WebSocket connection entirely. Add a **Browser** source manually in OBS with the
+Preview output URL:
 
-1. Add a **Browser** source in OBS.
-2. Set **URL** to `http://127.0.0.1:4173/#/output` (adjust port if needed).
-3. Set **Width** / **Height** to your ORIENS display resolution (Settings → Display & layouts).
-4. Present from the operator dashboard in your normal browser.
+1. Add a **Browser** source in OBS inside your dedicated Preview scene.
+2. Set **URL** to `http://127.0.0.1:4173/#/output?view=preview` (adjust port if needed).
+3. Set **Width** / **Height** to your ORIENS display resolution (Settings → OBS output).
+4. Prepare content from the operator dashboard in your normal browser; use OBS Studio's Studio
+   Mode transition to take it to Program.
 
 ## Media in OBS (images, backgrounds, speaker photos)
 
@@ -136,8 +174,8 @@ ORIENS keeps **Preview** and **Live** as completely independent channels:
 
 - **Live** (`#/output`) is the broadcast output rendered in the OBS Program scene. ORIENS publishes
   presentation content only to OBS Studio Preview; OBS Studio's native Studio Mode controls the
-  transition to Program (Live). ORIENS has no Send to Live control and never triggers an OBS
-  transition.
+  transition to Program (Live). ORIENS has no Send to Live or Take Live control and never triggers
+  an OBS transition.
 - **Preview** (`#/output?view=preview`) is a separate audience-facing renderer for the prepared
   content. Selecting a passage, pressing Enter on selected content, changing settings or clearing
   Preview only updates Preview and never modifies Live.
@@ -145,14 +183,18 @@ ORIENS keeps **Preview** and **Live** as completely independent channels:
 To check the **actual OBS Studio Preview** before taking content Live:
 
 1. Enable **Studio Mode** in OBS Studio (it has its own Preview and Program panes).
-2. In ORIENS → **Settings → OBS Studio**, click **Add / update OBS Preview source**. ORIENS
-   creates a dedicated scene (default `ORIENS Preview`) containing a Browser Source named
+2. In ORIENS → **Settings → OBS output**, click **Set up OBS Preview source**. ORIENS creates a
+   verified dedicated scene (default `ORIENS Preview`) containing a Browser Source named
    `<source name> Preview` pointed at `#/output?view=preview`, and sets that scene as OBS's current
    Preview scene.
 3. In any production panel press **OBS Preview** (or press **Enter** when not typing in a field) to
    publish the prepared content to the Preview channel. Check OBS Studio's Preview pane.
 4. Use OBS Studio's own Studio Mode transition to move the Preview scene to Program. ORIENS never
    triggers this transition.
+
+After OBS Studio runs a native Studio Mode transition, the Preview and Program scenes swap. ORIENS
+detects that the former Preview scene is now Program and, on the next publish/update, selects or
+creates another safe Preview scene instead of touching Program.
 
 Without OBS Studio Mode, Preview and Live can still be checked as separate browser outputs:
 `#/output` (Live) and `#/output?view=preview` (Preview).
@@ -169,11 +211,11 @@ text is never automatically shrunk to fit.
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Connection refused / timed out                    | Is OBS running? Is the WebSocket server enabled? Correct port and address?                                                            |
 | Authentication failed                             | Re-enter the password from OBS → Tools → WebSocket Server Settings.                                                                   |
-| `Connected` but no source appears                 | Click **Add / update browser source** while the desired scene is the current program scene in OBS.                                    |
+| `Connected` but no Preview source appears         | Enable Studio Mode in OBS and click **Set up OBS Preview source** in Settings → OBS output.                                           |
+| "Refusing to modify OBS" error                    | ORIENS could not verify that the target scene/source is outside Program. Check the OBS WebSocket connection and Studio Mode state.    |
 | Output shows "Waiting for the live presentation…" | Is the operator dashboard open? Was ORIENS started with `npm start` (or `npm run dev`/`preview`)? Is the correct URL/port used?       |
 | Output stops updating after OBS restarts          | ORIENS reconnects automatically when **Reconnect automatically** is on; check the status indicator.                                   |
 | Images missing in OBS output                      | Ensure the media was uploaded in this session and the relay server is still the same process; large files may exceed the relay cache. |
-| Output is blank when hiding                       | That's intended: hidden mode is transparent for OBS compositing. Use **Blank** for black.                                             |
 
 ## Static hosting (Vercel)
 
@@ -187,11 +229,11 @@ needs a reachable relay:
 
 1. Run the existing relay on the OBS computer: `npm run build && npm start` (relay
    `ws://127.0.0.1:4173`; `npm run dev` uses `ws://127.0.0.1:5173`).
-2. In the deployed operator page open **Settings → OBS Studio → Live relay for static hosting**
+2. In the deployed operator page open **Settings → OBS output → Live relay for static hosting**
    and enter `ws://127.0.0.1:4173`.
-3. Use the **Audience output URL** shown there — it becomes
-   `https://YOUR-VERCEL-DOMAIN/#/output?relay=ws%3A%2F%2F127.0.0.1%3A4173` — as the OBS Browser
-   Source URL (or let **Add / update browser source** create it).
+3. Use the **Preview output URL** shown there — it becomes
+   `https://YOUR-VERCEL-DOMAIN/#/output?view=preview&relay=ws%3A%2F%2F127.0.0.1%3A4173` — as the
+   OBS Preview Browser Source URL (or let **Set up OBS Preview source** create it).
 
 ### OBS WebSocket from an HTTPS deployment
 

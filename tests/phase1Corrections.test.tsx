@@ -44,8 +44,9 @@ beforeEach(async () => {
     error: null,
     sceneName: null,
     obsVersion: null,
-    sourceReady: false,
-    sourceVisible: null,
+    studioModeEnabled: null,
+    previewSceneName: null,
+    previewSourceReady: false,
     lastMessage: null,
   });
   document.documentElement.dataset.uiTheme = 'dark';

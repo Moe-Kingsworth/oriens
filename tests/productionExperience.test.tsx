@@ -524,7 +524,7 @@ describe('production browser workflows', () => {
     expect(usePreviewStore.getState().slides).toHaveLength(0);
     expect(usePreviewChannelStore.getState().active).toBe(false);
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Clear live' }));
+    expect(screen.queryByRole('button', { name: 'Clear live' })).toBeNull();
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
     expect(useLiveStore.getState().queue).toHaveLength(0);
   });

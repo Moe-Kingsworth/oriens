@@ -87,13 +87,6 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
     toast('Preview cleared.');
   };
 
-  const handleClearLive = () => {
-    const live = useLiveStore.getState();
-    live.stop();
-    live.clearLowerThird();
-    toast('Live output cleared.');
-  };
-
   const onTouchStart = (event: ReactTouchEvent) => {
     const touch = event.touches[0];
     touchStartRef.current = touch ? { x: touch.clientX, y: touch.clientY } : null;
@@ -128,11 +121,11 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
               {previewSourceReady ? 'OBS Preview ready' : 'OBS Preview not set up'}
             </button>
           )}
-          <span className="preview-live-status" title="Current live output status">
+          <span className="preview-live-status" title="Current OBS Program status (read-only)">
             <span
               className={`status-dot ${liveMode === 'live' ? 'ready' : liveMode === 'blank' ? 'warn' : ''}`}
             />
-            Live:{' '}
+            Program:{' '}
             {liveMode === 'live'
               ? liveState.sourceTitle || 'Presentation'
               : liveMode === 'blank'
@@ -239,9 +232,6 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
           </Button>
           <Button size="sm" icon="x" disabled={!hasPreview} onClick={handleClearPreview}>
             Clear preview
-          </Button>
-          <Button size="sm" icon="stop" variant="danger" onClick={handleClearLive}>
-            Clear live
           </Button>
         </div>
       </div>
