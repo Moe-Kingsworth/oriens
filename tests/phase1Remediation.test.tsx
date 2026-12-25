@@ -411,3 +411,31 @@ describe('Shared Preview channel regression protection', () => {
     }
   });
 });
+
+describe('Studio Mode requirement (UI)', () => {
+  it('shows an actionable enable-Studio-Mode message in Settings and Dock when Studio Mode is off', () => {
+    useObsStore.setState({
+      status: 'connected',
+      error: null,
+      sceneName: 'Program Scene',
+      obsVersion: '30.2.0',
+      studioModeEnabled: false,
+      previewSceneName: null,
+      previewSourceReady: false,
+      lastMessage: null,
+    });
+
+    window.location.hash = '#/settings';
+    const { unmount } = render(<App />);
+    const nav = document.querySelector('.settings-nav') as HTMLElement;
+    fireEvent.click(within(nav).getByRole('tab', { name: 'OBS output' }));
+    expect(screen.getByText(/Enable Studio Mode in OBS Studio/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Studio Mode required/i).length).toBeGreaterThan(0);
+    unmount();
+
+    window.location.hash = '#/';
+    render(<App />);
+    expect(screen.getByText(/Enable Studio Mode in OBS Studio/i)).toBeInTheDocument();
+    expect(screen.getByText(/enable Studio Mode in OBS for Preview/i)).toBeInTheDocument();
+  });
+});

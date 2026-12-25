@@ -45,6 +45,11 @@ transition.
   directly to Program.
 - **Taking content Live**: review the prepared content in OBS Studio's Preview pane, then use
   OBS Studio's own Studio Mode transition to move it to Program.
+- **Studio Mode is required for OBS Preview**: ORIENS only sets up, updates, refreshes or assigns
+  its OBS Preview source while OBS Studio Mode is enabled. If Studio Mode is disabled in OBS
+  Studio, ORIENS refuses the operation without changing any scene or source and shows a message
+  asking you to enable Studio Mode in OBS Studio. ORIENS never enables Studio Mode itself and
+  never falls back to the old current-scene Browser Source workflow.
 
 ## Service programme
 

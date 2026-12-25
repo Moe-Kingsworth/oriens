@@ -72,8 +72,15 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
         .getState()
         .ensurePreviewSource()
         .then((ok) => {
-          if (!ok) toast('Could not update OBS Preview. Check the OBS connection.', 'error');
-          else toast('Sent to OBS Preview.', 'success');
+          if (!ok) {
+            const error = useObsStore.getState().error;
+            toast(
+              error && /Studio Mode/i.test(error)
+                ? error
+                : 'Could not update OBS Preview. Check the OBS connection.',
+              'error',
+            );
+          } else toast('Sent to OBS Preview.', 'success');
         });
     } else {
       syncPreviewToChannel({ force: true });
@@ -110,15 +117,21 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
       className={compact ? 'preview-panel compact' : 'preview-panel'}
       actions={
         <div className="row-wrap" style={{ gap: 8 }}>
-          {obsStatus === 'connected' && studioModeEnabled && (
+          {obsStatus === 'connected' && (
             <button
               type="button"
               className="preview-live-status"
               title="OBS Studio Mode Preview status — click to configure the OBS Preview source"
               onClick={() => navigate('/settings')}
             >
-              <span className={`status-dot ${previewSourceReady ? 'ready' : 'warn'}`} />
-              {previewSourceReady ? 'OBS Preview ready' : 'OBS Preview not set up'}
+              <span
+                className={`status-dot ${studioModeEnabled && previewSourceReady ? 'ready' : 'warn'}`}
+              />
+              {studioModeEnabled === false
+                ? 'Enable Studio Mode in OBS'
+                : previewSourceReady
+                  ? 'OBS Preview ready'
+                  : 'OBS Preview not set up'}
             </button>
           )}
           <span className="preview-live-status" title="Current OBS Program status (read-only)">

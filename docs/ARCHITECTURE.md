@@ -100,8 +100,11 @@ unavailable, the app falls back to an in-memory repository and shows a clear not
   announcements (expired ones excluded).
 - `lib/obs/controller.ts`: transport-agnostic OBS controller (via `ObsSocketLike`) covering
   connect, timeout, reconnect/back-off, and scene-safe Preview-only browser-source
-  create/update/refresh. Before every Browser Source mutation it reads the actual Program scene,
-  Preview scene and scene/source membership; it refuses unsafe mutations and picks or creates
+  create/update/refresh. OBS Studio Mode must be enabled and readable; otherwise setup and refresh
+  are refused before any mutation and the Preview source is never reported ready. Before every
+  Browser Source mutation it reads the actual Program scene, Preview scene and scene/source
+  membership, recursively expanding OBS groups (including nested groups, cycle-safe and failing
+  closed on any unreadable or malformed group). It refuses unsafe mutations and picks or creates
   another dedicated Preview scene when a native OBS Studio Mode transition swaps Preview/Program.
   It never modifies Program or triggers transitions. `obsSocket.ts` is a thin adapter over
   `obs-websocket-js`.

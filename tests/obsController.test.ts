@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ObsController,
+  STUDIO_MODE_REQUIRED_MESSAGE,
   buildObsUrl,
   type ObsControllerConfig,
   type ObsSocketLike,
@@ -70,12 +71,18 @@ class FakeObs {
   programScene: string;
   previewScene: string;
   scenes: Map<string, string[]>;
+  /** OBS group name -> direct child source/group names. */
+  groups: Map<string, string[]>;
   inputs: Map<string, { kind: string; settings: Record<string, unknown> }>;
   failGetProgramScene = false;
   failGetPreviewScene = false;
+  failGetStudioMode = false;
+  studioModeResponseOverride: unknown = undefined;
   failSceneList = false;
   failSceneItemList = false;
   failGetInputSettings = false;
+  failGroupNames: Set<string> = new Set();
+  malformedGroupNames: Set<string> = new Set();
   programSceneMutations: string[] = [];
   createSceneCalls: { sceneName: string }[] = [];
   createInputCalls: Record<string, unknown>[] = [];
@@ -95,6 +102,7 @@ class FakeObs {
       ['Program Scene', ['Camera', 'ORIENS Presentation']],
       ['ORIENS Preview', []],
     ]);
+    this.groups = new Map();
     this.inputs = new Map([['Weather', { kind: 'text_gdiplus_v3', settings: {} }]]);
   }
 
@@ -110,6 +118,8 @@ class FakeObs {
         if (this.failGetProgramScene) throw new Error('Cannot read program scene');
         return { currentProgramSceneName: this.programScene };
       case 'GetStudioModeEnabled':
+        if (this.failGetStudioMode) throw new Error('Cannot read Studio Mode state');
+        if (this.studioModeResponseOverride !== undefined) return this.studioModeResponseOverride;
         return { studioModeEnabled: this.studioMode };
       case 'GetCurrentPreviewScene':
         if (this.failGetPreviewScene) throw new Error('Cannot read preview scene');
@@ -121,7 +131,29 @@ class FakeObs {
         if (this.failSceneItemList)
           throw new Error(`Cannot list items for ${String(data?.sceneName)}`);
         const items = this.scenes.get(String(data?.sceneName)) ?? [];
-        return { sceneItems: items.map((sourceName) => ({ sourceName })) };
+        return {
+          sceneItems: items.map((sourceName) => ({
+            sourceName,
+            isGroup: this.groups.has(sourceName),
+          })),
+        };
+      }
+      case 'GetGroupSceneItemList': {
+        const groupName = String(data?.groupName);
+        if (this.failGroupNames.has(groupName)) {
+          throw new Error(`Cannot list items for group ${groupName}`);
+        }
+        if (this.malformedGroupNames.has(groupName)) {
+          return { sceneItems: [{ sourceName: 'Broken' }] };
+        }
+        const items = this.groups.get(groupName);
+        if (!items) throw new Error(`No source was found by the name of ${groupName}.`);
+        return {
+          sceneItems: items.map((sourceName) => ({
+            sourceName,
+            isGroup: this.groups.has(sourceName),
+          })),
+        };
       }
       case 'GetInputSettings': {
         if (this.failGetInputSettings) throw new Error('Input lookup unavailable');
@@ -578,5 +610,276 @@ describe('OBS Studio Mode Preview scene safety', () => {
     expect((created?.data?.inputSettings as Record<string, unknown>).url).toBe(
       'http://127.0.0.1:4173/#/output?view=preview',
     );
+  });
+});
+
+describe('OBS Studio Mode requirement', () => {
+  async function connect(obs: FakeObs) {
+    const sockets: FakeSocket[] = [];
+    const controller = new ObsController({
+      createSocket: () => {
+        const socket = new FakeSocket(async () => ({}), obs.call);
+        sockets.push(socket);
+        return socket;
+      },
+      onChange: () => undefined,
+    });
+    await controller.connect(baseConfig);
+    return { controller, socket: sockets[0] };
+  }
+
+  function mutationCallCounts(obs: FakeObs) {
+    return {
+      createScene: obs.createSceneCalls.length,
+      createInput: obs.createInputCalls.length,
+      setInputSettings: obs.setInputSettingsCalls.length,
+      createSceneItem: obs.createSceneItemCalls.length,
+      setSceneItemEnabled: obs.setSceneItemEnabledCalls.length,
+      setCurrentPreviewScene: obs.setCurrentPreviewSceneCalls.length,
+      pressButton: obs.pressButtonCalls.length,
+    };
+  }
+
+  it('refuses Preview setup when Studio Mode is disabled without any scene or source mutation', async () => {
+    const obs = new FakeObs({ studioMode: false });
+    const { controller } = await connect(obs);
+    // Connecting must not report a ready Preview source while Studio Mode is off.
+    expect(controller.getSnapshot().studioModeEnabled).toBe(false);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    const before = mutationCallCounts(obs);
+    const ok = await controller.ensurePreviewSource();
+    expect(ok).toBe(false);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    expect(controller.getSnapshot().studioModeEnabled).toBe(false);
+    expect(controller.getSnapshot().error).toBe(STUDIO_MODE_REQUIRED_MESSAGE);
+    expect(controller.getSnapshot().error).toMatch(/Enable Studio Mode in OBS Studio/i);
+    expect(mutationCallCounts(obs)).toEqual(before);
+    // Program scene and sources untouched.
+    expect(obs.scenes.get('Program Scene')).toEqual(['Camera', 'ORIENS Presentation']);
+    expect(obs.setCurrentProgramSceneCalls).toHaveLength(0);
+    expect(obs.transitionCalls).toHaveLength(0);
+  });
+
+  it('refuses Preview refresh when Studio Mode is disabled without any scene or source mutation', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    const { controller } = await connect(obs);
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    expect(controller.getSnapshot().previewSourceReady).toBe(true);
+
+    obs.studioMode = false;
+    const before = mutationCallCounts(obs);
+    const ok = await controller.refreshPreviewSource();
+    expect(ok).toBe(false);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    expect(controller.getSnapshot().error).toBe(STUDIO_MODE_REQUIRED_MESSAGE);
+    expect(mutationCallCounts(obs)).toEqual(before);
+    expect(obs.setCurrentProgramSceneCalls).toHaveLength(0);
+    expect(obs.transitionCalls).toHaveLength(0);
+  });
+
+  it('fails closed when Studio Mode state cannot be read', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.failGetStudioMode = true;
+    const { controller } = await connect(obs);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    const before = mutationCallCounts(obs);
+    expect(await controller.ensurePreviewSource()).toBe(false);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    expect(controller.getSnapshot().error).toMatch(/Refusing to modify OBS/i);
+    expect(await controller.refreshPreviewSource()).toBe(false);
+    expect(mutationCallCounts(obs)).toEqual(before);
+  });
+
+  it('fails closed when the Studio Mode response is ambiguous', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.studioModeResponseOverride = { studioModeEnabled: 'yes' };
+    const { controller } = await connect(obs);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    const before = mutationCallCounts(obs);
+    expect(await controller.ensurePreviewSource()).toBe(false);
+    expect(controller.getSnapshot().error).toMatch(/Refusing to modify OBS/i);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    expect(mutationCallCounts(obs)).toEqual(before);
+  });
+
+  it('keeps Preview setup and refresh working when Studio Mode is enabled', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    const { controller } = await connect(obs);
+    expect(controller.getSnapshot().studioModeEnabled).toBe(true);
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    expect(controller.getSnapshot().previewSourceReady).toBe(true);
+    expect(await controller.refreshPreviewSource()).toBe(true);
+    expect(controller.getSnapshot().previewSourceReady).toBe(true);
+    expect(obs.setCurrentPreviewSceneCalls).toEqual(['ORIENS Preview']);
+  });
+});
+
+describe('OBS nested group safety', () => {
+  async function connect(obs: FakeObs) {
+    const sockets: FakeSocket[] = [];
+    const controller = new ObsController({
+      createSocket: () => {
+        const socket = new FakeSocket(async () => ({}), obs.call);
+        sockets.push(socket);
+        return socket;
+      },
+      onChange: () => undefined,
+    });
+    await controller.connect(baseConfig);
+    return { controller, socket: sockets[0] };
+  }
+
+  it('protects a Browser Source nested one group level inside Program', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.scenes.get('Program Scene')?.push('Program Group');
+    obs.groups.set('Program Group', ['ORIENS Presentation Preview']);
+    obs.inputs.set('ORIENS Presentation Preview', { kind: 'browser_source', settings: {} });
+    const { controller } = await connect(obs);
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    // The Program-nested input was never touched; a safe input was used instead.
+    expect(
+      obs.setInputSettingsCalls.every((c) => c.inputName !== 'ORIENS Presentation Preview'),
+    ).toBe(true);
+    expect(obs.setSceneItemEnabledCalls.every((c) => c.sceneName !== 'Program Scene')).toBe(true);
+    expect(obs.scenes.get('Program Scene')).toEqual([
+      'Camera',
+      'ORIENS Presentation',
+      'Program Group',
+    ]);
+    expect(obs.groups.get('Program Group')).toEqual(['ORIENS Presentation Preview']);
+  });
+
+  it('protects a Browser Source nested at least two group levels inside Program', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.scenes.get('Program Scene')?.push('Outer Group');
+    obs.groups.set('Outer Group', ['Inner Group']);
+    obs.groups.set('Inner Group', ['ORIENS Presentation Preview 2']);
+    obs.inputs.set('ORIENS Presentation Preview 2', { kind: 'browser_source', settings: {} });
+    const { controller } = await connect(obs);
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    expect(
+      obs.setInputSettingsCalls.every((c) => c.inputName !== 'ORIENS Presentation Preview 2'),
+    ).toBe(true);
+    expect(obs.scenes.get('ORIENS Preview')).not.toContain('ORIENS Presentation Preview 2');
+    expect(obs.groups.get('Inner Group')).toEqual(['ORIENS Presentation Preview 2']);
+  });
+
+  it('never modifies a nested group containing the ORIENS Preview source or scene', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    const originalProgram = [...(obs.scenes.get('Program Scene') ?? [])];
+    const originalPreviewScene = [...(obs.scenes.get('ORIENS Preview') ?? [])];
+    obs.scenes.get('Program Scene')?.push('Nested Group');
+    obs.groups.set('Nested Group', ['ORIENS Presentation Preview', 'ORIENS Preview']);
+    obs.inputs.set('ORIENS Presentation Preview', { kind: 'browser_source', settings: {} });
+    const { controller } = await connect(obs);
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    // Original Program scene and nested group untouched.
+    expect(obs.scenes.get('Program Scene')).toEqual([...originalProgram, 'Nested Group']);
+    expect(obs.groups.get('Nested Group')).toEqual([
+      'ORIENS Presentation Preview',
+      'ORIENS Preview',
+    ]);
+    // The original Preview scene (nested in Program) is no longer used; a new safe one is.
+    expect(obs.scenes.get('ORIENS Preview')).toEqual(originalPreviewScene);
+    expect(obs.inputs.get('ORIENS Presentation Preview')?.settings).toEqual({});
+    expect(obs.createSceneCalls.map((c) => c.sceneName)).toContain('ORIENS Preview 2');
+    expect(obs.setCurrentPreviewSceneCalls).toContain('ORIENS Preview 2');
+    expect(
+      obs.setInputSettingsCalls.every((c) => c.inputName !== 'ORIENS Presentation Preview'),
+    ).toBe(true);
+    expect(obs.setSceneItemEnabledCalls.every((c) => c.sceneName !== 'Program Scene')).toBe(true);
+  });
+
+  it('handles repeated group references without repeated traversal or infinite recursion', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.scenes.get('Program Scene')?.push('Group A', 'Group B');
+    obs.groups.set('Group A', ['Shared Group']);
+    obs.groups.set('Group B', ['Shared Group']);
+    obs.groups.set('Shared Group', ['ORIENS Presentation Preview']);
+    obs.inputs.set('ORIENS Presentation Preview', { kind: 'browser_source', settings: {} });
+    const { controller, socket } = await connect(obs);
+    const groupCallsBefore = socket.allCalled('GetGroupSceneItemList').length;
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    // Shared Group inspected once per scene read; scene reads can repopulate a fresh cache.
+    const sharedCalls = socket
+      .allCalled('GetGroupSceneItemList')
+      .filter((c) => c.data?.groupName === 'Shared Group').length;
+    // Each read of the OBS state (one GetSceneList per read) inspects the
+    // shared group at most once, even though it is referenced from two groups.
+    expect(sharedCalls).toBeLessThanOrEqual(socket.allCalled('GetSceneList').length);
+    expect(groupCallsBefore).toBeGreaterThanOrEqual(0);
+    expect(obs.scenes.get('Program Scene')).toEqual([
+      'Camera',
+      'ORIENS Presentation',
+      'Group A',
+      'Group B',
+    ]);
+  });
+
+  it('fails closed on cyclic group structures before any mutation', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.scenes.get('Program Scene')?.push('Cycle A');
+    obs.groups.set('Cycle A', ['Cycle B']);
+    obs.groups.set('Cycle B', ['Cycle A']);
+    const { controller } = await connect(obs);
+    const beforeSettings = obs.setInputSettingsCalls.length;
+    const beforeInputs = obs.createInputCalls.length;
+    const beforeScenes = obs.createSceneCalls.length;
+    const beforePreview = obs.setCurrentPreviewSceneCalls.length;
+    expect(await controller.ensurePreviewSource()).toBe(false);
+    expect(controller.getSnapshot().error).toMatch(/Refusing to modify OBS/i);
+    expect(obs.setInputSettingsCalls.length).toBe(beforeSettings);
+    expect(obs.createInputCalls.length).toBe(beforeInputs);
+    expect(obs.createSceneCalls.length).toBe(beforeScenes);
+    expect(obs.setCurrentPreviewSceneCalls.length).toBe(beforePreview);
+  });
+
+  it('fails closed on malformed group membership', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.scenes.get('Program Scene')?.push('Malformed Group');
+    obs.groups.set('Malformed Group', ['ORIENS Presentation Preview']);
+    obs.malformedGroupNames.add('Malformed Group');
+    const { controller } = await connect(obs);
+    const before = obs.setInputSettingsCalls.length;
+    expect(await controller.ensurePreviewSource()).toBe(false);
+    expect(controller.getSnapshot().error).toMatch(/Refusing to modify OBS/i);
+    expect(obs.setInputSettingsCalls.length).toBe(before);
+  });
+
+  it('prevents all mutations when a nested group cannot be inspected', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.scenes.get('Program Scene')?.push('Outer Group');
+    obs.groups.set('Outer Group', ['Inner Group']);
+    obs.groups.set('Inner Group', ['ORIENS Presentation Preview']);
+    obs.failGroupNames.add('Inner Group');
+    const { controller } = await connect(obs);
+    const before = {
+      settings: obs.setInputSettingsCalls.length,
+      createInput: obs.createInputCalls.length,
+      createScene: obs.createSceneCalls.length,
+      createSceneItem: obs.createSceneItemCalls.length,
+      setSceneItem: obs.setSceneItemEnabledCalls.length,
+      setPreview: obs.setCurrentPreviewSceneCalls.length,
+    };
+    expect(await controller.ensurePreviewSource()).toBe(false);
+    expect(controller.getSnapshot().error).toMatch(/Refusing to modify OBS/i);
+    expect(obs.setInputSettingsCalls.length).toBe(before.settings);
+    expect(obs.createInputCalls.length).toBe(before.createInput);
+    expect(obs.createSceneCalls.length).toBe(before.createScene);
+    expect(obs.createSceneItemCalls.length).toBe(before.createSceneItem);
+    expect(obs.setSceneItemEnabledCalls.length).toBe(before.setSceneItem);
+    expect(obs.setCurrentPreviewSceneCalls.length).toBe(before.setPreview);
+    expect(await controller.refreshPreviewSource()).toBe(false);
+  });
+
+  it('continues to update a safe Preview source outside Program when groups exist', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    obs.scenes.get('Program Scene')?.push('Program Group');
+    obs.groups.set('Program Group', ['Camera']);
+    const { controller } = await connect(obs);
+    expect(await controller.ensurePreviewSource()).toBe(true);
+    expect(controller.getSnapshot().previewSourceReady).toBe(true);
+    expect(obs.scenes.get('ORIENS Preview')).toEqual(['ORIENS Presentation Preview']);
+    expect(obs.setCurrentPreviewSceneCalls).toEqual(['ORIENS Preview']);
   });
 });

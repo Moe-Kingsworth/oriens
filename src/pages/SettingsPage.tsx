@@ -18,7 +18,7 @@ import { PastorCardSettings } from '../components/settings/PastorCardSettings';
 import { downloadTextFile, exportBackup, importBackup, readFileAsText } from '../lib/importExport';
 import { clearMediaUrlCache } from '../lib/media';
 import { isValidRelayUrl, normalizeRelayUrl } from '../lib/live/relayUrl';
-import { isLoopbackObsAddress } from '../lib/obs/controller';
+import { STUDIO_MODE_REQUIRED_MESSAGE, isLoopbackObsAddress } from '../lib/obs/controller';
 import { formatBytes } from '../lib/mediaLibrary';
 import { getRepository } from '../lib/storage/repository';
 import { flushPersist, useAppStore } from '../store/appStore';
@@ -1015,13 +1015,31 @@ export function SettingsPage() {
                             : 'Not connected'}
                     </span>
                     {obs.status === 'connected' && (
-                      <Badge tone={obs.previewSourceReady ? 'green' : 'gold'}>
+                      <Badge
+                        tone={
+                          obs.previewSourceReady
+                            ? 'green'
+                            : obs.studioModeEnabled === false
+                              ? 'gold'
+                              : 'gold'
+                        }
+                      >
                         {obs.previewSourceReady
                           ? `OBS Preview ready${obs.previewSceneName ? ` · ${obs.previewSceneName}` : ''}`
-                          : 'OBS Preview not set up'}
+                          : obs.studioModeEnabled === false
+                            ? 'Studio Mode required'
+                            : 'OBS Preview not set up'}
                       </Badge>
                     )}
                   </div>
+                  {obs.status === 'connected' && obs.studioModeEnabled === false && (
+                    <Notice tone="warning">
+                      <strong>Enable Studio Mode in OBS Studio.</strong> Studio Mode is disabled, so
+                      OBS Preview is unavailable. ORIENS will not set up, update, refresh or assign
+                      its Preview source until Studio Mode is enabled in OBS Studio. ORIENS never
+                      enables Studio Mode itself.
+                    </Notice>
+                  )}
                   {obs.error && <Notice tone="error">{obs.error}</Notice>}
                   {obs.lastMessage && <Notice tone="success">{obs.lastMessage}</Notice>}
 
@@ -1043,7 +1061,15 @@ export function SettingsPage() {
                       title="Create or update the Preview browser source in a verified Preview-only scene (never Program)"
                       onClick={() =>
                         void obs.ensurePreviewSource().then((ok) => {
-                          if (!ok) toast('OBS Preview could not be updated safely.', 'error');
+                          if (!ok) {
+                            const error = useObsStore.getState().error;
+                            toast(
+                              error && /Studio Mode/i.test(error)
+                                ? STUDIO_MODE_REQUIRED_MESSAGE
+                                : (error ?? 'OBS Preview could not be updated safely.'),
+                              'error',
+                            );
+                          }
                         })
                       }
                     >
@@ -1057,7 +1083,15 @@ export function SettingsPage() {
                       title="Reload the Preview browser source (never touches Program)"
                       onClick={() =>
                         void obs.refreshPreviewSource().then((ok) => {
-                          if (!ok) toast('OBS Preview refresh failed.', 'error');
+                          if (!ok) {
+                            const error = useObsStore.getState().error;
+                            toast(
+                              error && /Studio Mode/i.test(error)
+                                ? STUDIO_MODE_REQUIRED_MESSAGE
+                                : (error ?? 'OBS Preview refresh failed.'),
+                              'error',
+                            );
+                          }
                         })
                       }
                     >

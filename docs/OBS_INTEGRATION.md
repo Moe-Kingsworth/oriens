@@ -20,12 +20,15 @@ ORIENS never:
 - blanks, hides, clears, replaces or navigates Program content;
 - provides application-level Send to Live or Take Live controls.
 
-The OBS Preview setup is **scene-safe**: before any Browser Source mutation ORIENS reads the
-current Program scene, the current Preview scene (when Studio Mode is on) and the scene/source
-inventory, and refuses the update if it cannot verify that the target is outside Program. If a
-native OBS Studio Mode transition swaps Preview and Program so the former Preview scene is now
-Program, ORIENS skips that scene and picks or creates the next free dedicated Preview scene
-(`ORIENS Preview 2`, `ORIENS Preview 3`, …) instead. Program and its sources are never touched.
+The OBS Preview setup is **scene-safe** and **Studio Mode is required**: before any Browser
+Source mutation ORIENS reads the current Program scene, the current Preview scene, the scene/source
+inventory (recursively expanding every OBS group, including groups nested inside other groups) and
+the Studio Mode state. ORIENS refuses the update if it cannot verify that the target is outside
+Program, or if OBS Studio Mode is disabled or its state cannot be read. If a native OBS Studio Mode
+transition swaps Preview and Program so the former Preview scene is now Program, ORIENS skips that
+scene and picks or creates the next free dedicated Preview scene (`ORIENS Preview 2`,
+`ORIENS Preview 3`, …) instead. Program and its sources (including sources nested in Program
+groups) are never touched. ORIENS never enables Studio Mode itself.
 
 ## 1. Run ORIENS with the local relay
 
@@ -99,9 +102,17 @@ OBS Preview source** once ready) in **Settings → OBS output**. ORIENS:
   is verified to belong outside Program;
 - makes that safe scene OBS's current Preview scene with `SetCurrentPreviewScene`.
 
-ORIENS refuses the operation (with a clear error) when it cannot establish that the scene and
-source are outside Program, for example when the Program scene, Preview scene, scene list or
-scene item membership cannot be read.
+ORIENS refuses the operation (with a clear error) when:
+
+- **OBS Studio Mode is disabled** or its state cannot be read or is ambiguous. ORIENS does not
+  call `CreateScene`, `CreateInput`, `SetInputSettings`, `CreateSceneItem`, `SetSceneItemEnabled`
+  or `SetCurrentPreviewScene`, does not report the Preview source as ready, and tells the operator
+  to enable Studio Mode in OBS Studio. The same rule applies to setup and refresh. ORIENS never
+  enables Studio Mode automatically and never falls back to the old current-scene workflow.
+- it cannot establish that the scene and source are outside Program, for example when the Program
+  scene, Preview scene, scene list, scene item membership, or any nested group's membership cannot
+  be read or is malformed. Group inspection is recursive and cycle-safe; a group lookup failure,
+  malformed entry, missing membership information or cyclic group structure fails closed.
 
 Available controls:
 

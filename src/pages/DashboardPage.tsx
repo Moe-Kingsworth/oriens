@@ -465,9 +465,11 @@ export function DashboardPage() {
               />
               <span className="grow tiny">
                 {obs.status === 'connected'
-                  ? obs.previewSourceReady
-                    ? `Connected · OBS Preview ready${obs.previewSceneName ? ` · ${obs.previewSceneName}` : ''}`
-                    : 'Connected · OBS Preview not set up'
+                  ? obs.studioModeEnabled === false
+                    ? 'Connected · enable Studio Mode in OBS for Preview'
+                    : obs.previewSourceReady
+                      ? `Connected · OBS Preview ready${obs.previewSceneName ? ` · ${obs.previewSceneName}` : ''}`
+                      : 'Connected · OBS Preview not set up'
                   : obs.status === 'connecting'
                     ? 'Connecting to OBS…'
                     : obs.status === 'reconnecting'
@@ -475,12 +477,20 @@ export function DashboardPage() {
                       : 'Not connected — optional'}
               </span>
             </div>
-            {obs.status === 'connected' && !obs.previewSourceReady && (
-              <p className="tiny dim" style={{ marginBottom: 7 }}>
-                OBS Studio Mode is recommended. ORIENS prepares content in OBS Preview only; use OBS
-                Studio&apos;s own Studio Mode transition to take it Live.
-              </p>
+            {obs.status === 'connected' && obs.studioModeEnabled === false && (
+              <Notice tone="warning">
+                <strong>Enable Studio Mode in OBS Studio.</strong> ORIENS prepares content only in
+                OBS Preview and will not modify OBS until Studio Mode is enabled.
+              </Notice>
             )}
+            {obs.status === 'connected' &&
+              obs.studioModeEnabled === true &&
+              !obs.previewSourceReady && (
+                <p className="tiny dim" style={{ marginBottom: 7 }}>
+                  OBS Studio Mode is enabled. ORIENS prepares content in OBS Preview only; use OBS
+                  Studio&apos;s own Studio Mode transition to take it Live.
+                </p>
+              )}
             {obs.error && <Notice tone="error">{obs.error}</Notice>}
             <div className="toolbar">
               {obs.status === 'connected' ? (
@@ -493,7 +503,13 @@ export function DashboardPage() {
                     onClick={() =>
                       void obs.ensurePreviewSource().then((ok) => {
                         if (!ok) {
-                          toast('OBS Preview could not be updated safely. Check Setup.', 'error');
+                          const error = useObsStore.getState().error;
+                          toast(
+                            error && /Studio Mode/i.test(error)
+                              ? error
+                              : (error ?? 'OBS Preview could not be updated safely. Check Setup.'),
+                            'error',
+                          );
                         } else {
                           toast('OBS Preview source ready.');
                         }
@@ -509,7 +525,15 @@ export function DashboardPage() {
                     title="Reload the Preview browser source (never touches Program)"
                     onClick={() =>
                       void obs.refreshPreviewSource().then((ok) => {
-                        if (!ok) toast('OBS Preview refresh failed. Check Setup.', 'error');
+                        if (!ok) {
+                          const error = useObsStore.getState().error;
+                          toast(
+                            error && /Studio Mode/i.test(error)
+                              ? error
+                              : (error ?? 'OBS Preview refresh failed. Check Setup.'),
+                            'error',
+                          );
+                        }
                       })
                     }
                   >
