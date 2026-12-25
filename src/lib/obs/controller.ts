@@ -495,10 +495,26 @@ export class ObsController {
         scenes?: { sceneName?: string }[];
       };
       if (!Array.isArray(list?.scenes)) throw new Error('Could not read the OBS scene list.');
-      const scenes = list.scenes
-        .map((item) => String(item?.sceneName ?? ''))
-        .filter((name) => name.length > 0);
-      if (scenes.length === 0) throw new Error('Could not read the OBS scene list.');
+      // Treat the scene inventory as a complete safety boundary. Never discard
+      // malformed entries or tolerate duplicate identities, because doing so
+      // could hide a scene (and its sources) that belongs to Program.
+      if (list.scenes.length === 0) throw new Error('Could not read the OBS scene list.');
+      const scenes: string[] = [];
+      const seenSceneNames = new Set<string>();
+      for (const item of list.scenes) {
+        if (!item || typeof item !== 'object') {
+          throw new Error('OBS scene list contains a malformed scene entry.');
+        }
+        const sceneName = (item as { sceneName?: unknown }).sceneName;
+        if (typeof sceneName !== 'string' || sceneName.trim().length === 0) {
+          throw new Error('OBS scene list contains a missing or invalid scene name.');
+        }
+        if (seenSceneNames.has(sceneName)) {
+          throw new Error(`OBS scene list contains duplicate scene name "${sceneName}".`);
+        }
+        seenSceneNames.add(sceneName);
+        scenes.push(sceneName);
+      }
       if (!scenes.includes(programScene)) {
         throw new Error(`OBS scene list does not include Program scene "${programScene}".`);
       }
