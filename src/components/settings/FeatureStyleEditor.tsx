@@ -4,6 +4,8 @@ import { REFERENCE_HIGHLIGHT_OPTIONS, makeFeatureStyle } from '../../lib/feature
 import { FONT_FAMILIES } from '../../lib/defaults';
 import { formatBytes, importMediaFile } from '../../lib/mediaLibrary';
 import { useAppStore } from '../../store/appStore';
+import { useBibleStore } from '../../store/bibleStore';
+import { usePreviewStore } from '../../store/previewStore';
 import { toast } from '../../store/uiStore';
 import {
   Badge,
@@ -95,7 +97,7 @@ export function FeatureStyleEditor({ feature }: { feature: FeatureKey }) {
     <div className="col col-gap-lg">
       <Card
         title={`${featureLabel} presentation appearance`}
-        description="Changes apply to Preview immediately. Current Live output uses the snapshot sent when you last pressed Send to Live, so editing never unexpectedly overwrites what is on air."
+        description="Changes apply to Preview and OBS Preview immediately. Editing never changes what is already on air in OBS Studio."
         actions={
           <Button
             size="sm"
@@ -513,6 +515,8 @@ export function FeatureStyleEditor({ feature }: { feature: FeatureKey }) {
         </div>
       </Card>
 
+      {feature === 'bible' && <BibleSettingsEditor />}
+
       {showReference && (
         <Card
           title="Scripture reference appearance"
@@ -769,5 +773,355 @@ export function FeatureStyleEditor({ feature }: { feature: FeatureKey }) {
         </Card>
       )}
     </div>
+  );
+}
+
+/**
+ * Bible workspace presentation settings: audience mode (Fullscreen or Lower
+ * Third), scripture lines per page (1–2), optional side-by-side secondary
+ * translation, reference display toggles and the Bible lower-third layout.
+ */
+function BibleSettingsEditor() {
+  const bible = useAppStore((s) => s.data.settings.bible);
+  const translations = useAppStore((s) => s.data.translations);
+  const translationId = useBibleStore((s) => s.translationId);
+  const update = (patch: Partial<typeof bible>) =>
+    useAppStore.getState().updateBibleSettings(patch);
+  const updateLower = (patch: Partial<typeof bible.lowerThird>) =>
+    useAppStore.getState().updateBibleLowerThird(patch);
+  const style = useAppStore((s) => s.data.settings.featureStyles.bible);
+  const updateStyle = (patch: Partial<typeof style>) =>
+    useAppStore.getState().updateFeatureStyle('bible', patch);
+  const secondaryOptions = translations.filter((m) => m.id !== translationId);
+
+  return (
+    <>
+      <Card
+        title="Bible presentation"
+        description="Choose how Bible passages are presented to the audience. Exactly two OBS presentation modes are supported: Fullscreen and Lower Third."
+      >
+        <div className="form-grid">
+          <Field label="Presentation mode" className="span-2">
+            <Segmented
+              value={bible.mode}
+              onChange={(mode) => {
+                update({ mode });
+                if (usePreviewStore.getState().feature === 'bible') {
+                  usePreviewStore.getState().setFormat(mode);
+                }
+              }}
+              ariaLabel="Bible presentation mode"
+              options={[
+                { value: 'fullscreen', label: 'Fullscreen' },
+                { value: 'lower-third', label: 'Lower Third' },
+              ]}
+            />
+          </Field>
+          <Field
+            label="Scripture lines per page"
+            hint="Each page shows one or two verses; a maximum of two lines per page matches the ORIENS presentation model."
+          >
+            <Segmented
+              value={String(bible.linesPerPage)}
+              onChange={(value) => update({ linesPerPage: Number(value) as 1 | 2 })}
+              ariaLabel="Scripture lines per page"
+              options={[
+                { value: '1', label: '1 verse' },
+                { value: '2', label: '2 verses' },
+              ]}
+            />
+          </Field>
+          <Field label="Dual translation">
+            <Toggle
+              checked={bible.secondaryEnabled}
+              onChange={(secondaryEnabled) => {
+                update({
+                  secondaryEnabled,
+                  secondaryTranslationId:
+                    bible.secondaryTranslationId ?? secondaryOptions[0]?.id ?? null,
+                });
+                if (secondaryEnabled && !useBibleStore.getState().secondaryTranslationId) {
+                  const target = bible.secondaryTranslationId ?? secondaryOptions[0]?.id ?? null;
+                  if (target) void useBibleStore.getState().setSecondaryTranslationId(target);
+                }
+              }}
+              label="Show side-by-side comparison"
+              description="Verses are matched by their actual reference, never by page position."
+            />
+          </Field>
+          {bible.secondaryEnabled && (
+            <Field label="Secondary translation">
+              <Select
+                aria-label="Secondary Bible translation"
+                value={bible.secondaryTranslationId ?? ''}
+                onChange={(e) => {
+                  update({ secondaryTranslationId: e.target.value || null });
+                  void useBibleStore.getState().setSecondaryTranslationId(e.target.value || null);
+                }}
+              >
+                <option value="">— Choose secondary —</option>
+                {secondaryOptions.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.abbreviation} — {m.name}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
+        </div>
+        <div className="col col-gap-sm" style={{ marginTop: 12 }}>
+          <span className="section-label" style={{ marginBottom: 0 }}>
+            Reference display
+          </span>
+          <div className="row-wrap">
+            <Toggle
+              checked={style.bibleShowBookName}
+              onChange={(bibleShowBookName) => updateStyle({ bibleShowBookName })}
+              label="Book name"
+            />
+            <Toggle
+              checked={style.bibleShowReference}
+              onChange={(bibleShowReference) => updateStyle({ bibleShowReference })}
+              label="Chapter &amp; verse"
+            />
+            <Toggle
+              checked={style.bibleShowTranslation}
+              onChange={(bibleShowTranslation) => updateStyle({ bibleShowTranslation })}
+              label="Translation name"
+            />
+          </div>
+        </div>
+      </Card>
+
+      <Card
+        title="Bible lower third"
+        description="Lower Third mode prioritises scripture readability: the panel wraps text and grows automatically instead of shrinking the scripture. Width, vertical positioning, alignment, corner radius, typography and background are configurable."
+      >
+        <div className="form-grid">
+          <RangeField
+            label="Width"
+            value={bible.lowerThird.width}
+            min={30}
+            max={100}
+            unit="%"
+            onChange={(width) => updateLower({ width })}
+          />
+          <Field label="Vertical anchoring">
+            <Segmented
+              value={bible.lowerThird.anchor}
+              onChange={(anchor) => updateLower({ anchor })}
+              ariaLabel="Lower third anchor"
+              options={[
+                { value: 'top', label: 'Top' },
+                { value: 'bottom', label: 'Bottom' },
+              ]}
+            />
+          </Field>
+          <RangeField
+            label="Distance from edge"
+            value={bible.lowerThird.edgeOffset}
+            min={0}
+            max={30}
+            unit="%"
+            onChange={(edgeOffset) => updateLower({ edgeOffset })}
+          />
+          <Field label="Alignment">
+            <Segmented
+              value={bible.lowerThird.align}
+              onChange={(align) => updateLower({ align })}
+              ariaLabel="Lower third alignment"
+              options={[
+                { value: 'left', label: 'Left' },
+                { value: 'center', label: 'Centre' },
+                { value: 'right', label: 'Right' },
+              ]}
+            />
+          </Field>
+          <RangeField
+            label="Corner radius"
+            value={bible.lowerThird.radius}
+            min={0}
+            max={60}
+            unit="px"
+            onChange={(radius) => updateLower({ radius })}
+          />
+          <RangeField
+            label="Panel padding"
+            value={bible.lowerThird.padding}
+            min={8}
+            max={100}
+            unit="px"
+            onChange={(padding) => updateLower({ padding })}
+          />
+          <RangeField
+            label="Scripture font size"
+            value={bible.lowerThird.scriptureFontSize}
+            min={20}
+            max={120}
+            unit="px"
+            onChange={(scriptureFontSize) => updateLower({ scriptureFontSize })}
+          />
+          <RangeField
+            label="Reference font size"
+            value={bible.lowerThird.referenceFontSize}
+            min={12}
+            max={80}
+            unit="px"
+            onChange={(referenceFontSize) => updateLower({ referenceFontSize })}
+          />
+          <RangeField
+            label="Line height"
+            value={bible.lowerThird.lineHeight}
+            min={0.9}
+            max={2.4}
+            step={0.05}
+            onChange={(lineHeight) => updateLower({ lineHeight })}
+          />
+          <Field label="Reference position">
+            <Segmented
+              value={bible.lowerThird.referencePosition}
+              onChange={(referencePosition) => updateLower({ referencePosition })}
+              ariaLabel="Lower third reference position"
+              options={[
+                { value: 'top', label: 'Above scripture' },
+                { value: 'bottom', label: 'Below scripture' },
+              ]}
+            />
+          </Field>
+          <Field label="Scripture font family">
+            <Select
+              value={bible.lowerThird.fontFamily}
+              onChange={(e) => updateLower({ fontFamily: e.target.value })}
+            >
+              {!FONT_FAMILIES.some((f) => f.stack === bible.lowerThird.fontFamily) && (
+                <option value={bible.lowerThird.fontFamily}>Custom font</option>
+              )}
+              {FONT_FAMILIES.map((f) => (
+                <option key={f.id} value={f.stack}>
+                  {f.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Reference font family">
+            <Select
+              value={bible.lowerThird.referenceFontFamily}
+              onChange={(e) => updateLower({ referenceFontFamily: e.target.value })}
+            >
+              {!FONT_FAMILIES.some((f) => f.stack === bible.lowerThird.referenceFontFamily) && (
+                <option value={bible.lowerThird.referenceFontFamily}>Custom font</option>
+              )}
+              {FONT_FAMILIES.map((f) => (
+                <option key={f.id} value={f.stack}>
+                  {f.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <ColorField
+            label="Scripture text colour"
+            value={bible.lowerThird.textColor}
+            onChange={(textColor) => updateLower({ textColor })}
+          />
+          <ColorField
+            label="Reference text colour"
+            value={bible.lowerThird.referenceTextColor}
+            onChange={(referenceTextColor) => updateLower({ referenceTextColor })}
+          />
+        </div>
+
+        <div className="col col-gap-sm" style={{ marginTop: 14 }}>
+          <span className="section-label" style={{ marginBottom: 0 }}>
+            Background
+          </span>
+          <div className="form-grid">
+            <Field label="Background type" className="span-2">
+              <Segmented
+                value={bible.lowerThird.backgroundType}
+                onChange={(backgroundType) => updateLower({ backgroundType })}
+                ariaLabel="Lower third background type"
+                options={[
+                  { value: 'broadcast', label: 'Broadcast graphic' },
+                  { value: 'solid', label: 'Solid colour' },
+                  { value: 'gradient', label: 'Gradient' },
+                  { value: 'image', label: 'Uploaded image' },
+                  { value: 'video', label: 'Uploaded video' },
+                ]}
+              />
+            </Field>
+            {(bible.lowerThird.backgroundType === 'solid' ||
+              bible.lowerThird.backgroundType === 'broadcast') && (
+              <ColorField
+                label="Background colour"
+                value={bible.lowerThird.backgroundColor}
+                onChange={(backgroundColor) => updateLower({ backgroundColor })}
+              />
+            )}
+            {bible.lowerThird.backgroundType === 'gradient' && (
+              <>
+                <ColorField
+                  label="Gradient start colour"
+                  value={bible.lowerThird.gradientFrom}
+                  onChange={(gradientFrom) => updateLower({ gradientFrom })}
+                />
+                <ColorField
+                  label="Gradient end colour"
+                  value={bible.lowerThird.gradientTo}
+                  onChange={(gradientTo) => updateLower({ gradientTo })}
+                />
+                <RangeField
+                  label="Gradient angle"
+                  value={bible.lowerThird.gradientAngle}
+                  min={0}
+                  max={360}
+                  step={5}
+                  unit="°"
+                  onChange={(gradientAngle) => updateLower({ gradientAngle })}
+                />
+              </>
+            )}
+            {(bible.lowerThird.backgroundType === 'image' ||
+              bible.lowerThird.backgroundType === 'video') && (
+              <div className="span-2">
+                <Notice tone="info">
+                  Choose an uploaded background from the Media Library via the Bible Quick Actions
+                  or manage media in Settings → Media. The uploaded image or video is drawn behind
+                  the scripture panel with the opacity, blur, scale and overlay below.
+                </Notice>
+              </div>
+            )}
+            <RangeField
+              label="Background opacity"
+              value={Math.round(bible.lowerThird.backgroundOpacity * 100)}
+              min={0}
+              max={100}
+              unit="%"
+              onChange={(v) => updateLower({ backgroundOpacity: v / 100 })}
+            />
+            <RangeField
+              label="Background blur"
+              value={bible.lowerThird.backgroundBlur}
+              min={0}
+              max={40}
+              unit="px"
+              onChange={(backgroundBlur) => updateLower({ backgroundBlur })}
+            />
+            <ColorField
+              label="Overlay colour"
+              value={bible.lowerThird.overlayColor}
+              onChange={(overlayColor) => updateLower({ overlayColor })}
+            />
+            <RangeField
+              label="Overlay intensity"
+              value={Math.round(bible.lowerThird.overlayOpacity * 100)}
+              min={0}
+              max={100}
+              unit="%"
+              onChange={(v) => updateLower({ overlayOpacity: v / 100 })}
+            />
+          </div>
+        </div>
+      </Card>
+    </>
   );
 }

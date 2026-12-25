@@ -4,7 +4,12 @@ import { openOutputWindow } from '../../lib/output';
 import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
-import { usePreviewStore } from '../../store/previewStore';
+import { hasPreviewContent, usePreviewStore } from '../../store/previewStore';
+import {
+  initPreviewChannelBridge,
+  publishPreviewToObs,
+  syncPreviewToChannel,
+} from '../../lib/live/previewBridge';
 import { Icon, type IconName } from '../ui/Icon';
 import { IconButton, ToastHost } from '../ui';
 import { modeLabel } from '../../lib/live/labels';
@@ -118,46 +123,46 @@ function useLiveShortcuts(enabled: boolean): void {
         const tag = target.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable)
           return;
+        // A focused button/link handles its own Enter/Space activation.
+        const role = target.getAttribute('role');
+        if (role === 'combobox' || role === 'option') return;
       }
       if (document.querySelector('.modal-overlay')) return;
-      const live = useLiveStore.getState();
+      if (target?.closest('.quick-actions-panel')) return;
       const preview = usePreviewStore.getState();
-      const hasPreview = preview.slides.length > 0;
+      const hasPreview = hasPreviewContent(preview);
       const tag = target?.tagName ?? '';
       const interactive = tag === 'BUTTON' || tag === 'A' || tag === 'SELECT';
       switch (event.key) {
         case 'ArrowRight':
         case 'PageDown':
+          if (!hasPreview) break;
           event.preventDefault();
-          if (hasPreview) preview.next();
-          else live.next();
+          // Navigation publishes the resulting Preview selection to OBS Preview.
+          preview.next();
+          syncPreviewToChannel();
           break;
         case 'ArrowLeft':
         case 'PageUp':
+          if (!hasPreview) break;
           event.preventDefault();
-          if (hasPreview) preview.prev();
-          else live.prev();
+          preview.prev();
+          syncPreviewToChannel();
           break;
         case ' ':
           if (hasPreview && !interactive) {
             event.preventDefault();
             preview.next();
+            syncPreviewToChannel();
           }
           break;
         case 'Enter':
+          // Enter sends the selected content to OBS Studio Preview only.
+          // It never targets Program (Live) and never triggers a transition.
           if (hasPreview && !interactive) {
             event.preventDefault();
-            preview.sendPreviewToLive();
+            publishPreviewToObs();
           }
-          break;
-        case 'b':
-        case 'B':
-          live.toggleBlank();
-          break;
-        case 'h':
-        case 'H':
-          if (live.mode === 'hidden') live.show();
-          else live.hide();
           break;
         case 'f':
         case 'F':
@@ -185,14 +190,20 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
 
   useLiveShortcuts(true);
 
+  // Keep the shared Preview channel in sync with the internal Preview during
+  // this operator session (the output page is a pure renderer and needs none).
+  useEffect(() => initPreviewChannelBridge(), []);
+
   // Apply the operator interface theme (independent from OBS presentation output).
   useEffect(() => {
     document.documentElement.dataset.uiTheme = uiTheme;
     document.documentElement.style.colorScheme = uiTheme;
   }, [uiTheme]);
 
-  // Switching to another production feature replaces the previous feature's
-  // working Preview state. Live output is never cleared or switched here.
+  // Switching to another production feature updates Preview to that feature's
+  // workspace; switching back to Bible restores its preserved workspace state
+  // (which republishes the Bible preview). Live output is never cleared or
+  // switched here. Non-feature routes (Settings, Media, Programme) keep Preview.
   useEffect(() => {
     const feature = ROUTE_FEATURE[currentPath];
     if (!feature) return;
@@ -208,10 +219,10 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
 
   const liveBadge =
     mode === 'live' && queueLength > 0
-      ? { label: `LIVE · ${index + 1}/${queueLength}`, tone: 'live' as const }
+      ? { label: `PROGRAM · ${index + 1}/${queueLength}`, tone: 'live' as const }
       : mode === 'blank'
-        ? { label: 'BLANK', tone: 'warn' as const }
-        : { label: 'OFF AIR', tone: 'idle' as const };
+        ? { label: 'PROGRAM · BLANK', tone: 'warn' as const }
+        : { label: 'PROGRAM · OFF', tone: 'idle' as const };
 
   return (
     <div className={`app-shell${quickNavOpen ? ' quick-nav-open' : ''}`}>
@@ -379,9 +390,7 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
             <span>{modeLabel(mode)}</span>
           )}
         </span>
-        <span className="dock-subbar-hint">
-          ← → preview/live · Enter send live · B blank · H hide · F output
-        </span>
+        <span className="dock-subbar-hint">← → preview · Enter send to OBS Preview · F output</span>
       </div>
       {storageError && (
         <div style={{ padding: '8px 10px 0' }}>

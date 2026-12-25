@@ -4,6 +4,7 @@ import { newId } from '../lib/id';
 import { navigate, useRoute } from '../lib/router';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
+import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { usePreviewStore } from '../store/previewStore';
 import { toast } from '../store/uiStore';
 import {
@@ -229,6 +230,24 @@ function PresentationEditor({ id }: { id: string }) {
     if (selectedSlide && selectedSlide.id !== selectedSlideId) setSelectedSlideId(selectedSlide.id);
   }, [selectedSlide, selectedSlideId]);
 
+  const presentationId = presentation?.id ?? null;
+  const presentationTitle = presentation?.title ?? '';
+
+  // Editing slides while this presentation is in Preview refreshes OBS Preview.
+  useEffect(() => {
+    if (!presentationId || slides.length === 0) return;
+    const preview = usePreviewStore.getState();
+    if (preview.sourceId !== presentationId) return;
+    usePreviewStore.getState().setPreview({
+      slides,
+      title: presentationTitle,
+      feature: slides[0]?.feature ?? null,
+      index: Math.min(preview.index, slides.length - 1),
+      sourceId: presentationId,
+    });
+    syncPreviewToChannel();
+  }, [presentationId, presentationTitle, slides]);
+
   if (!presentation) {
     return (
       <div className="page">
@@ -309,13 +328,14 @@ function PresentationEditor({ id }: { id: string }) {
       toast('Add at least one slide before presenting.', 'error');
       return;
     }
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides,
       title: presentation.title,
       feature: slides[0]?.feature ?? null,
       index: Math.max(0, Math.min(startIndex, slides.length - 1)),
+      sourceId: presentation.id,
     });
-    toast(`Loaded in Preview: ${presentation.title}. Send to Live when ready.`);
+    toast(`Prepared in Preview: ${presentation.title}. Published to OBS Preview.`);
   };
 
   return (

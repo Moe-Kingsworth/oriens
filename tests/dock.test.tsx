@@ -4,6 +4,9 @@ import { App } from '../src/App';
 import { useAppStore, flushPersist } from '../src/store/appStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { useObsStore } from '../src/store/obsStore';
+import { usePreviewStore } from '../src/store/previewStore';
+import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { syncPreviewToChannel } from '../src/lib/live/previewBridge';
 import { createSlide } from '../src/lib/slides/generate';
 import { resetAppStore, resetLiveStore } from './helpers';
 
@@ -20,8 +23,9 @@ beforeEach(async () => {
     error: null,
     sceneName: null,
     obsVersion: null,
-    sourceReady: false,
-    sourceVisible: null,
+    studioModeEnabled: null,
+    previewSceneName: null,
+    previewSourceReady: false,
     lastMessage: null,
   });
 });
@@ -56,16 +60,27 @@ describe('ORIENS OBS dock', () => {
     expect(screen.getByTitle(/OBS WebSocket connection status/i)).toBeInTheDocument();
   });
 
-  it('renders the 16:9 preview, active output rows and clear-all controls', () => {
+  it('renders the 16:9 preview and read-only output status without legacy Live controls', async () => {
     setRoute('#/');
     const { container } = render(<App />);
     expect(container.querySelector('.live-frame .stage-viewport-preview')).toBeInTheDocument();
-    expect(screen.getByText('On screen')).toBeInTheDocument();
-    expect(screen.getByText('Lower third')).toBeInTheDocument();
-    const clearAll = screen.getByRole('button', { name: 'Clear all' });
-    expect(clearAll).toBeDisabled();
+    expect(screen.getByText(/On screen · OBS Program/i)).toBeInTheDocument();
+    expect(screen.getByText(/Lower third · OBS Program/i)).toBeInTheDocument();
+    expect(document.querySelector('[aria-label="Live presentation controls"]')).toBeNull();
+    for (const name of [
+      /^Send to OBS$/i,
+      /^Show in OBS$/i,
+      /^Hide in OBS$/i,
+      /^Refresh source$/i,
+      /^Blank$/i,
+      /^Restore$/i,
+      /^Hide$/i,
+      /^Clear all$/i,
+    ]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
 
-    // Present a slide and lower third: rows update and clear-all becomes available.
+    // Simulate read-only Program status content via the internal Live store.
     act(() => {
       useLiveStore.getState().presentSlides(
         [
@@ -83,51 +98,85 @@ describe('ORIENS OBS dock', () => {
         description: '',
       });
     });
+    expect(screen.getByText(/Sunday Service · 1\/2/)).toBeInTheDocument();
 
-    const liveStore = useLiveStore.getState();
-    expect(liveStore.liveState.slide?.title).toBe('Welcome Home');
-    expect(liveStore.mode).toBe('live');
+    // Prepare Preview content through the shared Preview store/channel.
+    act(() => {
+      usePreviewStore.getState().setPreview({
+        slides: [createSlide('title', { title: 'Welcome Home' })],
+        title: 'Dock Preview',
+        feature: 'prayers',
+      });
+      syncPreviewToChannel();
+    });
+    expect(await screen.findByText(/Preview · not live/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'OBS Preview' })).toBeInTheDocument();
+    const clearPreview = screen.getByRole('button', { name: 'Clear preview' });
+    expect(clearPreview).toBeEnabled();
 
-    // Clear all hides the presentation, clears the lower third and disables itself.
-    fireEvent.click(clearAll);
-    const cleared = useLiveStore.getState();
-    expect(cleared.queue).toHaveLength(0);
-    expect(cleared.mode).toBe('hidden');
-    expect(cleared.lowerThird.visible).toBe(false);
+    // Dock actions only clear Preview; Live/Program status stays untouched.
+    fireEvent.click(clearPreview);
+    expect(usePreviewStore.getState().slides).toHaveLength(0);
+    expect(usePreviewChannelStore.getState().active).toBe(false);
+    const live = useLiveStore.getState();
+    expect(live.queue).toHaveLength(2);
+    expect(live.mode).toBe('live');
+    expect(live.lowerThird.visible).toBe(true);
+    expect(live.sourceTitle).toBe('Sunday Service');
   });
 
-  it('supports next/previous, blank/restore and hide/show controls', () => {
+  it('navigates prepared Preview content from the Dock and never mutates Live', async () => {
     setRoute('#/');
     render(<App />);
     act(() => {
       useLiveStore
         .getState()
         .presentSlides(
-          [createSlide('title', { title: 'One' }), createSlide('title', { title: 'Two' })],
-          'Deck',
+          [
+            createSlide('title', { title: 'Live One' }),
+            createSlide('title', { title: 'Live Two' }),
+          ],
+          'Program Deck',
         );
+      usePreviewStore.getState().setPreview({
+        slides: [
+          createSlide('title', { title: 'Preview One' }),
+          createSlide('title', { title: 'Preview Two' }),
+        ],
+        title: 'Preview Deck',
+        feature: 'prayers',
+      });
+      syncPreviewToChannel();
     });
+    const liveBefore = {
+      index: useLiveStore.getState().index,
+      mode: useLiveStore.getState().mode,
+      queue: useLiveStore.getState().queue.length,
+      sourceTitle: useLiveStore.getState().sourceTitle,
+    };
+
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-    expect(useLiveStore.getState().index).toBe(1);
-    fireEvent.click(screen.getByRole('button', { name: /Previous slide/i }));
-    expect(useLiveStore.getState().index).toBe(0);
+    expect(usePreviewStore.getState().index).toBe(1);
+    expect(usePreviewChannelStore.getState().state.index).toBe(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Prev' }));
+    expect(usePreviewStore.getState().index).toBe(0);
+    expect(usePreviewChannelStore.getState().state.index).toBe(0);
 
-    // Blank toggles from the control bar (the On screen row also has a Blank button).
-    const controlBar = document.querySelector('.control-bar') as HTMLElement;
-    fireEvent.click(within(controlBar).getByRole('button', { name: 'Blank' }));
-    expect(useLiveStore.getState().mode).toBe('blank');
-    fireEvent.click(within(controlBar).getByRole('button', { name: 'Restore' }));
-    expect(useLiveStore.getState().mode).toBe('live');
+    // No legacy LiveControls or Program-mutating shortcuts exist in the Dock.
+    expect(document.querySelector('[aria-label="Live presentation controls"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Blank$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Restore$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Hide$/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Show$/i })).toBeNull();
 
-    // "Hide" appears in the operator controls and in the On screen row.
-    const hideButtons = screen.getAllByRole('button', { name: 'Hide' });
-    fireEvent.click(hideButtons[0]);
-    expect(useLiveStore.getState().mode).toBe('hidden');
-    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
-    expect(useLiveStore.getState().mode).toBe('live');
+    const liveAfter = useLiveStore.getState();
+    expect(liveAfter.index).toBe(liveBefore.index);
+    expect(liveAfter.mode).toBe(liveBefore.mode);
+    expect(liveAfter.queue).toHaveLength(liveBefore.queue);
+    expect(liveAfter.sourceTitle).toBe(liveBefore.sourceTitle);
   });
 
-  it('previews a programme item before sending it to the output', async () => {
+  it('previews a programme item through the shared OBS Preview channel only', async () => {
     setRoute('#/');
     const store = useAppStore.getState();
     const programme = store.addProgramme({ title: 'Sunday', type: 'sunday', date: '2026-12-27' });
@@ -139,12 +188,13 @@ describe('ORIENS OBS dock', () => {
     const item = screen.getByRole('button', { name: /Opening Prayer/ });
     fireEvent.click(item);
     expect(await screen.findByText(/Preview · not live/)).toBeInTheDocument();
-    // Nothing has been sent live by previewing.
+    // Programme content is on the shared Preview channel and Preview store only.
+    expect(usePreviewStore.getState().title).toBe('Opening Prayer');
+    expect(usePreviewChannelStore.getState().active).toBe(true);
+    expect(usePreviewChannelStore.getState().state.sourceTitle).toBe('Opening Prayer');
+    // Nothing has been sent live or transitioned to Program.
     expect(useLiveStore.getState().queue).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Send to output' }));
-    expect(useLiveStore.getState().queue).toHaveLength(1);
-    expect(useLiveStore.getState().sourceTitle).toBe('Opening Prayer');
+    expect(screen.queryByRole('button', { name: /Send to (Live|output)/i })).toBeNull();
     expect(container.querySelector('.live-frame')).toBeInTheDocument();
   });
 });

@@ -9,6 +9,7 @@ import type {
 } from '../types';
 import { SCHEMA_VERSION, type AppData } from '../types';
 import { bundledTranslationMetas } from './bible/bundled';
+import { defaultBiblePresentationSettings } from './bible/settings';
 import { nowIso } from './id';
 import { defaultFeatureStyles, defaultPresets } from './features';
 
@@ -255,6 +256,7 @@ export function defaultSettings(): AppSettings {
     featureStyles: defaultFeatureStyles(),
     presets: defaultPresets(),
     activePresetId: null,
+    bible: defaultBiblePresentationSettings(),
   };
 }
 

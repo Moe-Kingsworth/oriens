@@ -3,6 +3,7 @@ import type { Prayer } from '../types';
 import { prayerToSlide, prayersToSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
+import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Button,
@@ -68,7 +69,7 @@ export function PrayerPage() {
   const sendQueueToPreview = (startIndex = 0, queue: Prayer[] = filtered) => {
     if (queue.length === 0) return;
     const slides = prayersToSlides(queue);
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides,
       title: 'Prayer Points',
       feature: 'prayers',
@@ -85,7 +86,7 @@ export function PrayerPage() {
     const offset = queue
       .slice(0, queueIndex)
       .reduce((sum, p) => sum + prayersToSlides([p]).length, 0);
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides: prayersToSlides(queue),
       title: 'Prayer Points',
       feature: 'prayers',
@@ -179,8 +180,10 @@ export function PrayerPage() {
       const remaining = useAppStore.getState().data.prayers;
       if (remaining.length > 0) {
         usePreviewStore.getState().updateSlides(prayersToSlides(remaining));
+        syncPreviewToChannel();
       } else {
         preview.clearPreview();
+        syncPreviewToChannel();
       }
     }
     toast('Prayer deleted.');

@@ -60,9 +60,9 @@ export const REFERENCE_HIGHLIGHT_OPTIONS: {
   { value: 'none', label: 'Plain', description: 'Coloured text with no highlight box' },
 ];
 
-const BODY_FONT =
+export const BODY_FONT =
   "'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
-const HEADING_FONT = "'Anton', 'Arial Narrow', Impact, sans-serif";
+export const HEADING_FONT = "'Anton', 'Arial Narrow', Impact, sans-serif";
 
 export function defaultAnimation(): AnimationSettings {
   return {
@@ -114,6 +114,9 @@ const FEATURE_BASE: FeatureStyleSettings = {
   referenceFontWeight: 700,
   referenceTextColor: '#ffd24a',
   referenceHighlightStyle: 'pill',
+  bibleShowBookName: true,
+  bibleShowReference: true,
+  bibleShowTranslation: true,
 
   slideNumberEnabled: false,
   slideNumberTextColor: 'transparent',
@@ -262,6 +265,16 @@ export function normalizeFeatureStyle(feature: FeatureKey, raw: unknown): Featur
     animation,
     referenceFontWeight: 700,
   };
+  merged.bibleShowBookName =
+    typeof input.bibleShowBookName === 'boolean' ? input.bibleShowBookName : base.bibleShowBookName;
+  merged.bibleShowReference =
+    typeof input.bibleShowReference === 'boolean'
+      ? input.bibleShowReference
+      : base.bibleShowReference;
+  merged.bibleShowTranslation =
+    typeof input.bibleShowTranslation === 'boolean'
+      ? input.bibleShowTranslation
+      : base.bibleShowTranslation;
   // Guard values that would break layout or produce invalid CSS.
   merged.fontSize = clampNumber(merged.fontSize, 18, 160, base.fontSize);
   merged.lineHeight = clampNumber(merged.lineHeight, 0.9, 2.6, base.lineHeight);

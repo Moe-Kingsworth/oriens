@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { LiveState, Speaker } from '../types';
 import { createSlide } from '../lib/slides/generate';
 import { importMediaFile } from '../lib/mediaLibrary';
 import { useAppStore } from '../store/appStore';
 import { useLiveStore } from '../store/liveStore';
+import { buildPreviewPresentation, usePreviewStore } from '../store/previewStore';
+import { prepareSpeakerPreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -28,10 +30,11 @@ import { PresentationStage } from '../components/presentation/PresentationStage'
 export function SpeakersPage() {
   const speakers = useAppStore((s) => s.data.speakers);
   const media = useAppStore((s) => s.data.media);
-  const lowerThirdOptions = useAppStore((s) => s.data.settings.lowerThird);
-  const appearance = useAppStore((s) => s.data.settings.theme.lowerThird);
+  const settings = useAppStore((s) => s.data.settings);
+  const lowerThirdOptions = settings.lowerThird;
+  const appearance = settings.theme.lowerThird;
   const liveState = useLiveStore((s) => s.liveState);
-  const liveLowerThird = useLiveStore((s) => s.lowerThird);
+  const preview = usePreviewStore();
 
   const [selectedId, setSelectedId] = useState<string | null>(speakers[0]?.id ?? null);
   const [deleteTarget, setDeleteTarget] = useState<Speaker | null>(null);
@@ -44,6 +47,17 @@ export function SpeakersPage() {
   useEffect(() => {
     if (!selected && speakers.length > 0) setSelectedId(speakers[0].id);
   }, [selected, speakers]);
+
+  // Editing the selected speaker refreshes the shared Preview (and OBS Preview)
+  // when that Pastor Card is the prepared Preview content.
+  useEffect(() => {
+    if (!selected) return;
+    const current = usePreviewStore.getState();
+    if (current.speakerCard && current.sourceId === selected.id) {
+      usePreviewStore.getState().setSpeakerPreview(selected, selected.id);
+      syncPreviewToChannel();
+    }
+  }, [selected]);
 
   const updateSelected = (patch: Partial<Speaker>) => {
     if (!selected) return;
@@ -58,6 +72,7 @@ export function SpeakersPage() {
   const handleNew = () => {
     const created = useAppStore.getState().addSpeaker({ name: 'New Speaker', title: '' });
     setSelectedId(created.id);
+    prepareSpeakerPreview(created, created.id);
     toast('Speaker added. Enter their details and upload a photo.');
   };
 
@@ -82,9 +97,21 @@ export function SpeakersPage() {
     }
   };
 
-  const showSelected = (speaker: Speaker) => {
-    useLiveStore.getState().showLowerThird(speaker);
-    toast(`Lower third shown: ${speaker.name}`);
+  const previewSelected = (speaker: Speaker) => {
+    prepareSpeakerPreview(speaker, speaker.id);
+    setSelectedId(speaker.id);
+    toast(`Speaker card prepared in OBS Preview: ${speaker.name}`);
+  };
+
+  const selectSpeaker = (speaker: Speaker) => {
+    setSelectedId(speaker.id);
+    prepareSpeakerPreview(speaker, speaker.id);
+  };
+
+  const clearPreparedPreview = () => {
+    usePreviewStore.getState().clearPreview();
+    syncPreviewToChannel();
+    toast('Preview cleared.');
   };
 
   const previewSlide =
@@ -118,6 +145,12 @@ export function SpeakersPage() {
     },
   };
 
+  const sharedSpeakerPreview = useMemo(() => {
+    if (!preview.speakerCard || preview.sourceId !== selected?.id) return null;
+    return buildPreviewPresentation(preview, settings, media, liveState);
+  }, [preview, selected?.id, settings, media, liveState]);
+  const speakerPreviewState = sharedSpeakerPreview ?? previewState;
+
   const nothingShown =
     !(lowerThirdOptions.showPhoto && selected?.photoMediaId) &&
     !(lowerThirdOptions.showName && (selected?.name || 'Pastor Name')) &&
@@ -135,16 +168,12 @@ export function SpeakersPage() {
               icon="user"
               variant="primary"
               disabled={!selected}
-              onClick={() => selected && showSelected(selected)}
+              onClick={() => selected && previewSelected(selected)}
             >
-              Show lower third
+              Preview lower third
             </Button>
-            <Button
-              icon="eyeOff"
-              disabled={!liveLowerThird.visible}
-              onClick={() => useLiveStore.getState().hideLowerThird()}
-            >
-              Hide lower third
+            <Button icon="eyeOff" disabled={!preview.speakerCard} onClick={clearPreparedPreview}>
+              Clear preview
             </Button>
             <Button icon="plus" onClick={handleNew}>
               New speaker
@@ -175,7 +204,16 @@ export function SpeakersPage() {
                     key={speaker.id}
                     className={`list-item${speaker.id === selectedId ? ' active' : ''}`}
                     style={{ cursor: 'pointer' }}
-                    onClick={() => setSelectedId(speaker.id)}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => selectSpeaker(speaker)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        selectSpeaker(speaker);
+                      }
+                    }}
                   >
                     <span
                       style={{
@@ -201,10 +239,10 @@ export function SpeakersPage() {
                     </div>
                     <IconButton
                       icon="eye"
-                      label={`Show lower third for ${speaker.name}`}
+                      label={`Preview lower third for ${speaker.name}`}
                       onClick={(e) => {
                         e.stopPropagation();
-                        showSelected(speaker);
+                        previewSelected(speaker);
                       }}
                     />
                   </div>
@@ -213,23 +251,23 @@ export function SpeakersPage() {
             )}
           </Card>
 
-          <Card title="Lower third status">
+          <Card title="Preview status">
             <div className="obs-status-row">
-              <span className={`status-dot${liveLowerThird.visible ? ' ready' : ''}`} />
+              <span className={`status-dot${preview.speakerCard ? ' ready' : ''}`} />
               <span className="grow">
-                {liveLowerThird.visible
-                  ? `Showing: ${liveLowerThird.name}`
-                  : 'Lower third is hidden'}
+                {preview.speakerCard
+                  ? `Prepared in OBS Preview: ${preview.speakerCard.name}`
+                  : 'No speaker card prepared in Preview'}
               </span>
             </div>
-            {liveLowerThird.visible && (
+            {preview.speakerCard && (
               <Button
                 size="sm"
                 icon="eyeOff"
                 style={{ marginTop: 10 }}
-                onClick={() => useLiveStore.getState().hideLowerThird()}
+                onClick={clearPreparedPreview}
               >
-                Hide on output
+                Clear preview
               </Button>
             )}
           </Card>
@@ -238,10 +276,10 @@ export function SpeakersPage() {
         <div className="col col-gap-lg">
           <Card
             title="Lower third preview"
-            description="Live preview with the selected speaker and current appearance settings."
+            description="Preview with the selected speaker and current appearance settings, published to OBS Preview."
           >
             <div className="stage-frame">
-              <PresentationStage state={previewState} variant="preview" />
+              <PresentationStage state={speakerPreviewState} variant="preview" />
             </div>
             {nothingShown && (
               <p className="small muted" style={{ marginTop: 8 }}>
@@ -364,7 +402,7 @@ export function SpeakersPage() {
               <EmptyState
                 icon="user"
                 title="Select or add a speaker"
-                message="Speaker details appear as lower-third graphics over the live presentation."
+                message="Speaker details appear as lower-third graphics over the presentation."
                 action={
                   <Button variant="primary" icon="plus" onClick={handleNew}>
                     New speaker
@@ -505,7 +543,7 @@ export function SpeakersPage() {
               </Field>
               <p className="tiny dim">
                 Custom layouts are built by combining the element toggles with any layout style.
-                Changes appear live on the output.
+                Changes update the prepared Preview and OBS Preview automatically.
               </p>
             </div>
           </Card>
@@ -565,7 +603,7 @@ export function SpeakersPage() {
                 />
               </Field>
               <div className="row" style={{ alignItems: 'flex-end' }}>
-                <Badge tone="gold">Live updates</Badge>
+                <Badge tone="gold">Preview updates</Badge>
               </div>
             </div>
           </Card>

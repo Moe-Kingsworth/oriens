@@ -10,16 +10,21 @@ import { WebSocketServer } from 'ws';
  * storage) can display images, backgrounds and speaker photos.
  *
  * Protocol (JSON):
- *   operator -> server : { type: 'state', state }        publish live state
- *   server -> outputs  : { type: 'state', state }
- *   output -> server   : { type: 'request-state' }
- *   server -> client   : { type: 'state', state }        on connect if available
+ *   operator -> server : { type: 'state', channel?, state }  publish state (live or preview)
+ *   server -> outputs  : { type: 'state', channel, state }
+ *   output -> server   : { type: 'request-state', channel? }
+ *   server -> client   : { type: 'state', channel, state }   on connect if available
+ *
+ * Channels:
+ *   'live'    (default) — broadcast output, exactly one latest state.
+ *   'preview' — independent OBS Preview channel; never affects live.
  */
 export function attachLiveRelay(httpServer, options = {}) {
   const wss = new WebSocketServer({ noServer: true });
   const maxMediaBytes = options.maxMediaBytes ?? 512 * 1024 * 1024;
   const maxFileBytes = options.maxFileBytes ?? 150 * 1024 * 1024;
-  let latestState = null;
+  /** Independent latest state per channel ('live' | 'preview'). */
+  const latestStates = new Map();
   let mediaBytes = 0;
   /** @type {Map<string, { data: import('node:buffer').Buffer, contentType: string }>} */
   const media = new Map();
@@ -48,11 +53,20 @@ export function attachLiveRelay(httpServer, options = {}) {
     }
     ws.isAlive = true;
     ws.role = role;
+    let channel = 'live';
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      channel = url.searchParams.get('channel') === 'preview' ? 'preview' : 'live';
+    } catch {
+      /* default channel */
+    }
+    ws.channel = channel;
     ws.on('pong', () => {
       ws.isAlive = true;
     });
-    if (latestState) {
-      ws.send(JSON.stringify({ type: 'state', state: latestState }));
+    const initial = latestStates.get(channel);
+    if (initial) {
+      ws.send(JSON.stringify({ type: 'state', channel, state: initial }));
     }
     ws.on('message', (raw) => {
       let msg;
@@ -61,17 +75,26 @@ export function attachLiveRelay(httpServer, options = {}) {
       } catch {
         return;
       }
+      const msgChannel = msg && msg.channel === 'preview' ? 'preview' : 'live';
       if (msg && msg.type === 'state' && msg.state && typeof msg.state === 'object') {
-        latestState = msg.state;
-        const payload = JSON.stringify({ type: 'state', state: latestState });
+        latestStates.set(msgChannel, msg.state);
+        const payload = JSON.stringify({ type: 'state', channel: msgChannel, state: msg.state });
         for (const client of wss.clients) {
-          if (client !== ws && client.readyState === 1 && client.role === 'output') {
+          if (
+            client !== ws &&
+            client.readyState === 1 &&
+            client.role === 'output' &&
+            (client.channel || 'live') === msgChannel
+          ) {
             client.send(payload);
           }
         }
         ws.role = 'operator';
-      } else if (msg && msg.type === 'request-state' && latestState) {
-        ws.send(JSON.stringify({ type: 'state', state: latestState }));
+        ws.channel = msgChannel;
+      } else if (msg && msg.type === 'request-state') {
+        const requested = msg.channel === 'preview' ? 'preview' : 'live';
+        const state = latestStates.get(requested);
+        if (state) ws.send(JSON.stringify({ type: 'state', channel: requested, state }));
       }
     });
   });

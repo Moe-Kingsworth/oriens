@@ -14,9 +14,12 @@ interface WsClient {
   next: (timeoutMs?: number) => Promise<Record<string, unknown>>;
 }
 
-function connectWs(role: 'operator' | 'output'): Promise<WsClient> {
+function connectWsWithChannel(
+  role: 'operator' | 'output',
+  channel: 'live' | 'preview',
+): Promise<WsClient> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/live?role=${role}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/live?role=${role}&channel=${channel}`);
     const queue: Record<string, unknown>[] = [];
     const waiters: ((msg: Record<string, unknown>) => void)[] = [];
     ws.on('message', (data) => {
@@ -48,6 +51,10 @@ function connectWs(role: 'operator' | 'output'): Promise<WsClient> {
     );
     ws.once('error', reject);
   });
+}
+
+function connectWs(role: 'operator' | 'output'): Promise<WsClient> {
+  return connectWsWithChannel(role, 'live');
 }
 
 const sampleState = {
@@ -118,6 +125,43 @@ describe('live relay', () => {
     expect((msg.state as typeof sampleState).revision).toBe(3);
     operator.ws.close();
     output.ws.close();
+  });
+
+  it('keeps the preview channel independent from live', async () => {
+    const liveOutput = await connectWs('output');
+    const previewOutput = await connectWsWithChannel('output', 'preview');
+    const operator = await connectWs('operator');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    operator.ws.send(
+      JSON.stringify({
+        type: 'state',
+        channel: 'live',
+        state: { ...sampleState, revision: 10, slide: { id: 'live', title: 'Live' } },
+      }),
+    );
+    operator.ws.send(
+      JSON.stringify({
+        type: 'state',
+        channel: 'preview',
+        state: { ...sampleState, revision: 11, slide: { id: 'prev', title: 'Preview' } },
+      }),
+    );
+    let liveMsg = await liveOutput.next();
+    while ((liveMsg.state as { revision?: number } | undefined)?.revision !== 10) {
+      liveMsg = await liveOutput.next();
+    }
+    expect((liveMsg.state as { slide: { title: string } }).slide.title).toBe('Live');
+    const previewMsg = await previewOutput.next();
+    expect((previewMsg.state as { slide: { title: string } }).slide.title).toBe('Preview');
+    expect(previewMsg.channel).toBe('preview');
+    // A late preview output receives the preview snapshot, not the live one.
+    const latePreview = await connectWsWithChannel('output', 'preview');
+    const initial = await latePreview.next();
+    expect((initial.state as { slide: { title: string } }).slide.title).toBe('Preview');
+    liveOutput.ws.close();
+    previewOutput.ws.close();
+    latePreview.ws.close();
+    operator.ws.close();
   });
 
   it('caches media blobs for OBS browser sources', async () => {

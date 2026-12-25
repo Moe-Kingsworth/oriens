@@ -5,6 +5,7 @@ import { cx } from '../../lib/cx';
 import { makeFeatureStyle } from '../../lib/features';
 import { canvasHeightPct, canvasHeightPx, canvasWidthPct } from '../../lib/lowerThird';
 import { FeatureBackground } from './FeatureBackground';
+import { BibleLowerThird } from './BibleLowerThird';
 import { MediaVisual } from './MediaVisual';
 
 /** Initials shown in the round photo frame when no photograph is available. */
@@ -127,6 +128,9 @@ export function LowerThird({ lowerThird, mediaTypes = {} }: LowerThirdProps) {
         mediaTypes={mediaTypes}
       />
     );
+  }
+  if (lowerThird.kind === 'bible' && lowerThird.bible) {
+    return <BibleLowerThird bible={lowerThird.bible} mediaTypes={mediaTypes} />;
   }
   const hasPhoto = options.showPhoto && Boolean(lowerThird.photoMediaId);
   const showPhoto = options.showPhoto && Boolean(lowerThird.name.trim() || lowerThird.photoMediaId);

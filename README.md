@@ -11,21 +11,27 @@ output in a browser window or an OBS Studio Browser Source.
 
 ## Highlights
 
-- **OBS operator dock** — compact header with ORIENS branding and broadcast/OBS/output status
-  chips, pill tab navigation for every module, 16:9 live preview, selectable programme list with
-  preview-before-live, active output rows (on-screen content and lower third) with individual and
-  clear-all actions, and next/previous, blank/restore, hide/show, OBS send/show/hide, full-screen
-  output and clear controls. Sized for narrow OBS Browser Dock panels.
+- **OBS operator dock** — compact header with ORIENS branding and output/OBS status chips, pill
+  tab navigation for every module, 16:9 Preview (published only to OBS Studio Preview), selectable
+  programme list where items are prepared and published to OBS Studio Preview (then reviewed in
+  OBS Studio and taken to Program only with OBS Studio's native Studio Mode transition), read-only
+  Program status rows (on-screen content and lower third), Preview navigation and OBS Preview
+  controls. The Dock never changes, hides, blanks, clears or replaces OBS Program content and
+  never triggers an OBS transition. Sized for narrow OBS Browser Dock panels.
 - **OBS Studio integration (optional)** — OBS WebSocket v5 connection with status indicator,
-  automatic reconnection, browser-source creation/update, show/hide and refresh. ORIENS also works
-  fully independently in a normal browser.
+  automatic reconnection, and a scene-safe Preview-only browser-source setup/update/refresh that
+  requires OBS Studio Mode to be enabled and never modifies a scene or source assigned to Program
+  (including sources nested in Program groups). ORIENS never triggers the Preview-to-Program
+  transition. ORIENS also works fully independently in a normal browser.
 - **Service programme** — Sunday, midweek, prayer meetings, special programmes, conferences,
   conventions and custom service types. Sections, hymns, Bible readings, prayer points, sermons,
-  announcements, testimonies, speakers and the ticker can be reordered (drag-and-drop or arrows)
-  and sent live.
+  announcements, testimonies, speakers and the ticker can be reordered (drag-and-drop or arrows),
+  then prepared and published to OBS Studio Preview. OBS Studio's native Studio Mode transition
+  controls when content goes from Preview to Program; ORIENS never triggers that transition.
 - **Prayers** — a flat prayer list with title, prayer text, Bible reference and scripture text
   (no forced categories, no CHOP schedules or date ranges). Create, edit, duplicate, reorder,
-  delete and search; long prayers split into readable slides, each previewed before sending Live.
+  delete and search; long prayers split into readable slides, each previewed before publishing to
+  OBS Studio Preview.
 - **Bible & scripture** — all 66 books with **13 bundled public-domain translations including the
   King James Version as the default**, working offline. Vertical book autocomplete from the first
   three letters, a horizontal book strip, and a keyboard-driven reference workflow: choose the
@@ -45,9 +51,9 @@ output in a browser window or an OBS Studio Browser Source.
   import/export of hymn collections and worship/choir sets (present a set or save it as a
   presentation). Five clearly labelled public-domain hymns are included as a starter library.
 - **Announcements & ticker** — create/edit/delete announcements with dates, expiry dates, images
-  and an urgent flag; project announcements; add them to a programme; and run an independent
-  scrolling ticker with custom text, urgent announcements, colours, speed, font size, opacity and
-  position that updates live without interrupting the current slide.
+  and an urgent flag; prepare announcements in OBS Studio Preview; add them to a programme; and
+  run an independent scrolling ticker with custom text, urgent announcements, colours, speed, font
+  size, opacity and position that updates in Preview without interrupting the current slide.
 - **Speakers & lower thirds** — speaker photos from upload or the media library, name, ministerial
   title, description, independent show/hide toggles for every element, presets (pastor name only,
   photograph only, name and title, photo/name/title), and three layout styles (bar, card, minimal).
@@ -55,32 +61,37 @@ output in a browser window or an OBS Studio Browser Source.
   overall card scale, independent card width/height, maximums, aspect-ratio lock, horizontal/vertical
   positioning, offsets, internal padding and spacing, image size/fit/position/radius/shape, and name
   and title font size/weight/colour/alignment/line spacing, with an immediate live visual preview.
-  Sizing is canvas-relative and identical in Preview, Live and OBS output at every resolution.
+  Sizing is canvas-relative and identical in Preview and the OBS output at every resolution.
 - **Sermon notes** — formatted notes with lightweight markdown (`**bold**`, `*italic*`,
   `# heading`, `- bullet`), automatic Bible-reference detection coloured separately (configurable),
-  per-section projection, and multi-slide splitting with formatting preserved.
+  per-section selection, and multi-slide splitting with formatting preserved.
 - **Notes** — the pastor’s notes presented as clean lower thirds by default (with an optional
   fullscreen format), replacing the old Pastor’s Title feature. Create, edit, duplicate, reorder,
-  delete and search notes; preview first and send to Live. Independently configurable typography,
-  background, layout, positioning and animation in **Settings → Notes**, with the outlined slide
-  number.
+  delete and search notes; preview first and publish to OBS Studio Preview. Independently
+  configurable typography, background, layout, positioning and animation in **Settings → Notes**,
+  with the outlined slide number.
 - **Testimony** — a separate fullscreen production feature with an optional title, testifier’s
   name, content, scripture reference and image. Testimonies split into readable numbered slides,
-  support individual slide selection, preview/Live controls, search, duplicate, reorder and delete,
+  support individual slide selection, Preview/OBS Preview controls, search, duplicate, reorder and delete,
   and have independent styling in **Settings → Testimony**. Private operator notes are never
-  projected; legacy documented testimonies keep their explicit projected-content list.
+  shown in previews or output; legacy documented testimonies keep their explicit projected-content
+  list.
 - **Media library** — images, logos, backgrounds, videos, documents, speaker photos and assets;
   upload/drag-and-drop, search, category filters, preview, rename/tag, content-hash deduplication,
   file validation and a 250 MB per-file limit.
 - **Presentations** — create presentations, add slides in eight layouts, edit, duplicate, delete and
-  reorder slides (drag-and-drop or arrows), preview before projecting, and auto-generate slides
-  from Bible passages, hymns, prayer points, announcements, sermon notes, testimonies and speakers.
-- **Preview / Live production system** — every feature loads content into an independent Preview
-  before sending it Live; Preview and Live have separate states, clearing one never clears the
-  other, feature switching never replaces the current Live output, and new content replaces (never
-  stacks on) previous Live content. The left quick-access menu opens on request and stays open
-  until explicitly closed, listing all six production features (Bible, Prayers, Announcements,
-  Hymns, Notes, Testimony).
+  reorder slides (drag-and-drop or arrows), preview before preparing in OBS Preview, and
+  auto-generate slides from Bible passages, hymns, prayer points, announcements, sermon notes,
+  testimonies and speakers.
+- **Preview / OBS Preview production system** — every feature prepares content in an independent
+  Preview and publishes it to OBS Studio Preview; OBS Studio's native Studio Mode transition
+  controls when content goes to Program (Live). ORIENS never triggers the transition, never sends
+  content to Live, never changes the OBS Program scene, never modifies a Program source (including
+  sources nested inside Program groups), and never blanks, hides, clears or replaces Program
+  content. Preview and Live have separate states, clearing Preview never clears Live, and feature
+  switching never replaces the current Live output. The left quick-access menu opens on request
+  and stays open until explicitly closed, listing all six production features (Bible, Prayers,
+  Announcements, Hymns, Notes, Testimony).
 - **Global appearance, feature settings, presets & Light Mode** — a dedicated Settings page with
   sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Pastor
   Card, Animations and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
@@ -151,39 +162,46 @@ Full deployment, browser-limitation and verification details are in
 ## OBS integration in one minute
 
 1. Run `npm run build && npm start` and open the operator dashboard.
-2. In OBS Studio: **Tools → WebSocket Server Settings**, enable the server and note the port and
+2. In OBS Studio enable **Studio Mode** (it has its own Preview and Program panes) and choose the
+   scene you use as Program.
+3. In OBS Studio: **Tools → WebSocket Server Settings**, enable the server and note the port and
    password (OBS Studio 28+ / obs-websocket 5.x).
-3. In ORIENS: **Settings → OBS Studio**, enter address/port/password and click **Connect to OBS**.
-4. Click **Add / update browser source** — ORIENS creates or updates a Browser Source named
-   `ORIENS Presentation` in the current OBS scene, sized to your configured display resolution,
-   pointing at the output URL.
-5. Preview from the dashboard or any library, confirm the Preview panel, then press **Send to
-   Live**. Use **Send to OBS**, **Show in OBS** and **Hide in OBS** to control the browser source
-   visibility.
+4. In ORIENS: **Settings → OBS Studio**, enter address/port/password and click **Connect to OBS**.
+5. Click **Set up OBS Preview source** — ORIENS requires Studio Mode to be enabled and creates or
+   updates a Browser Source named `ORIENS Presentation Preview` in a dedicated scene outside
+   Program, sized to your configured display resolution and pointing at the Preview URL
+   (`#/output?view=preview`), and makes that scene OBS's current Preview scene. Program is never
+   modified.
+6. Prepare content from the dashboard or any library, then press **Enter** (when not typing) or
+   **OBS Preview** to publish it to OBS Studio Preview. Review it in OBS Studio, then use OBS
+   Studio's own Studio Mode transition to take it to Program (Live).
 
-OBS is optional. Full details and troubleshooting are in [docs/OBS_INTEGRATION.md](docs/OBS_INTEGRATION.md).
+ORIENS never changes the OBS Program scene, never modifies a source assigned to Program (including
+sources nested in Program groups), never blanks, hides, clears or replaces Program content, and
+never triggers the Preview-to-Program Studio Mode transition. OBS Studio alone controls that
+transition. OBS is optional. Full details and troubleshooting are in
+[docs/OBS_INTEGRATION.md](docs/OBS_INTEGRATION.md).
 
-## Live keyboard shortcuts
+## Preview keyboard shortcuts
 
 Shortcuts are ignored while typing in a field or when a dialog is open.
 
-| Key              | Action                                                   |
-| ---------------- | -------------------------------------------------------- |
-| `→` / `PageDown` | Next Preview slide (or Live slide when Preview is empty) |
-| `←` / `PageUp`   | Previous Preview slide (or Live slide)                   |
-| `Space`          | Next Preview slide (when not typing in a field)          |
-| `Enter`          | Send Preview to Live (when not typing in a field)        |
-| `B`              | Toggle blank screen (black)                              |
-| `H`              | Hide / show presentation                                 |
-| `F`              | Open full-screen audience output                         |
+| Key              | Action                                                                   |
+| ---------------- | ------------------------------------------------------------------------ |
+| `→` / `PageDown` | Next Preview slide — the resulting selection is published to OBS Preview |
+| `←` / `PageUp`   | Previous Preview slide — published to OBS Preview                        |
+| `Space`          | Next Preview slide (when not typing in a field)                          |
+| `Enter`          | Publish the selected Preview content to OBS Studio Preview               |
+| `F`              | Open full-screen audience output                                         |
 
+`B` and `H` no longer blank or hide anything — no shortcut modifies the Live store or OBS Program.
 Inside the Bible reference input the keys are handled by the reference workflow instead: `Space`
-advances from chapter to verse (and from verse to ending verse), and `Enter` confirms the
-reference.
+advances from chapter to verse (and from verse to ending verse), `Enter` first accepts a
+highlighted autocomplete suggestion (with no second action), and once the reference is resolved
+and selected `Enter` publishes that passage to OBS Studio Preview. `Enter` never sends content to
+Program.
 
-Output window: double-click or press `F` to toggle full screen. **Blank** renders a solid black
-screen (covering overlays). **Hidden** clears the slide and makes the canvas transparent so an OBS
-scene underneath shows through; the ticker and lower third remain available independently.
+Output window: double-click or press `F` to toggle full screen.
 
 ## Bible and hymn licensing
 
@@ -289,8 +307,9 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
   translation import/validation/lookup, persistence (IndexedDB + store reload), backup round-trips,
   hymn collection import/export, media validation and deduplication, the OBS controller
   (connection, reconnect/back-off, source creation/update, visibility, refresh) against a fake OBS
-  socket, the live relay WebSocket protocol and media cache, and slide rendering (including
-  testimony privacy).
+  socket, the live relay WebSocket protocol and media cache, OBS Preview scene safety (including
+  native Studio Mode Preview/Program swaps and refusal when scene assignments cannot be verified),
+  and slide rendering (including testimony privacy).
 
 ## Known limitations
 
@@ -306,8 +325,9 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
   Chromium-based browsers allow direct OBS WebSocket connections only to loopback addresses
   (`127.0.0.1`/`localhost`); non-loopback `ws://` hosts are blocked as mixed content, and other
   browsers may block loopback too — use local `http://` mode in that case.
-- The live queue is held in the operator tab's memory. Reloading the operator page clears the queue
-  and hides the output (all library data, settings and media persist locally).
+- The Live output queue is held in the operator tab's memory. Reloading the operator page clears
+  the operator's Live output queue/status (all library data, settings and media persist locally).
+  ORIENS cannot and does not modify the OBS Program scene or its sources.
 - The relay's media cache is in memory only and resets if the server process restarts. The operator
   re-pushes media referenced by the live state automatically after the relay reconnects.
 - Theme background images, speaker photos and announcement images support images; videos can be

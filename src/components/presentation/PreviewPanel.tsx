@@ -2,12 +2,16 @@ import { useMemo, useRef, type TouchEvent as ReactTouchEvent } from 'react';
 import type { FeatureKey } from '../../types';
 import { useAppStore } from '../../store/appStore';
 import { useLiveStore } from '../../store/liveStore';
+import { useObsStore } from '../../store/obsStore';
+import { publishPreviewToObs, syncPreviewToChannel } from '../../lib/live/previewBridge';
 import {
   buildPreviewPresentation,
+  hasPreviewContent,
   usePreviewStore,
   type PreviewFormat,
 } from '../../store/previewStore';
 import { toast } from '../../store/uiStore';
+import { navigate } from '../../lib/router';
 import { Button, Card, IconButton, Segmented } from '../ui';
 import { PresentationStage } from './PresentationStage';
 
@@ -19,10 +23,10 @@ interface PreviewPanelProps {
 }
 
 /**
- * Shared Preview / Live transport. Everything selected in a production panel
- * renders here first; only the explicit "Send to Live" action transitions the
- * previewed content to OBS output. Preview and Live are completely separate —
- * clearing one never clears the other.
+ * Shared Preview transport. Everything selected in a production panel renders
+ * here first and is published to the independent OBS Preview channel. OBS
+ * Studio's own Studio Mode controls take Preview content to Program; ORIENS
+ * never transitions or sends content directly to Live.
  */
 export function PreviewPanel({ feature, title = 'Preview', compact = false }: PreviewPanelProps) {
   const preview = usePreviewStore();
@@ -30,6 +34,9 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
   const media = useAppStore((s) => s.data.media);
   const liveState = useLiveStore((s) => s.liveState);
   const liveMode = useLiveStore((s) => s.mode);
+  const obsStatus = useObsStore((s) => s.status);
+  const studioModeEnabled = useObsStore((s) => s.studioModeEnabled);
+  const previewSourceReady = useObsStore((s) => s.previewSourceReady);
   const shellRef = useRef<HTMLDivElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
@@ -38,9 +45,15 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
     [preview, settings, media, liveState],
   );
 
-  const hasPreview = preview.slides.length > 0;
+  const hasPreview = hasPreviewContent(preview);
   const currentSlide = preview.slides[preview.index] ?? null;
-  const showNotesFormat = feature === 'notes' || preview.feature === 'notes';
+  const showFormatSwitch =
+    feature === 'notes' ||
+    preview.feature === 'notes' ||
+    (feature === 'bible' && (preview.feature === 'bible' || preview.feature === null)) ||
+    preview.feature === 'bible';
+  const formatLabel =
+    preview.feature === 'bible' ? 'Bible presentation format' : 'Notes presentation format';
 
   const toggleFullscreen = async () => {
     try {
@@ -51,29 +64,34 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
     }
   };
 
-  const handleSendLive = () => {
+  const handleSendToObsPreview = () => {
     if (!hasPreview) return;
-    const sent = usePreviewStore.getState().sendPreviewToLive();
-    if (sent) {
-      toast(
-        preview.feature === 'notes' && preview.format === 'lower-third'
-          ? 'Notes lower third sent to Live.'
-          : 'Preview sent to Live.',
-        'success',
-      );
+    if (obsStatus === 'connected') {
+      publishPreviewToObs();
+      void useObsStore
+        .getState()
+        .ensurePreviewSource()
+        .then((ok) => {
+          if (!ok) {
+            const error = useObsStore.getState().error;
+            toast(
+              error && /Studio Mode/i.test(error)
+                ? error
+                : 'Could not update OBS Preview. Check the OBS connection.',
+              'error',
+            );
+          } else toast('Sent to OBS Preview.', 'success');
+        });
+    } else {
+      syncPreviewToChannel({ force: true });
+      toast('Preview updated. Connect OBS to show it in OBS Preview.', 'info');
     }
   };
 
   const handleClearPreview = () => {
     usePreviewStore.getState().clearPreview();
+    syncPreviewToChannel();
     toast('Preview cleared.');
-  };
-
-  const handleClearLive = () => {
-    const live = useLiveStore.getState();
-    live.stop();
-    live.clearLowerThird();
-    toast('Live output cleared.');
   };
 
   const onTouchStart = (event: ReactTouchEvent) => {
@@ -98,17 +116,36 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
       title={title}
       className={compact ? 'preview-panel compact' : 'preview-panel'}
       actions={
-        <span className="preview-live-status" title="Current live output status">
-          <span
-            className={`status-dot ${liveMode === 'live' ? 'ready' : liveMode === 'blank' ? 'warn' : ''}`}
-          />
-          Live:{' '}
-          {liveMode === 'live'
-            ? liveState.sourceTitle || 'Presentation'
-            : liveMode === 'blank'
-              ? 'Blank'
-              : 'Off air'}
-        </span>
+        <div className="row-wrap" style={{ gap: 8 }}>
+          {obsStatus === 'connected' && (
+            <button
+              type="button"
+              className="preview-live-status"
+              title="OBS Studio Mode Preview status — click to configure the OBS Preview source"
+              onClick={() => navigate('/settings')}
+            >
+              <span
+                className={`status-dot ${studioModeEnabled && previewSourceReady ? 'ready' : 'warn'}`}
+              />
+              {studioModeEnabled === false
+                ? 'Enable Studio Mode in OBS'
+                : previewSourceReady
+                  ? 'OBS Preview ready'
+                  : 'OBS Preview not set up'}
+            </button>
+          )}
+          <span className="preview-live-status" title="Current OBS Program status (read-only)">
+            <span
+              className={`status-dot ${liveMode === 'live' ? 'ready' : liveMode === 'blank' ? 'warn' : ''}`}
+            />
+            Program:{' '}
+            {liveMode === 'live'
+              ? liveState.sourceTitle || 'Presentation'
+              : liveMode === 'blank'
+                ? 'Blank'
+                : 'Off air'}
+          </span>
+        </div>
       }
     >
       <div
@@ -125,7 +162,8 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
             <div className="preview-empty">
               <span>Select content and send it to Preview</span>
               <small>
-                Preview is separate from Live. Nothing goes on air until you press Send to Live.
+                Select content to prepare it in Preview and publish it to OBS Preview. OBS Studio
+                controls when it goes on air.
               </small>
             </div>
           )}
@@ -178,11 +216,11 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
           </div>
         )}
         <div className="preview-actions">
-          {showNotesFormat && (
+          {showFormatSwitch && (
             <Segmented<PreviewFormat>
               value={preview.format === 'lower-third' ? 'lower-third' : 'fullscreen'}
               onChange={(format) => usePreviewStore.getState().setFormat(format)}
-              ariaLabel="Notes presentation format"
+              ariaLabel={formatLabel}
               options={[
                 { value: 'lower-third', label: 'Lower third' },
                 { value: 'fullscreen', label: 'Full screen' },
@@ -196,20 +234,17 @@ export function PreviewPanel({ feature, title = 'Preview', compact = false }: Pr
             disabled={!hasPreview}
             onClick={() => void toggleFullscreen()}
           />
-          <Button size="sm" icon="x" disabled={!hasPreview} onClick={handleClearPreview}>
-            Clear preview
-          </Button>
-          <Button size="sm" icon="stop" variant="danger" onClick={handleClearLive}>
-            Clear live
-          </Button>
           <Button
             size="sm"
-            variant="primary"
-            icon="play"
+            icon="monitor"
             disabled={!hasPreview}
-            onClick={handleSendLive}
+            title="Publish the current Preview to the independent OBS Preview channel (never changes Live)"
+            onClick={handleSendToObsPreview}
           >
-            Send to Live
+            OBS Preview
+          </Button>
+          <Button size="sm" icon="x" disabled={!hasPreview} onClick={handleClearPreview}>
+            Clear preview
           </Button>
         </div>
       </div>

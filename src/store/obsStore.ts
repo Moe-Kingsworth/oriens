@@ -2,17 +2,18 @@ import { create } from 'zustand';
 import type { ObsSettings } from '../types';
 import { ObsController, type ObsSnapshot } from '../lib/obs/controller';
 import { createObsSocket } from '../lib/obs/obsSocket';
-import { getOutputUrl } from '../lib/output';
+import { getOutputUrl, getPreviewOutputUrl } from '../lib/output';
 import { useAppStore } from './appStore';
 
-export { getOutputUrl };
+export { getOutputUrl, getPreviewOutputUrl };
 
 interface ObsStore extends ObsSnapshot {
   connect: (settings?: ObsSettings) => Promise<void>;
   disconnect: () => Promise<void>;
-  ensureSource: (visible?: boolean) => Promise<boolean>;
-  setSourceVisible: (visible: boolean) => Promise<boolean>;
-  refreshSource: () => Promise<boolean>;
+  /** Create/update the Preview browser source in a verified Preview-only scene. */
+  ensurePreviewSource: () => Promise<boolean>;
+  /** Reload the Preview browser source contents (never touches Program). */
+  refreshPreviewSource: () => Promise<boolean>;
   clearMessage: () => void;
 }
 
@@ -30,13 +31,24 @@ function getController(): ObsController {
   return controller;
 }
 
+function applyOutputInfo(): void {
+  const { data } = useAppStore.getState();
+  getController().setOutputInfo({
+    outputUrl: getOutputUrl(data.settings.relayUrl),
+    previewUrl: getPreviewOutputUrl(data.settings.relayUrl),
+    width: data.settings.display.width,
+    height: data.settings.display.height,
+  });
+}
+
 export const useObsStore = create<ObsStore>((set) => ({
   status: 'disconnected',
   error: null,
   sceneName: null,
   obsVersion: null,
-  sourceReady: false,
-  sourceVisible: null,
+  studioModeEnabled: null,
+  previewSceneName: null,
+  previewSourceReady: false,
   lastMessage: null,
 
   connect: async (settings) => {
@@ -46,6 +58,7 @@ export const useObsStore = create<ObsStore>((set) => ({
     await getController().connect({
       ...obs,
       outputUrl: getOutputUrl(data.settings.relayUrl),
+      previewUrl: getPreviewOutputUrl(data.settings.relayUrl),
       width: display.width,
       height: display.height,
     });
@@ -55,21 +68,15 @@ export const useObsStore = create<ObsStore>((set) => ({
     await getController().disconnect();
   },
 
-  ensureSource: async (visible = true) => {
-    const { data } = useAppStore.getState();
-    getController().setOutputInfo({
-      outputUrl: getOutputUrl(data.settings.relayUrl),
-      width: data.settings.display.width,
-      height: data.settings.display.height,
-    });
-    return getController().ensureSource(visible);
+  ensurePreviewSource: async () => {
+    applyOutputInfo();
+    return getController().ensurePreviewSource();
   },
 
-  setSourceVisible: async (visible) => {
-    return getController().setSourceVisible(visible);
+  refreshPreviewSource: async () => {
+    applyOutputInfo();
+    return getController().refreshPreviewSource();
   },
-
-  refreshSource: async () => getController().refreshSource(),
 
   clearMessage: () => set({ error: null, lastMessage: null }),
 }));

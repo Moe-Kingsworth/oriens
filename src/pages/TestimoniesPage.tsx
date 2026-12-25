@@ -6,6 +6,7 @@ import { acceptForCategory, importMediaFile } from '../lib/mediaLibrary';
 import { useMediaUrl } from '../lib/media';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
+import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -105,6 +106,7 @@ export function TestimoniesPage() {
     if (nextSlides.length === 0) {
       // Every testimony in the deck was removed; clear only the Preview deck.
       usePreviewStore.getState().clearPreview();
+      syncPreviewToChannel();
       return;
     }
 
@@ -117,22 +119,25 @@ export function TestimoniesPage() {
       const nextIndex = base + clampedLocal;
       usePreviewStore.getState().updateSlides(nextSlides);
       usePreviewStore.getState().goTo(Math.min(nextIndex, nextSlides.length - 1));
+      syncPreviewToChannel();
       return;
     }
 
     usePreviewStore.getState().updateSlides(nextSlides);
     usePreviewStore.getState().goTo(Math.min(preview.index, nextSlides.length - 1));
+    syncPreviewToChannel();
   }, [testimonies]);
 
   const previewTestimony = (testimony: Testimony, startIndex = 0) => {
     // Selecting an individual testimony previews only that testimony.
     const slides = testimonyToFeatureSlides(testimony);
     if (slides.length === 0) return;
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides,
       title: testimony.title?.trim() || testimony.testifierName || 'Testimony',
       feature: 'testimony',
       index: Math.max(0, Math.min(startIndex, slides.length - 1)),
+      sourceId: testimony.id,
     });
   };
 
@@ -152,11 +157,12 @@ export function TestimoniesPage() {
       toast('Add testimony content to preview a slide.', 'error');
       return;
     }
-    usePreviewStore.getState().setPreview({
+    preparePreview({
       slides: slidesToPreview,
       title: selected.title?.trim() || selected.testifierName || 'Testimony',
       feature: 'testimony',
       index: 0,
+      sourceId: selected.id,
     });
     toast(
       `Loaded ${slidesToPreview.length} testimony slide${slidesToPreview.length === 1 ? '' : 's'} in Preview.`,
@@ -190,11 +196,12 @@ export function TestimoniesPage() {
     setSelectedSlideIndexes([0]);
     const initialSlides = testimonyToFeatureSlides(created);
     if (initialSlides.length > 0) {
-      usePreviewStore.getState().setPreview({
+      preparePreview({
         slides: initialSlides,
         title: 'Testimony',
         feature: 'testimony',
         index: 0,
+        sourceId: created.id,
       });
     }
     toast('Testimony created. Edit the title, content and optional fields.');
@@ -252,7 +259,7 @@ export function TestimoniesPage() {
     <div className="page">
       <PageHeader
         title="Testimony"
-        subtitle="Prepare testimonies as readable fullscreen slides. Select slides, preview first, then send them to Live when ready."
+        subtitle="Prepare testimonies as readable fullscreen slides. Select slides to prepare them in Preview and publish them to OBS Studio Preview."
         actions={
           <>
             <Button icon="play" disabled={!selected} onClick={sendSelectedToPreview}>

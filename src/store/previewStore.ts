@@ -1,20 +1,39 @@
 import { create } from 'zustand';
-import type { FeatureKey, FeatureStyleSettings, LiveState, MediaAsset, Slide } from '../types';
-import { numberSlides, padSlideNumber, snapshotSlidesForLive } from '../lib/slides/features';
+import type {
+  BibleLowerThirdSettings,
+  FeatureKey,
+  FeatureStyleSettings,
+  LiveState,
+  MediaAsset,
+  PresentationMode,
+  Slide,
+} from '../types';
+import { numberSlides, padSlideNumber } from '../lib/slides/features';
 import { buildLiveState } from '../lib/live/buildLiveState';
 import { useAppStore } from './appStore';
-import { useLiveStore } from './liveStore';
 
-export type PreviewFormat = 'fullscreen' | 'lower-third';
+export type PreviewFormat = PresentationMode;
+
+/** Speaker (Pastor Card) previewed as a lower third on the shared Preview channel. */
+export interface PreviewSpeakerCard {
+  name: string;
+  title?: string;
+  description?: string;
+  photoMediaId?: string;
+}
 
 export interface SetPreviewInput {
   slides: Slide[];
   title: string;
   feature?: FeatureKey | null;
   format?: PreviewFormat;
+  /** Bible lower-third layout overrides (only used for Bible lower thirds). */
+  bibleLowerThird?: Partial<BibleLowerThirdSettings>;
   index?: number;
   /** Renumber outlined slide numbers sequentially for the preview deck (default true). */
   renumber?: boolean;
+  /** Optional library id used to keep an edit in sync with the prepared preview. */
+  sourceId?: string | null;
 }
 
 export interface PreviewStore {
@@ -23,9 +42,17 @@ export interface PreviewStore {
   title: string;
   feature: FeatureKey | null;
   format: PreviewFormat;
+  /** Bible lower-third layout snapshot while previewing a Bible lower third. */
+  bibleLowerThird: BibleLowerThirdSettings | null;
+  /** Speaker lower-third preview (Pastor Card) — never sent to Live directly. */
+  speakerCard: PreviewSpeakerCard | null;
+  /** Optional owning library id (e.g. presentation or speaker). */
+  sourceId: string | null;
   contentKey: string;
 
   setPreview: (input: SetPreviewInput) => void;
+  /** Prepare a speaker lower third (Pastor Card) in Preview. */
+  setSpeakerPreview: (speaker: PreviewSpeakerCard, sourceId?: string | null) => void;
   next: () => void;
   prev: () => void;
   goTo: (index: number) => void;
@@ -35,13 +62,34 @@ export interface PreviewStore {
   /** Refresh preview slide content (e.g. inline editing) without restarting animations. */
   updateSlides: (slides: Slide[], title?: string) => void;
   clearPreview: () => void;
-  /** Explicitly transition the previewed content to Live. Never called implicitly. */
-  sendPreviewToLive: () => boolean;
 }
 
 let previewKeyCounter = 0;
 
 const NUMBERED_FEATURES: FeatureKey[] = ['announcements', 'hymns', 'notes', 'testimony'];
+
+function sameSlideIdentity(previous: Slide, next: Slide): boolean {
+  if (previous.layout !== next.layout) return false;
+  if ((previous.source?.kind ?? null) !== (next.source?.kind ?? null)) return false;
+  if ((previous.source?.refId ?? null) !== (next.source?.refId ?? null)) return false;
+  if ((previous.hymn?.frame ?? null) !== (next.hymn?.frame ?? null)) return false;
+  if ((previous.hymn?.verseNumber ?? null) !== (next.hymn?.verseNumber ?? null)) return false;
+  return true;
+}
+
+/** Preserve stable slide IDs across content refreshes where the slide identity matches. */
+export function preserveSlideIds(next: Slide[], previous: Slide[]): Slide[] {
+  return next.map((slide, index) => {
+    const old = previous[index];
+    if (old && sameSlideIdentity(old, slide)) return { ...slide, id: old.id };
+    return slide;
+  });
+}
+
+/** True when the shared Preview holds prepared content (slides or a lower third). */
+export function hasPreviewContent(preview: Pick<PreviewStore, 'slides' | 'speakerCard'>): boolean {
+  return preview.slides.length > 0 || preview.speakerCard !== null;
+}
 
 export const usePreviewStore = create<PreviewStore>((set, get) => ({
   slides: [],
@@ -49,6 +97,9 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
   title: '',
   feature: null,
   format: 'fullscreen',
+  bibleLowerThird: null,
+  speakerCard: null,
+  sourceId: null,
   contentKey: '',
 
   setPreview: (input) => {
@@ -56,19 +107,47 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
     const firstFeature = input.slides[0]?.feature ?? null;
     const feature = input.feature ?? firstFeature;
     const requestedFormat = input.format ?? (feature === 'notes' ? 'lower-third' : 'fullscreen');
-    // Lower-third output is supported for Notes; other features are fullscreen.
+    // Lower-third output is supported for Notes and Bible; other features are fullscreen.
+    const supportsLowerThird = feature === 'notes' || feature === 'bible';
     const format: PreviewFormat =
-      feature === 'notes' && requestedFormat === 'lower-third' ? 'lower-third' : 'fullscreen';
+      supportsLowerThird && requestedFormat === 'lower-third' ? 'lower-third' : 'fullscreen';
     const renumber = input.renumber ?? (feature ? NUMBERED_FEATURES.includes(feature) : false);
     const slides = renumber ? numberSlides(input.slides) : input.slides;
     previewKeyCounter += 1;
     const index = Math.max(0, Math.min(input.index ?? 0, slides.length - 1));
+    const bibleSettings =
+      feature === 'bible' && format === 'lower-third' && input.bibleLowerThird
+        ? { ...useAppStore.getState().data.settings.bible.lowerThird, ...input.bibleLowerThird }
+        : null;
     set({
       slides,
       index,
       title: input.title,
       feature,
       format,
+      bibleLowerThird: bibleSettings,
+      speakerCard: null,
+      sourceId: input.sourceId ?? null,
+      contentKey: `preview-${Date.now()}-${previewKeyCounter}`,
+    });
+  },
+
+  setSpeakerPreview: (speaker, sourceId = null) => {
+    previewKeyCounter += 1;
+    set({
+      slides: [],
+      index: 0,
+      title: speaker.name || 'Lower third',
+      feature: null,
+      format: 'fullscreen',
+      bibleLowerThird: null,
+      speakerCard: {
+        name: speaker.name,
+        title: speaker.title ?? '',
+        description: speaker.description ?? '',
+        photoMediaId: speaker.photoMediaId,
+      },
+      sourceId,
       contentKey: `preview-${Date.now()}-${previewKeyCounter}`,
     });
   },
@@ -96,15 +175,18 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
 
   setFormat: (format) => {
     const { feature } = get();
-    if (format === 'lower-third' && feature !== 'notes') return;
-    set({ format });
+    if (format === 'lower-third' && feature !== 'notes' && feature !== 'bible') return;
+    // Bible lower-third layout is read from current settings (Quick Actions and
+    // Settings update it live); no stale snapshot is kept between format changes.
+    set({ format, bibleLowerThird: null });
   },
 
   updateSlides: (slides, title) => {
     const state = get();
     if (state.slides.length === 0 || slides.length === 0) return;
     const renumber = state.feature ? NUMBERED_FEATURES.includes(state.feature) : false;
-    const nextSlides = renumber ? numberSlides(slides) : slides;
+    const renumbered = renumber ? numberSlides(slides) : slides;
+    const nextSlides = preserveSlideIds(renumbered, state.slides);
     set({
       slides: nextSlides,
       index: Math.min(state.index, nextSlides.length - 1),
@@ -119,35 +201,11 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
       title: '',
       feature: null,
       format: 'fullscreen',
+      bibleLowerThird: null,
+      speakerCard: null,
+      sourceId: null,
       contentKey: '',
     }),
-
-  sendPreviewToLive: () => {
-    const preview = get();
-    const slide = preview.slides[preview.index];
-    if (!slide || preview.slides.length === 0) return false;
-    const settings = useAppStore.getState().data.settings;
-    const live = useLiveStore.getState();
-
-    if (preview.feature === 'notes' && preview.format === 'lower-third') {
-      // Notes are a lower-third layer: keep the current live slide, overlay the note.
-      live.showNote(
-        { heading: slide.title ?? '', text: slide.body ?? '' },
-        preview.index,
-        preview.slides.length,
-      );
-      return true;
-    }
-
-    // A new fullscreen feature replaces previous presentation content; remove a
-    // note lower third from another feature to prevent stacked layers.
-    if (live.lowerThird.kind === 'note' && live.lowerThird.visible) {
-      live.clearLowerThird();
-    }
-    const snapshot = snapshotSlidesForLive(preview.slides, settings.featureStyles);
-    useLiveStore.getState().presentSlides(snapshot, preview.title, preview.index);
-    return true;
-  },
 }));
 
 /** Resolve preview slide style against current live settings (settings preview instantly). */
@@ -171,13 +229,42 @@ export function stylePreviewSlide(
  * OBS output, using the current settings (not the frozen Live snapshot).
  */
 export function buildPreviewPresentation(
-  preview: Pick<PreviewStore, 'slides' | 'index' | 'title' | 'feature' | 'format' | 'contentKey'>,
+  preview: Pick<PreviewStore, 'slides' | 'index' | 'title' | 'feature' | 'format' | 'contentKey'> &
+    Partial<Pick<PreviewStore, 'bibleLowerThird' | 'speakerCard'>>,
   settings: ReturnType<typeof useAppStore.getState>['data']['settings'],
   media: MediaAsset[],
   liveState?: LiveState | null,
   now = 0,
 ): LiveState {
   const slide = preview.slides[preview.index] ?? null;
+
+  // Pastor Card / speaker lower third preview on the independent Preview channel.
+  if (preview.speakerCard && preview.slides.length === 0) {
+    const card = preview.speakerCard;
+    return buildLiveState({
+      revision: 0,
+      mode: 'live',
+      presentationMode: 'lower-third',
+      slide: liveState?.mode === 'live' ? liveState.slide : null,
+      index: 0,
+      total: 0,
+      sourceTitle: preview.title || card.name || 'Lower third',
+      contentKey: preview.contentKey,
+      lowerThird: {
+        visible: true,
+        kind: 'speaker',
+        name: card.name ?? '',
+        title: card.title ?? '',
+        description: card.description ?? '',
+        photoMediaId: card.photoMediaId,
+      },
+      settings,
+      announcements: [],
+      media,
+      now,
+    });
+  }
+
   if (preview.feature === 'notes' && preview.format === 'lower-third' && slide) {
     const noteStyle = settings.featureStyles.notes;
     const noteAnimation = noteStyle.animation;
@@ -185,6 +272,7 @@ export function buildPreviewPresentation(
     return buildLiveState({
       revision: 0,
       mode: 'live',
+      presentationMode: 'lower-third',
       slide: liveState?.mode === 'live' ? liveState.slide : null,
       index: preview.index,
       total: preview.slides.length,
@@ -212,10 +300,43 @@ export function buildPreviewPresentation(
     });
   }
 
+  if (preview.feature === 'bible' && preview.format === 'lower-third' && slide) {
+    const lowerThirdSettings = preview.bibleLowerThird ?? settings.bible.lowerThird;
+    const styledSlide = stylePreviewSlide(slide, settings.featureStyles);
+    return buildLiveState({
+      revision: 0,
+      mode: 'live',
+      presentationMode: 'lower-third',
+      slide: null,
+      index: preview.index,
+      total: preview.slides.length,
+      sourceTitle: preview.title,
+      contentKey: preview.contentKey,
+      lowerThird: {
+        visible: true,
+        kind: 'bible',
+        name: styledSlide.reference ?? '',
+        title: '',
+        description: '',
+        bible: {
+          slide: styledSlide,
+          settings: lowerThirdSettings,
+          pageIndex: preview.index,
+          pageTotal: preview.slides.length,
+        },
+      },
+      settings,
+      announcements: [],
+      media,
+      now,
+    });
+  }
+
   const styled = slide ? stylePreviewSlide(slide, settings.featureStyles) : null;
   return buildLiveState({
     revision: 0,
     mode: styled ? 'live' : 'hidden',
+    presentationMode: 'fullscreen',
     slide: styled,
     index: preview.index,
     total: preview.slides.length,

@@ -48,6 +48,12 @@
   background: transparent;
 }
 
+/* Lower Third mode with no fullscreen slide keeps the canvas transparent so
+   an OBS Browser Source composites cleanly over cameras and scenes. */
+.stage-canvas.stage-canvas-lower-third {
+  background: transparent;
+}
+
 .stage-blank {
   position: absolute;
   inset: 0;
@@ -1662,6 +1668,227 @@
 @media (prefers-reduced-motion: reduce) {
   .slide.feature-slide,
   .note-lt-panel {
+    animation: none !important;
+  }
+}
+
+/* --------------------------- Dual translation ----------------------------- */
+.ref-bible-dual,
+.bible-lt-dual {
+  width: 100%;
+  margin-top: 1.4cqw;
+  padding-top: 1.2cqw;
+  border-top: 2px solid rgba(255, 255, 255, 0.2);
+  text-align: left;
+}
+
+.ref-bible-dual-head,
+.bible-lt-dual-head {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 0.6cqw;
+}
+
+.ref-bible-dual-label,
+.bible-lt-dual-label {
+  font-family: 'Space Mono', ui-monospace, monospace;
+  font-weight: 700;
+  font-size: calc(max(0.62rem, 1.2cqw) * var(--fg-scale, 1));
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #ffb347;
+  opacity: 0.95;
+}
+
+.ref-bible-dual-text,
+.bible-lt-dual-text {
+  font-family: var(--feature-body-font, 'Plus Jakarta Sans', sans-serif);
+  font-weight: 500;
+  font-size: calc(2.2cqw * var(--fg-scale, 1));
+  line-height: 1.35;
+  color: var(--feature-text-color, #fff);
+  opacity: 0.94;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45em;
+}
+
+.ref-bible-dual-missing,
+.bible-lt-dual-missing {
+  font-family: 'Space Mono', ui-monospace, monospace;
+  font-size: calc(max(0.68rem, 1.35cqw) * var(--fg-scale, 1));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #ffc46b;
+  text-align: center;
+  padding: 0.4em 0.8em;
+  border-radius: 8px;
+  background: rgba(255, 122, 47, 0.16);
+}
+
+.ref-bible-dual-partial,
+.bible-lt-dual-partial {
+  margin-top: 0.5em;
+  font-size: calc(max(0.6rem, 1.15cqw) * var(--fg-scale, 1));
+}
+
+/* ------------------------- Bible lower third (OBS) ------------------------ */
+/* Scripture readability first: natural wrapping and automatic height; text is
+   never shrunk automatically to fit. All sizes are canvas-relative. */
+
+.lower-third.bible-lower-third {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 17;
+  display: flex;
+  padding: 0 4%;
+  pointer-events: none;
+}
+
+.lower-third.bible-lower-third.bible-lt-anchor-top {
+  top: 6%;
+  bottom: auto;
+}
+
+.lower-third.bible-lower-third.bible-lt-anchor-bottom {
+  top: auto;
+  bottom: 6%;
+}
+
+.lower-third.bible-lower-third.bible-lt-align-left {
+  justify-content: flex-start;
+}
+
+.lower-third.bible-lower-third.bible-lt-align-center {
+  justify-content: center;
+}
+
+.lower-third.bible-lower-third.bible-lt-align-right {
+  justify-content: flex-end;
+}
+
+.bible-lt-panel {
+  position: relative;
+  box-sizing: border-box;
+  width: min(var(--blt-width, 82%), 92%);
+  height: auto;
+  overflow: hidden;
+  padding: var(--blt-padding, 30px);
+  border-radius: var(--blt-radius, 14px);
+  border-left: 5px solid #ff7a2f;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.5);
+  color: var(--blt-color, #fff);
+  font-family: var(--blt-font, 'Plus Jakarta Sans', sans-serif);
+}
+
+.bible-lt-panel .feature-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+
+.bible-lt-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.55em;
+  text-align: var(--blt-align, left);
+  width: 100%;
+}
+
+.bible-lt-align-center .bible-lt-content {
+  align-items: center;
+}
+
+.bible-lt-align-right .bible-lt-content {
+  align-items: flex-end;
+}
+
+.bible-lt-reference-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5em 1em;
+  align-items: center;
+}
+
+.bible-lt-align-center .bible-lt-reference-row {
+  justify-content: center;
+}
+
+.bible-lt-align-right .bible-lt-reference-row {
+  justify-content: flex-end;
+}
+
+.bible-lt-reference {
+  font-family: var(--blt-ref-font, 'Space Mono', monospace);
+  font-weight: 700;
+  font-size: var(--blt-reference-size, 26px);
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--blt-ref-color, #ffd24a);
+}
+
+.bible-lt-translation {
+  font-family: var(--blt-ref-font, 'Space Mono', monospace);
+  font-weight: 700;
+  font-size: calc(var(--blt-reference-size, 26px) * 0.78);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffb347;
+  opacity: 0.92;
+}
+
+.bible-lt-scripture {
+  font-family: var(--blt-font, 'Plus Jakarta Sans', sans-serif);
+  font-weight: 700;
+  font-size: var(--blt-scripture-size, 46px);
+  line-height: var(--blt-line-height, 1.35);
+  color: var(--blt-color, #fff);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  width: 100%;
+}
+
+.bible-lt-panel[data-animation='fade'] {
+  animation: feature-fade var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+.bible-lt-panel[data-animation='dissolve'] {
+  animation: feature-dissolve var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+.bible-lt-panel[data-animation='slide-left'] {
+  animation: feature-slide-left var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+.bible-lt-panel[data-animation='slide-right'] {
+  animation: feature-slide-right var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+.bible-lt-panel[data-animation='slide-up'] {
+  animation: feature-slide-up var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+.bible-lt-panel[data-animation='slide-down'] {
+  animation: feature-slide-down var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+.bible-lt-panel[data-animation='zoom-in'] {
+  animation: feature-zoom-in var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+.bible-lt-panel[data-animation='zoom-out'] {
+  animation: feature-zoom-out var(--anim-duration, 550ms) var(--anim-easing, ease) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bible-lt-panel {
     animation: none !important;
   }
 }

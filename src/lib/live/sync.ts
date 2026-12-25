@@ -4,17 +4,22 @@ import { normalizeRelayUrl, type RelayEndpoint } from './relayUrl';
 
 export type SyncRole = 'operator' | 'output';
 export type SyncStatus = 'connected' | 'disconnected';
+/** Independent presentation channels: broadcast Live and OBS Preview. */
+export type SyncChannel = 'live' | 'preview';
 type StateListener = (state: LiveState) => void;
 type StatusListener = (status: SyncStatus) => void;
 
 const CHANNEL_NAME = 'oriens-live';
 const LEGACY_CHANNEL_NAME = 'shiloh-live';
+const PREVIEW_CHANNEL_NAME = 'oriens-preview';
 const STORAGE_KEY = 'oriens-live-state';
 /** Previous SHILOH key; read as a fallback so late-opening outputs keep working. */
 const LEGACY_STORAGE_KEY = 'shiloh-live-state';
+const PREVIEW_STORAGE_KEY = 'oriens-preview-state';
 
 interface ChannelMessage {
   type: 'state' | 'request-state';
+  channel?: SyncChannel;
   state?: LiveState;
 }
 
@@ -34,8 +39,9 @@ interface ChannelMessage {
 export class LiveSyncClient {
   readonly role: SyncRole;
   readonly relayUrl: string | null;
+  readonly channel: SyncChannel;
   private endpoint: RelayEndpoint | null = null;
-  private channel: BroadcastChannel | null = null;
+  private broadcast: BroadcastChannel | null = null;
   private legacyChannel: BroadcastChannel | null = null;
   private ws: WebSocket | null = null;
   private listeners = new Set<StateListener>();
@@ -49,24 +55,31 @@ export class LiveSyncClient {
   private relayReady = false;
   private relayChecked = false;
 
-  constructor(role: SyncRole, relayUrl: string | null = null) {
+  constructor(role: SyncRole, relayUrl: string | null = null, channel: SyncChannel = 'live') {
     this.role = role;
     this.relayUrl = relayUrl?.trim() || null;
+    this.channel = channel;
     this.endpoint = normalizeRelayUrl(this.relayUrl);
     if (typeof window !== 'undefined') {
       configureMediaRelay(this.relayUrl);
     }
     if (typeof window === 'undefined') return;
-    this.lastReceived = readStoredState();
+    this.lastReceived = readStoredState(channel);
     if (typeof BroadcastChannel !== 'undefined') {
       const onChannelMessage = (event: MessageEvent<ChannelMessage>) => {
         const msg = event.data;
         if (!msg || typeof msg !== 'object') return;
+        const msgChannel = msg.channel ?? 'live';
+        if (msgChannel !== this.channel) return;
         if (msg.type === 'state' && msg.state) this.handleIncoming(msg.state);
         else if (msg.type === 'request-state' && this.role === 'operator' && this.lastPublished) {
-          const reply = { type: 'state', state: this.lastPublished } satisfies ChannelMessage;
+          const reply = {
+            type: 'state',
+            channel: this.channel,
+            state: this.lastPublished,
+          } satisfies ChannelMessage;
           try {
-            this.channel?.postMessage(reply);
+            this.broadcast?.postMessage(reply);
           } catch {
             /* ignore */
           }
@@ -77,19 +90,22 @@ export class LiveSyncClient {
           }
         }
       };
+      const channelName = channel === 'preview' ? PREVIEW_CHANNEL_NAME : CHANNEL_NAME;
       try {
-        this.channel = new BroadcastChannel(CHANNEL_NAME);
-        this.channel.onmessage = onChannelMessage;
+        this.broadcast = new BroadcastChannel(channelName);
+        this.broadcast.onmessage = onChannelMessage;
       } catch {
-        this.channel = null;
+        this.broadcast = null;
       }
-      // Also listen on the previous SHILOH channel so an output tab/window
+      // Also listen on the previous SHILOH live channel so an output tab/window
       // opened during the upgrade keeps receiving live updates.
-      try {
-        this.legacyChannel = new BroadcastChannel(LEGACY_CHANNEL_NAME);
-        this.legacyChannel.onmessage = onChannelMessage;
-      } catch {
-        this.legacyChannel = null;
+      if (channel === 'live') {
+        try {
+          this.legacyChannel = new BroadcastChannel(LEGACY_CHANNEL_NAME);
+          this.legacyChannel.onmessage = onChannelMessage;
+        } catch {
+          this.legacyChannel = null;
+        }
       }
     }
     window.addEventListener('online', this.handleOnline);
@@ -110,7 +126,7 @@ export class LiveSyncClient {
 
   /** The last state seen or stored locally (useful for late-opening outputs). */
   getCachedState(): LiveState | null {
-    return this.lastReceived ?? readStoredState();
+    return this.lastReceived ?? readStoredState(this.channel);
   }
 
   getStatus(): SyncStatus {
@@ -131,35 +147,49 @@ export class LiveSyncClient {
     if (this.role !== 'operator') return;
     this.lastPublished = state;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(storageKeyFor(this.channel), JSON.stringify(state));
     } catch {
       /* storage may be full or unavailable — live sync still works */
     }
     try {
-      this.channel?.postMessage({ type: 'state', state } satisfies ChannelMessage);
+      this.broadcast?.postMessage({
+        type: 'state',
+        channel: this.channel,
+        state,
+      } satisfies ChannelMessage);
     } catch {
       /* ignore */
     }
     try {
-      this.legacyChannel?.postMessage({ type: 'state', state } satisfies ChannelMessage);
+      this.legacyChannel?.postMessage({
+        type: 'state',
+        channel: 'live',
+        state,
+      } satisfies ChannelMessage);
     } catch {
       /* ignore */
     }
-    this.sendWs({ type: 'state', state });
+    this.sendWs({ type: 'state', channel: this.channel, state });
   }
 
   requestState(): void {
     try {
-      this.channel?.postMessage({ type: 'request-state' } satisfies ChannelMessage);
+      this.broadcast?.postMessage({
+        type: 'request-state',
+        channel: this.channel,
+      } satisfies ChannelMessage);
     } catch {
       /* ignore */
     }
     try {
-      this.legacyChannel?.postMessage({ type: 'request-state' } satisfies ChannelMessage);
+      this.legacyChannel?.postMessage({
+        type: 'request-state',
+        channel: 'live',
+      } satisfies ChannelMessage);
     } catch {
       /* ignore */
     }
-    this.sendWs({ type: 'request-state' });
+    this.sendWs({ type: 'request-state', channel: this.channel });
   }
 
   close(): void {
@@ -168,13 +198,16 @@ export class LiveSyncClient {
     this.reconnectTimer = null;
     if (this.role === 'operator') {
       try {
-        this.channel?.postMessage({ type: 'request-state' } satisfies ChannelMessage);
+        this.broadcast?.postMessage({
+          type: 'request-state',
+          channel: this.channel,
+        } satisfies ChannelMessage);
       } catch {
         /* ignore */
       }
     }
-    this.channel?.close();
-    this.channel = null;
+    this.broadcast?.close();
+    this.broadcast = null;
     this.legacyChannel?.close();
     this.legacyChannel = null;
     if (this.ws) {
@@ -243,7 +276,10 @@ export class LiveSyncClient {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       baseWsUrl = `${protocol}//${window.location.host}/live`;
     }
-    const url = `${baseWsUrl}?role=${this.role}`;
+    const url =
+      this.channel === 'preview'
+        ? `${baseWsUrl}?role=${this.role}&channel=preview`
+        : `${baseWsUrl}?role=${this.role}`;
     let socket: WebSocket;
     try {
       socket = new WebSocket(url);
@@ -257,15 +293,19 @@ export class LiveSyncClient {
       this.reconnectDelay = 1000;
       this.setStatus('connected');
       if (this.role === 'operator' && this.lastPublished) {
-        socket.send(JSON.stringify({ type: 'state', state: this.lastPublished }));
+        socket.send(
+          JSON.stringify({ type: 'state', channel: this.channel, state: this.lastPublished }),
+        );
       } else if (this.role === 'output') {
-        socket.send(JSON.stringify({ type: 'request-state' }));
+        socket.send(JSON.stringify({ type: 'request-state', channel: this.channel }));
       }
     };
     socket.onmessage = (event) => {
       try {
         const msg = JSON.parse(String(event.data)) as ChannelMessage;
-        if (msg && msg.type === 'state' && msg.state) this.handleIncoming(msg.state);
+        if (!msg || msg.type !== 'state' || !msg.state) return;
+        const msgChannel = msg.channel ?? 'live';
+        if (msgChannel === this.channel) this.handleIncoming(msg.state);
       } catch {
         /* ignore malformed frames */
       }
@@ -306,7 +346,7 @@ export class LiveSyncClient {
     if (this.role !== 'output') return;
     this.lastReceived = state;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(storageKeyFor(this.channel), JSON.stringify(state));
     } catch {
       /* ignore */
     }
@@ -320,10 +360,17 @@ export class LiveSyncClient {
   }
 }
 
-function readStoredState(): LiveState | null {
+function storageKeyFor(channel: SyncChannel): string {
+  return channel === 'preview' ? PREVIEW_STORAGE_KEY : STORAGE_KEY;
+}
+
+function readStoredState(channel: SyncChannel = 'live'): LiveState | null {
   try {
     if (typeof localStorage === 'undefined') return null;
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY);
+    const raw =
+      channel === 'preview'
+        ? localStorage.getItem(PREVIEW_STORAGE_KEY)
+        : (localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveState;
     return parsed && typeof parsed === 'object' ? parsed : null;
@@ -335,9 +382,14 @@ function readStoredState(): LiveState | null {
 interface ClientEntry {
   client: LiveSyncClient;
   relayKey: string;
+  channel: SyncChannel;
 }
 
-const clients = new Map<SyncRole, ClientEntry>();
+const clients = new Map<string, ClientEntry>();
+
+function clientKey(role: SyncRole, channel: SyncChannel): string {
+  return `${role}:${channel}`;
+}
 
 function relayKey(relayUrl: string | null | undefined): string {
   const endpoint = normalizeRelayUrl(relayUrl);
@@ -349,19 +401,24 @@ function relayKey(relayUrl: string | null | undefined): string {
  * client when the relay target changes; omitting it returns the existing
  * client (used for repeated publishes).
  */
-export function getLiveSync(role: SyncRole, relayUrl?: string | null): LiveSyncClient {
-  const existing = clients.get(role);
+export function getLiveSync(
+  role: SyncRole,
+  relayUrl?: string | null,
+  channel: SyncChannel = 'live',
+): LiveSyncClient {
+  const key = clientKey(role, channel);
+  const existing = clients.get(key);
   if (relayUrl === undefined) {
     if (existing) return existing.client;
-    const client = new LiveSyncClient(role, null);
-    clients.set(role, { client, relayKey: '' });
+    const client = new LiveSyncClient(role, null, channel);
+    clients.set(key, { client, relayKey: '', channel });
     return client;
   }
-  const key = relayKey(relayUrl);
-  if (existing && existing.relayKey === key) return existing.client;
+  const rKey = relayKey(relayUrl);
+  if (existing && existing.relayKey === rKey) return existing.client;
   existing?.client.close();
-  const client = new LiveSyncClient(role, relayUrl ?? null);
-  clients.set(role, { client, relayKey: key });
+  const client = new LiveSyncClient(role, relayUrl ?? null, channel);
+  clients.set(key, { client, relayKey: rKey, channel });
   return client;
 }
 

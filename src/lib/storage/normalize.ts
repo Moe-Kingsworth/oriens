@@ -8,6 +8,7 @@ import type {
   TranslationMeta,
 } from '../../types';
 import { bundledTranslationMetas, isBundledTranslationId } from '../bible/bundled';
+import { normalizeBiblePresentationSettings } from '../bible/settings';
 import { normalizeFeatureStyles, normalizePresets } from '../features';
 import { normalizeLowerThirdAppearance } from '../lowerThird';
 import {
@@ -78,6 +79,7 @@ export function normalizeAppData(raw: unknown): AppData {
     presets: normalizePresets(rawSettings.presets),
     activePresetId:
       typeof rawSettings.activePresetId === 'string' ? rawSettings.activePresetId : null,
+    bible: normalizeBiblePresentationSettings(rawSettings.bible),
   };
   // Backward-compatible migration: existing local data saved with the old
   // SHILOH default background/source name adopts the Oriens defaults without

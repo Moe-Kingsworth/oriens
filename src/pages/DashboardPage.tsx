@@ -7,126 +7,70 @@ import { openOutputWindow } from '../lib/output';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
 import { useLiveStore } from '../store/liveStore';
+import {
+  buildPreviewPresentation,
+  hasPreviewContent,
+  usePreviewStore,
+} from '../store/previewStore';
+import {
+  preparePreview,
+  prepareSpeakerPreview,
+  publishPreviewToObs,
+  syncPreviewToChannel,
+} from '../lib/live/previewBridge';
 import { useObsStore } from '../store/obsStore';
 import { toast } from '../store/uiStore';
 import { Badge, Button, Notice, Select } from '../components/ui';
 import { Icon } from '../components/ui/Icon';
-import { LiveControls } from '../components/presentation/LiveControls';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 import { SlidePreview } from '../components/presentation/SlidePreview';
 import { modeLabel } from '../lib/live/labels';
 
-interface PreviewOverride {
-  slides: Slide[];
-  index: number;
-  title: string;
-}
-
-function stylePreviewSlides(
-  slides: Slide[],
-  styles: ReturnType<typeof useAppStore.getState>['data']['settings']['featureStyles'],
-): Slide[] {
-  return slides.map((slide) =>
-    slide.feature ? { ...slide, featureStyle: slide.featureStyle ?? styles[slide.feature] } : slide,
-  );
-}
-
-function previewStateFrom(liveState: LiveState, override: PreviewOverride): LiveState {
-  return {
-    ...liveState,
-    mode: 'live',
-    slide: override.slides[override.index] ?? null,
-    index: override.index,
-    total: override.slides.length,
-    sourceTitle: override.title,
-  };
-}
-
 export function DashboardPage() {
-  const liveState = useLiveStore((s) => s.liveState);
+  // Output status is read-only here: the Dock never navigates, blanks, hides,
+  // clears or replaces OBS Program content.
   const queue = useLiveStore((s) => s.queue);
   const index = useLiveStore((s) => s.index);
   const sourceTitle = useLiveStore((s) => s.sourceTitle);
   const mode = useLiveStore((s) => s.mode);
+  const presentationMode = useLiveStore((s) => s.presentationMode);
   const lowerThird = useLiveStore((s) => s.lowerThird);
   const programmes = useAppStore((s) => s.data.programmes);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const speakers = useAppStore((s) => s.data.speakers);
-  const featureStyles = useAppStore((s) => s.data.settings.featureStyles);
+  const settings = useAppStore((s) => s.data.settings);
+  const media = useAppStore((s) => s.data.media);
   const tickerEnabled = useAppStore((s) => s.data.settings.ticker.enabled);
   const obs = useObsStore();
+  const preview = usePreviewStore();
 
   const [presentingItemId, setPresentingItemId] = useState<string | null>(null);
   const [speakerId, setSpeakerId] = useState<string>('');
-  const [preview, setPreview] = useState<PreviewOverride | null>(null);
-  const [previewLowerThirdId, setPreviewLowerThirdId] = useState<string | null>(null);
-  const [previewShow, setPreviewShow] = useState<'live' | 'preview'>('live');
 
   const activeProgramme = programmes.find((p) => p.id === activeProgrammeId) ?? null;
-  const nextSlide = queue[index + 1] ?? null;
-  const previewing = preview !== null || previewLowerThirdId !== null;
-  const showLiveInPreview = previewShow === 'live' || !previewing;
+  const previewing = hasPreviewContent(preview);
+  const nextPreviewSlide = preview.slides[preview.index + 1] ?? null;
 
-  const previewSpeaker = speakers.find((s) => s.id === previewLowerThirdId) ?? null;
-
-  const displayState = useMemo<LiveState>(() => {
-    // When the operator chooses to view the live output, always show the real
-    // current LiveState (including blank/hidden) even if a local preview
-    // selection is still remembered.
-    if (showLiveInPreview) return liveState;
-    const base = preview ? previewStateFrom(liveState, preview) : liveState;
-    if (previewSpeaker) {
-      return {
-        ...base,
-        mode: 'live',
-        lowerThird: {
-          ...base.lowerThird,
-          visible: true,
-          name: previewSpeaker.name,
-          title: previewSpeaker.title,
-          description: previewSpeaker.description,
-          photoMediaId: previewSpeaker.photoMediaId,
-        },
-      };
-    }
-    return base;
-  }, [liveState, preview, previewSpeaker, showLiveInPreview]);
-
-  const slidesTitle = preview?.title ?? sourceTitle ?? 'Preview';
+  const previewState = useMemo<LiveState>(
+    () => buildPreviewPresentation(preview, settings, media, null),
+    [preview, settings, media],
+  );
+  const slidesTitle = preview.title || 'Preview';
 
   const loadItemSlides = async (item: ProgrammeItem): Promise<Slide[]> => {
     const data = useAppStore.getState().data;
     return slidesForProgrammeItem(item, data, useBibleStore.getState().translationId);
   };
 
-  const previewItem = async (item: ProgrammeItem) => {
-    if (item.kind === 'ticker') return;
-    setPresentingItemId(item.id);
-    try {
-      const loaded = await loadItemSlides(item);
-      if (loaded.length === 0) {
-        toast(
-          `No presentable content found for "${item.title}". Add it in the library first.`,
-          'error',
-        );
-        return;
-      }
-      const slides = stylePreviewSlides(loaded, featureStyles);
-      setPreview({ slides, index: 0, title: item.title || activeProgramme?.title || 'Programme' });
-      setPreviewShow('preview');
-    } finally {
-      setPresentingItemId(null);
-    }
-  };
-
-  const presentItem = async (item: ProgrammeItem) => {
+  const openItemInPreview = async (item: ProgrammeItem, announce = false) => {
     if (item.kind === 'ticker') {
       const enabled = useAppStore.getState().data.settings.ticker.enabled;
       useAppStore.getState().updateTickerSettings({ enabled: !enabled });
       toast(enabled ? 'Ticker disabled.' : 'Ticker enabled.');
       return;
     }
-    // Everything goes through Preview before it can be sent to Live.
+    // Programme content is always routed through the shared Preview channel;
+    // it updates OBS Preview only and never Program or any OBS transition.
     setPresentingItemId(item.id);
     try {
       const loaded = await loadItemSlides(item);
@@ -137,257 +81,201 @@ export function DashboardPage() {
         );
         return;
       }
-      const slides = stylePreviewSlides(loaded, featureStyles);
-      setPreview({
-        slides,
-        index: 0,
+      preparePreview({
+        slides: loaded,
         title: item.title || activeProgramme?.title || 'Programme',
+        feature: loaded[0]?.feature ?? null,
+        format: 'fullscreen',
+        index: 0,
+        sourceId: item.id,
       });
-      setPreviewShow('preview');
-      toast(`Loaded in Preview: ${item.title}. Press Send to output when ready.`);
+      if (announce) {
+        toast(`Loaded in Preview: ${item.title}. OBS Studio controls when it goes live.`);
+      }
     } finally {
       setPresentingItemId(null);
     }
   };
 
-  const sendPreviewLive = () => {
-    if (!preview) return;
-    useLiveStore.getState().presentSlides(preview.slides, preview.title, preview.index);
-    setPreview(null);
-    setPreviewShow('live');
-    toast(`Now presenting: ${preview.title}`);
-  };
-
   const changePreviewSlide = (delta: number) => {
-    setPreview((current) => {
-      if (!current) return current;
-      const nextIndex = Math.max(0, Math.min(current.slides.length - 1, current.index + delta));
-      return { ...current, index: nextIndex };
-    });
-    setPreviewShow('preview');
+    if (delta < 0) usePreviewStore.getState().prev();
+    else usePreviewStore.getState().next();
   };
 
-  const showSpeakerLowerThird = (id: string) => {
+  const previewSpeakerCard = (id: string) => {
     const speaker = speakers.find((s) => s.id === id);
     if (!speaker) return;
-    useLiveStore.getState().showLowerThird(speaker);
-    toast(`Lower third: ${speaker.name}`);
+    prepareSpeakerPreview(speaker, speaker.id);
+    toast(`Speaker card prepared in Preview: ${speaker.name}`);
     setSpeakerId(speaker.id);
-    setPreviewLowerThirdId(null);
   };
 
   const previewSpeakerLowerThird = (id: string) => {
     if (!id) {
-      setPreviewLowerThirdId(null);
+      setSpeakerId('');
+      if (usePreviewStore.getState().speakerCard) {
+        usePreviewStore.getState().clearPreview();
+        syncPreviewToChannel();
+      }
       return;
     }
-    setSpeakerId(id);
-    setPreviewLowerThirdId(id);
-    setPreviewShow('preview');
+    previewSpeakerCard(id);
   };
 
-  const clearAll = () => {
-    useLiveStore.getState().stop();
-    useLiveStore.getState().clearLowerThird();
-    setPreview(null);
-    setPreviewLowerThirdId(null);
-    setPreviewShow('live');
-    toast('All broadcast output cleared.');
+  const clearPreparedPreview = () => {
+    usePreviewStore.getState().clearPreview();
+    syncPreviewToChannel();
+    toast('Preview cleared.');
   };
-
-  const nothingToClear = queue.length === 0 && !lowerThird.visible && !previewing;
 
   return (
     <div className="page">
       <div className="dock-grid">
         <div className="dock-col">
-          <section className="dock-panel" aria-label="Live preview">
+          <section className="dock-panel" aria-label="Preview">
             <div className="dock-preview-head">
               <span className="dock-panel-title" style={{ margin: 0 }}>
-                16:9 Preview ·{' '}
-                {showLiveInPreview
-                  ? previewing
-                    ? 'Current output'
-                    : 'Live'
-                  : 'Preview (not live)'}
+                16:9 Preview · {previewing ? 'Preview (not live)' : 'Nothing prepared'}
               </span>
               <div className="row" style={{ gap: 4 }}>
                 {previewing && (
-                  <>
-                    <Button
-                      size="sm"
-                      icon={showLiveInPreview ? 'eye' : 'eyeOff'}
-                      onClick={() => setPreviewShow(showLiveInPreview ? 'preview' : 'live')}
-                    >
-                      {showLiveInPreview ? 'Show preview' : 'Show live'}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon="x"
-                      onClick={() => {
-                        setPreview(null);
-                        setPreviewLowerThirdId(null);
-                        setPreviewShow('live');
-                      }}
-                    >
-                      Discard
-                    </Button>
-                  </>
+                  <Button size="sm" variant="ghost" icon="x" onClick={clearPreparedPreview}>
+                    Discard
+                  </Button>
                 )}
-                <Badge
-                  tone={
-                    mode === 'live' && queue.length > 0
-                      ? 'green'
-                      : mode === 'blank'
-                        ? 'gold'
-                        : 'neutral'
-                  }
-                >
-                  {modeLabel(mode)}
+                <Badge tone={previewing ? 'gold' : 'neutral'}>
+                  {previewing ? 'OBS Preview' : 'Idle'}
                 </Badge>
               </div>
             </div>
             <div className="live-frame">
-              <PresentationStage state={displayState} variant="preview" />
-              {showLiveInPreview && mode === 'hidden' && (
-                <div className="live-frame-overlay">
-                  <Badge tone="neutral" icon="eyeOff">
-                    Output hidden
-                  </Badge>
-                </div>
-              )}
-              {!showLiveInPreview && (
+              <PresentationStage state={previewState} variant="preview" />
+              {previewing ? (
                 <div className="live-frame-overlay">
                   <Badge tone="gold" icon="eye">
                     Preview · not live
                   </Badge>
                 </div>
+              ) : (
+                <div className="live-frame-overlay">
+                  <Badge tone="neutral" icon="eyeOff">
+                    Nothing prepared
+                  </Badge>
+                </div>
               )}
             </div>
-            {previewing && !showLiveInPreview ? (
+            {previewing ? (
               <div className="control-bar" role="group" aria-label="Preview controls">
                 <Button
                   icon="chevronLeft"
-                  disabled={!preview || preview.index <= 0}
+                  disabled={preview.slides.length === 0 || preview.index <= 0}
                   onClick={() => changePreviewSlide(-1)}
                 >
                   Prev
                 </Button>
                 <span className="small muted" style={{ minWidth: 48, textAlign: 'center' }}>
-                  {preview ? `${preview.index + 1} / ${preview.slides.length}` : 'Lower third'}
+                  {preview.speakerCard
+                    ? 'Lower third'
+                    : `${preview.index + 1} / ${preview.slides.length}`}
                 </span>
                 <Button
                   icon="chevronRight"
-                  disabled={!preview || preview.index >= preview.slides.length - 1}
+                  disabled={
+                    preview.slides.length === 0 || preview.index >= preview.slides.length - 1
+                  }
                   onClick={() => changePreviewSlide(1)}
                 >
                   Next
                 </Button>
-                {preview && (
-                  <Button variant="primary" icon="play" onClick={sendPreviewLive}>
-                    Send to output
-                  </Button>
-                )}
-                {previewSpeaker && (
-                  <Button
-                    variant="primary"
-                    icon="user"
-                    onClick={() => showSpeakerLowerThird(previewSpeaker.id)}
-                  >
-                    Show lower third
-                  </Button>
-                )}
+                <Button
+                  variant="primary"
+                  icon="monitor"
+                  title="Publish the prepared Preview to OBS Studio Preview (never Program)"
+                  onClick={() => {
+                    publishPreviewToObs();
+                    toast('Preview published to OBS Preview.');
+                  }}
+                >
+                  OBS Preview
+                </Button>
                 <span className="tiny dim truncate grow">{slidesTitle}</span>
               </div>
             ) : (
-              <LiveControls />
+              <div className="control-bar" role="group" aria-label="Preview controls">
+                <span className="small muted">
+                  Select content from a workspace or the programme to prepare it in OBS Preview.
+                </span>
+              </div>
             )}
           </section>
 
           <div>
             <div className={`dock-output-row${mode === 'live' && queue.length > 0 ? ' live' : ''}`}>
               <div className="grow" style={{ minWidth: 0 }}>
-                <small>On screen</small>
+                <small>On screen · OBS Program</small>
                 <b title={sourceTitle || 'Nothing'}>
                   {mode === 'live' && queue.length > 0
                     ? `${sourceTitle || 'Presentation'}${queue.length > 1 ? ` · ${index + 1}/${queue.length}` : ''}`
                     : 'Nothing'}
                 </b>
               </div>
-              <div className="row-actions">
-                <Button
-                  size="sm"
-                  disabled={mode === 'hidden'}
-                  icon="eyeOff"
-                  title="Hide the presentation (transparent output) — H"
-                  onClick={() => useLiveStore.getState().hide()}
-                >
-                  Hide
-                </Button>
-                <Button
-                  size="sm"
-                  variant={mode === 'blank' ? 'primary' : 'secondary'}
-                  icon="stop"
-                  title="Blank screen — B"
-                  disabled={queue.length === 0 && mode !== 'blank'}
-                  onClick={() => useLiveStore.getState().toggleBlank()}
-                >
-                  {mode === 'blank' ? 'Unblank' : 'Blank'}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="danger"
-                  icon="x"
-                  title="Clear the current slide queue"
-                  disabled={queue.length === 0}
-                  onClick={() => {
-                    useLiveStore.getState().stop();
-                    setPreview(null);
-                    toast('Presentation cleared.');
-                  }}
-                >
-                  Clear
-                </Button>
-              </div>
+              <Badge
+                tone={
+                  mode === 'live' && queue.length > 0
+                    ? 'green'
+                    : mode === 'blank'
+                      ? 'gold'
+                      : 'neutral'
+                }
+              >
+                {modeLabel(mode)}
+              </Badge>
             </div>
 
-            <div className={`dock-output-row${lowerThird.visible ? ' live' : ''}`}>
+            <div
+              className={`dock-output-row${lowerThird.visible || presentationMode === 'lower-third' ? ' live' : ''}`}
+            >
               <div className="grow" style={{ minWidth: 0 }}>
-                <small>Lower third</small>
-                <b title={lowerThird.visible ? lowerThird.name : 'Nothing'}>
-                  {lowerThird.visible ? lowerThird.name || 'Speaker' : 'Nothing'}
+                <small>
+                  Lower third · OBS Program
+                  {presentationMode === 'lower-third' ? ' · Lower Third mode' : ''}
+                </small>
+                <b
+                  title={
+                    lowerThird.visible
+                      ? lowerThird.kind === 'bible'
+                        ? (lowerThird.bible?.slide.reference ?? 'Scripture')
+                        : lowerThird.kind === 'note'
+                          ? lowerThird.noteHeading || 'Notes'
+                          : lowerThird.name
+                      : lowerThird.kind === 'bible' && lowerThird.bible
+                        ? (lowerThird.bible.slide.reference ?? 'Scripture')
+                        : lowerThird.kind === 'note'
+                          ? lowerThird.noteHeading || 'Notes'
+                          : 'Nothing'
+                  }
+                >
+                  {lowerThird.visible
+                    ? lowerThird.kind === 'bible'
+                      ? `Scripture · ${lowerThird.bible?.slide.reference ?? ''}`
+                      : lowerThird.kind === 'note'
+                        ? `Notes · ${lowerThird.noteHeading || ''}`
+                        : lowerThird.name || 'Speaker'
+                    : 'Nothing'}
                 </b>
               </div>
-              <div className="row-actions">
-                <Button
-                  size="sm"
-                  disabled={!lowerThird.visible}
-                  icon="eyeOff"
-                  title="Hide the lower third"
-                  onClick={() => useLiveStore.getState().hideLowerThird()}
-                >
-                  Hide
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={!lowerThird.visible}
-                  icon="x"
-                  title="Clear the active lower third"
-                  onClick={() => useLiveStore.getState().clearLowerThird()}
-                >
-                  Clear
-                </Button>
-              </div>
+              <Badge tone={lowerThird.visible ? 'green' : 'neutral'}>
+                {lowerThird.visible ? 'On air' : 'Off'}
+              </Badge>
             </div>
 
             <button
               type="button"
               className="btn-clear-all"
-              disabled={nothingToClear}
-              onClick={clearAll}
+              disabled={!previewing}
+              onClick={clearPreparedPreview}
             >
-              Clear all
+              Clear preview
             </button>
           </div>
 
@@ -408,7 +296,7 @@ export function DashboardPage() {
                 <Link to="/programme" style={{ color: 'var(--orange)' }}>
                   Create a service programme
                 </Link>{' '}
-                to select and send items from here.
+                to prepare items for OBS Preview from here.
               </p>
             ) : (
               <>
@@ -452,9 +340,9 @@ export function DashboardPage() {
                             <span className="programme-mini-index">{itemIndex + 1}</span>
                             <button
                               type="button"
-                              className={`list-item grow${preview?.title === item.title ? ' dock-picked' : ''}`}
-                              title="Select to preview this item before sending it live"
-                              onClick={() => void previewItem(item)}
+                              className={`list-item grow${preview.sourceId === item.id ? ' dock-picked' : ''}`}
+                              title="Select to prepare this item in OBS Preview"
+                              onClick={() => void openItemInPreview(item)}
                             >
                               <span className="item-kind-icon" style={{ width: 24, height: 24 }}>
                                 <Icon name={programmeIcon(item)} size={13} />
@@ -481,8 +369,8 @@ export function DashboardPage() {
                                 <Button
                                   size="sm"
                                   icon="user"
-                                  title="Preview this speaker's lower third"
-                                  onClick={() => previewSpeakerLowerThird(item.refId as string)}
+                                  title="Preview this speaker's lower third in OBS Preview"
+                                  onClick={() => previewSpeakerCard(item.refId as string)}
                                 >
                                   Card
                                 </Button>
@@ -497,9 +385,9 @@ export function DashboardPage() {
                                     ? tickerEnabled
                                       ? 'Stop the ticker'
                                       : 'Start the ticker'
-                                    : 'Preview this item before sending it live'
+                                    : 'Prepare this item in OBS Preview'
                                 }
-                                onClick={() => void presentItem(item)}
+                                onClick={() => void openItemInPreview(item, true)}
                               >
                                 {item.kind === 'ticker'
                                   ? tickerEnabled
@@ -507,7 +395,7 @@ export function DashboardPage() {
                                     : 'Ticker'
                                   : presentingItemId === item.id
                                     ? '…'
-                                    : 'Show'}
+                                    : 'Preview'}
                               </Button>
                             </span>
                           </div>
@@ -530,24 +418,28 @@ export function DashboardPage() {
                 Up next
               </span>
               <span className="tiny dim">
-                {nextSlide ? `After slide ${index + 1}/${queue.length}` : 'Nothing queued'}
+                {previewing
+                  ? `Preview ${preview.index + 1}/${preview.slides.length}`
+                  : 'Nothing prepared'}
               </span>
             </div>
-            {nextSlide ? (
+            {nextPreviewSlide ? (
               <>
                 <div className="stage-frame">
-                  <SlidePreview slide={nextSlide} />
+                  <SlidePreview slide={nextPreviewSlide} />
                 </div>
                 <p className="small muted" style={{ marginTop: 6 }}>
-                  {nextSlide.title ||
-                    nextSlide.reference ||
-                    nextSlide.body?.slice(0, 80) ||
+                  {nextPreviewSlide.title ||
+                    nextPreviewSlide.reference ||
+                    nextPreviewSlide.body?.slice(0, 80) ||
                     'Next slide'}
                 </p>
               </>
             ) : (
               <p className="small muted" style={{ margin: 0 }}>
-                Nothing queued next. Present an item from a library or the programme.
+                {previewing
+                  ? 'Last slide in the prepared Preview.'
+                  : 'Select content from a library or the programme to prepare it in OBS Preview.'}
               </p>
             )}
           </section>
@@ -573,9 +465,11 @@ export function DashboardPage() {
               />
               <span className="grow tiny">
                 {obs.status === 'connected'
-                  ? obs.sourceReady
-                    ? `Connected${obs.sceneName ? ` · ${obs.sceneName}` : ''}`
-                    : 'Connected · no browser source yet'
+                  ? obs.studioModeEnabled === false
+                    ? 'Connected · enable Studio Mode in OBS for Preview'
+                    : obs.previewSourceReady
+                      ? `Connected · OBS Preview ready${obs.previewSceneName ? ` · ${obs.previewSceneName}` : ''}`
+                      : 'Connected · OBS Preview not set up'
                   : obs.status === 'connecting'
                     ? 'Connecting to OBS…'
                     : obs.status === 'reconnecting'
@@ -583,6 +477,20 @@ export function DashboardPage() {
                       : 'Not connected — optional'}
               </span>
             </div>
+            {obs.status === 'connected' && obs.studioModeEnabled === false && (
+              <Notice tone="warning">
+                <strong>Enable Studio Mode in OBS Studio.</strong> ORIENS prepares content only in
+                OBS Preview and will not modify OBS until Studio Mode is enabled.
+              </Notice>
+            )}
+            {obs.status === 'connected' &&
+              obs.studioModeEnabled === true &&
+              !obs.previewSourceReady && (
+                <p className="tiny dim" style={{ marginBottom: 7 }}>
+                  OBS Studio Mode is enabled. ORIENS prepares content in OBS Preview only; use OBS
+                  Studio&apos;s own Studio Mode transition to take it Live.
+                </p>
+              )}
             {obs.error && <Notice tone="error">{obs.error}</Notice>}
             <div className="toolbar">
               {obs.status === 'connected' ? (
@@ -590,32 +498,46 @@ export function DashboardPage() {
                   <Button
                     size="sm"
                     variant="primary"
-                    icon="radio"
-                    title="Create or update the browser source in the current OBS scene"
+                    icon="monitor"
+                    title="Create or update the Preview source in a verified Preview-only scene"
                     onClick={() =>
-                      void obs.ensureSource(true).then((ok) => {
-                        if (!ok)
-                          toast('OBS action failed. Check the connection in Setup.', 'error');
+                      void obs.ensurePreviewSource().then((ok) => {
+                        if (!ok) {
+                          const error = useObsStore.getState().error;
+                          toast(
+                            error && /Studio Mode/i.test(error)
+                              ? error
+                              : (error ?? 'OBS Preview could not be updated safely. Check Setup.'),
+                            'error',
+                          );
+                        } else {
+                          toast('OBS Preview source ready.');
+                        }
                       })
                     }
                   >
-                    Send to OBS
+                    {obs.previewSourceReady ? 'Update OBS Preview' : 'Set up OBS Preview'}
                   </Button>
                   <Button
                     size="sm"
-                    icon={obs.sourceVisible ? 'eyeOff' : 'eye'}
-                    title="Show or hide the OBS browser source"
+                    icon="refresh"
+                    disabled={!obs.previewSourceReady}
+                    title="Reload the Preview browser source (never touches Program)"
                     onClick={() =>
-                      void obs.setSourceVisible(!obs.sourceVisible).then((ok) => {
-                        if (!ok)
-                          toast('OBS action failed. Check the connection in Setup.', 'error');
+                      void obs.refreshPreviewSource().then((ok) => {
+                        if (!ok) {
+                          const error = useObsStore.getState().error;
+                          toast(
+                            error && /Studio Mode/i.test(error)
+                              ? error
+                              : (error ?? 'OBS Preview refresh failed. Check Setup.'),
+                            'error',
+                          );
+                        }
                       })
                     }
                   >
-                    {obs.sourceVisible ? 'Hide in OBS' : 'Show in OBS'}
-                  </Button>
-                  <Button size="sm" icon="refresh" onClick={() => void obs.refreshSource()}>
-                    Refresh
+                    Refresh Preview
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => void obs.disconnect()}>
                     Disconnect
@@ -702,7 +624,7 @@ export function DashboardPage() {
                     size="sm"
                     icon="eye"
                     disabled={!speakerId}
-                    title="Preview this speaker card in the 16:9 preview"
+                    title="Prepare this speaker card in the 16:9 preview and OBS Preview"
                     onClick={() => previewSpeakerLowerThird(speakerId)}
                   >
                     Preview
@@ -710,25 +632,18 @@ export function DashboardPage() {
                   <Button
                     size="sm"
                     variant="primary"
-                    icon="user"
+                    icon="monitor"
                     disabled={!speakerId}
-                    onClick={() => showSpeakerLowerThird(speakerId)}
+                    title="Publish this speaker card to OBS Preview (never Program)"
+                    onClick={() => previewSpeakerCard(speakerId)}
                   >
-                    Show
-                  </Button>
-                  <Button
-                    size="sm"
-                    icon="eyeOff"
-                    disabled={!lowerThird.visible}
-                    onClick={() => useLiveStore.getState().hideLowerThird()}
-                  >
-                    Hide
+                    OBS Preview
                   </Button>
                 </div>
                 <p className="tiny dim">
-                  {lowerThird.visible
-                    ? `Showing: ${lowerThird.name}`
-                    : 'Lower third hidden. Style and elements are configured in Speakers.'}
+                  {preview.speakerCard
+                    ? `Prepared in OBS Preview: ${preview.speakerCard.name}`
+                    : 'Choose a speaker to prepare their card in OBS Preview. Style and elements are configured in Speakers.'}
                 </p>
               </div>
             )}
