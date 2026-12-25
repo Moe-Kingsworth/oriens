@@ -79,6 +79,7 @@ class FakeObs {
   failGetStudioMode = false;
   studioModeResponseOverride: unknown = undefined;
   failSceneList = false;
+  sceneListResponseOverride: unknown = undefined;
   failSceneItemList = false;
   failGetInputSettings = false;
   failGroupNames: Set<string> = new Set();
@@ -126,6 +127,7 @@ class FakeObs {
         return { currentPreviewSceneName: this.previewScene };
       case 'GetSceneList':
         if (this.failSceneList) throw new Error('Cannot list scenes');
+        if (this.sceneListResponseOverride !== undefined) return this.sceneListResponseOverride;
         return { scenes: [...this.scenes.keys()].map((sceneName) => ({ sceneName })) };
       case 'GetSceneItemList': {
         if (this.failSceneItemList)
@@ -535,6 +537,60 @@ describe('OBS Studio Mode Preview scene safety', () => {
     expect(obs.setInputSettingsCalls).toHaveLength(0);
     expect(obs.createInputCalls).toHaveLength(0);
     expect(obs.setCurrentPreviewSceneCalls).toHaveLength(0);
+  });
+
+  it('fails closed when any scene inventory entry is malformed or has no valid name', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    const { controller } = await connect(obs);
+    obs.sceneListResponseOverride = {
+      scenes: [{ sceneName: 'Program Scene' }, null, { sceneName: 'ORIENS Preview' }],
+    };
+    const before = {
+      createScene: obs.createSceneCalls.length,
+      createInput: obs.createInputCalls.length,
+      setInputSettings: obs.setInputSettingsCalls.length,
+      createSceneItem: obs.createSceneItemCalls.length,
+      setSceneItemEnabled: obs.setSceneItemEnabledCalls.length,
+      setPreview: obs.setCurrentPreviewSceneCalls.length,
+    };
+    expect(await controller.ensurePreviewSource()).toBe(false);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    expect(controller.getSnapshot().error).toMatch(/Refusing to modify OBS/i);
+    expect(obs.createSceneCalls.length).toBe(before.createScene);
+    expect(obs.createInputCalls.length).toBe(before.createInput);
+    expect(obs.setInputSettingsCalls.length).toBe(before.setInputSettings);
+    expect(obs.createSceneItemCalls.length).toBe(before.createSceneItem);
+    expect(obs.setSceneItemEnabledCalls.length).toBe(before.setSceneItemEnabled);
+    expect(obs.setCurrentPreviewSceneCalls.length).toBe(before.setPreview);
+  });
+
+  it('fails closed when the scene inventory contains duplicate scene names', async () => {
+    const obs = new FakeObs({ studioMode: true });
+    const { controller } = await connect(obs);
+    obs.sceneListResponseOverride = {
+      scenes: [
+        { sceneName: 'Program Scene' },
+        { sceneName: 'ORIENS Preview' },
+        { sceneName: 'Program Scene' },
+      ],
+    };
+    const before = {
+      createScene: obs.createSceneCalls.length,
+      createInput: obs.createInputCalls.length,
+      setInputSettings: obs.setInputSettingsCalls.length,
+      createSceneItem: obs.createSceneItemCalls.length,
+      setSceneItemEnabled: obs.setSceneItemEnabledCalls.length,
+      setPreview: obs.setCurrentPreviewSceneCalls.length,
+    };
+    expect(await controller.ensurePreviewSource()).toBe(false);
+    expect(controller.getSnapshot().previewSourceReady).toBe(false);
+    expect(controller.getSnapshot().error).toMatch(/Refusing to modify OBS/i);
+    expect(obs.createSceneCalls.length).toBe(before.createScene);
+    expect(obs.createInputCalls.length).toBe(before.createInput);
+    expect(obs.setInputSettingsCalls.length).toBe(before.setInputSettings);
+    expect(obs.createSceneItemCalls.length).toBe(before.createSceneItem);
+    expect(obs.setSceneItemEnabledCalls.length).toBe(before.setSceneItemEnabled);
+    expect(obs.setCurrentPreviewSceneCalls.length).toBe(before.setPreview);
   });
 
   it('refuses when scene item membership cannot be verified', async () => {
