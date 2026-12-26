@@ -846,7 +846,7 @@ export function AnnouncementsPage() {
               label: payload.label ?? 'Announcement',
               date: '',
               expiryDate: '',
-              urgent: false,
+              urgent: payload.urgent ?? false,
               slideType: 'content',
               bgVariant: 2,
               parts: payload.parts,

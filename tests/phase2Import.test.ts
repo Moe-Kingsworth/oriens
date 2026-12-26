@@ -136,7 +136,7 @@ describe('Prayers import parsing', () => {
 });
 
 describe('Announcements import parsing', () => {
-  it('preserves label, title, parts, detail rows and urgent scroll text', () => {
+  it('preserves label, title, detail rows and scrolling text without splitting ordinary lines', () => {
     const parsed = parseAnnouncementsImport(
       lines(
         'This Week | Thanksgiving Service\nJoin us on Sunday at 9 AM\nSunday | 8:00 AM | First Service\nSunday | 10:00 AM | Second Service\nScroll text: Youth vigil Friday at 10 PM',
@@ -150,6 +150,74 @@ describe('Announcements import parsing', () => {
       { label: 'Sunday', description: '10:00 AM | Second Service' },
     ]);
     expect(parsed.drafts[0].scrollText).toBe('Youth vigil Friday at 10 PM');
+    // Ordinary body line stays in the same slide (no unintended parts).
+    expect(parsed.drafts[0].parts).toEqual([]);
+    expect(parsed.drafts[0].description).toBe('Join us on Sunday at 9 AM');
+    expect(parsed.drafts[0].urgent).toBe(false);
+  });
+
+  it('keeps a normal multi-line announcement as one announcement and one slide', () => {
+    const parsed = parseAnnouncementsImport(
+      lines(
+        'Sunday Service\nJoin us this Sunday for our worship service.\nThe service begins at 9:00 AM.\nInvite your family and friends.',
+      ),
+    );
+    expect(parsed.drafts).toHaveLength(1);
+    expect(parsed.drafts[0].title).toBe('Sunday Service');
+    expect(parsed.drafts[0].parts).toEqual([]);
+    expect(parsed.drafts[0].description).toBe(
+      'Join us this Sunday for our worship service.\nThe service begins at 9:00 AM.\nInvite your family and friends.',
+    );
+  });
+
+  it('preserves explicitly labelled parts as separate parts', () => {
+    const parsed = parseAnnouncementsImport(
+      lines('Announcement\nPart 1: First slide content\nPart 2: Second slide content'),
+    );
+    expect(parsed.drafts).toHaveLength(1);
+    expect(parsed.drafts[0].parts).toEqual(['First slide content', 'Second slide content']);
+  });
+
+  it('preserves explicitly separated parts (separator and blank-line in editor)', () => {
+    const parsed = parseAnnouncementsImport(
+      lines(
+        'Announcement\nFirst paragraph line one\nFirst paragraph line two\n---\nSecond part content',
+      ),
+    );
+    expect(parsed.drafts).toHaveLength(1);
+    expect(parsed.drafts[0].parts).toEqual([
+      'First paragraph line one\nFirst paragraph line two',
+      'Second part content',
+    ]);
+  });
+
+  it('detects explicit urgent markers without inferring from ordinary sentences', () => {
+    const urgentParsed = parseAnnouncementsImport(
+      lines(
+        'Urgent Notice\nUrgent: Youth vigil Friday at 10 PM\nJoin us this Friday at 10 PM for our youth vigil.\nUrgent prayer is important.',
+      ),
+    );
+    expect(urgentParsed.drafts).toHaveLength(1);
+    expect(urgentParsed.drafts[0].urgent).toBe(true);
+    expect(urgentParsed.drafts[0].scrollText).toBe('Youth vigil Friday at 10 PM');
+    expect(urgentParsed.drafts[0].description).toContain('Join us this Friday');
+    expect(urgentParsed.drafts[0].description).toContain('Urgent prayer is important.');
+
+    const ordinary = parseAnnouncementsImport(
+      lines('Ordinary Notice\nThis is an urgent reminder to bring your Bible.\nNo marker here.'),
+    );
+    expect(ordinary.drafts[0].urgent).toBe(false);
+    expect(ordinary.drafts[0].scrollText).toBe('');
+  });
+
+  it('supports explicit Urgent: yes/no flag values and preserves scroll text', () => {
+    const parsed = parseAnnouncementsImport(
+      lines('Notice\nUrgent: yes\nScroll text: Friday at 10 PM'),
+    );
+    expect(parsed.drafts[0].urgent).toBe(true);
+    expect(parsed.drafts[0].scrollText).toBe('Friday at 10 PM');
+    const off = parseAnnouncementsImport(lines('Notice\nUrgent: no\nBody text'));
+    expect(off.drafts[0].urgent).toBe(false);
   });
 });
 
@@ -169,10 +237,30 @@ describe('Hymns import parsing', () => {
 });
 
 describe('Choir lyrics import parsing', () => {
-  it('retains every line break as a separate presentation line', () => {
+  it('keeps every lyric line when no explicit title is supplied (filename is the default title)', () => {
+    const parsed = parseChoirImport({
+      name: 'Great Is Thy Faithfulness.txt',
+      lines: [
+        'Great is Thy faithfulness',
+        'O God my Father',
+        'There is no shadow of turning with Thee',
+        'Thou changest not, Thy compassions, they fail not',
+      ],
+    });
+    expect(parsed.drafts).toHaveLength(1);
+    expect(parsed.drafts[0].title).toBe('Great Is Thy Faithfulness');
+    expect(parsed.drafts[0].lines).toEqual([
+      'Great is Thy faithfulness',
+      'O God my Father',
+      'There is no shadow of turning with Thee',
+      'Thou changest not, Thy compassions, they fail not',
+    ]);
+  });
+
+  it('extracts an explicit Title: heading and keeps every actual lyric line', () => {
     const parsed = parseChoirImport(
       lines(
-        'Great Is Thy Faithfulness\nGreat is Thy faithfulness, O God my Father\nThere is no shadow of turning with Thee\nMorning by morning new mercies I see',
+        'Title: Great Is Thy Faithfulness\nGreat is Thy faithfulness, O God my Father\nThere is no shadow of turning with Thee\nMorning by morning new mercies I see',
       ),
     );
     expect(parsed.drafts).toHaveLength(1);
@@ -182,6 +270,20 @@ describe('Choir lyrics import parsing', () => {
       'There is no shadow of turning with Thee',
       'Morning by morning new mercies I see',
     ]);
+  });
+
+  it('supports an explicit Choir: title marker', () => {
+    const parsed = parseChoirImport(
+      lines('Choir: Covenant Choir\nFirst lyric line\nSecond lyric line'),
+    );
+    expect(parsed.drafts[0].title).toBe('Covenant Choir');
+    expect(parsed.drafts[0].lines).toEqual(['First lyric line', 'Second lyric line']);
+  });
+
+  it('retains every line break and ignores empty lines consistently', () => {
+    const parsed = parseChoirImport(lines('First line\n\nSecond line\n   \nThird line\n\n'));
+    expect(parsed.drafts[0].title).toBe('Sample');
+    expect(parsed.drafts[0].lines).toEqual(['First line', 'Second line', 'Third line']);
   });
 });
 
@@ -251,9 +353,22 @@ describe('Import validation and conflict handling', () => {
       parts: ['A', 'B'],
       items: [],
       scrollText: 'Urgent text',
+      urgent: true,
     });
     expect(announcement.parts).toEqual(['A', 'B']);
     expect(announcement.scrollText).toBe('Urgent text');
+    expect(announcement.urgent).toBe(true);
+
+    const ordinary = buildImportedRecord('announcements', {
+      title: 'Ordinary',
+      description: 'Body',
+      label: 'Notice',
+      parts: [],
+      items: [],
+      scrollText: '',
+      urgent: false,
+    });
+    expect(ordinary.urgent).toBe(false);
 
     const choir = buildImportedRecord('choir', {
       title: 'Choir',

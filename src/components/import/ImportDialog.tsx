@@ -15,7 +15,7 @@ import {
   type PrayerImportDraft,
 } from '../../lib/import/contentImport';
 import { parseHymnText } from '../../lib/import/contentImport';
-import { Button, Field, Input, Modal, Notice, Textarea } from '../ui';
+import { Button, Field, Input, Modal, Notice, Textarea, Toggle } from '../ui';
 
 interface ImportDialogProps<K extends ImportKind> {
   open: boolean;
@@ -367,17 +367,41 @@ function AnnouncementDraftFields({
           />
         </Field>
       </div>
-      <Field label="Announcement slides (separate each part with a blank line)">
+      <Field
+        label="Announcement slides (ordinary lines stay in one slide; separate explicit parts with a blank line)"
+        hint="Each paragraph separated by a blank line becomes a separate announcement slide. Ordinary line breaks stay within the same slide."
+      >
         <Textarea
           rows={5}
           value={draft.parts.length > 0 ? draft.parts.join('\n\n') : draft.description}
           aria-label="Imported announcement text"
           onChange={(e) => {
             const parts = splitParts(e.target.value);
-            onChange({ ...draft, parts, description: parts.join('\n') });
+            onChange({
+              ...draft,
+              parts: parts.length > 1 ? parts : [],
+              description: parts.join('\n'),
+            });
           }}
         />
       </Field>
+      <div className="row-wrap" style={{ alignItems: 'center' }}>
+        <span className="badge">
+          {Math.max(draft.parts.filter((part) => part.trim()).length, 1)} slide
+          {Math.max(draft.parts.filter((part) => part.trim()).length, 1) === 1 ? '' : 's'}
+        </span>
+        {draft.items.length > 0 && (
+          <span className="badge">
+            {draft.items.length} detail row{draft.items.length === 1 ? '' : 's'}
+          </span>
+        )}
+      </div>
+      <Toggle
+        checked={draft.urgent}
+        onChange={(urgent) => onChange({ ...draft, urgent })}
+        label="Urgent announcement"
+        description="Urgent announcements are included in the scrolling ticker using their scrolling text. Turn this off to import as an ordinary announcement."
+      />
       <Field label="Scrolling urgent text (optional)">
         <Input
           value={draft.scrollText}

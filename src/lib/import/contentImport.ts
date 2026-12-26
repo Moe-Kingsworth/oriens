@@ -32,6 +32,8 @@ export interface AnnouncementImportDraft {
   parts: string[];
   items: { label: string; description: string }[];
   scrollText: string;
+  /** Explicit urgent marker (never inferred from ordinary sentence text). */
+  urgent: boolean;
 }
 
 export interface HymnImportDraft {
@@ -457,47 +459,208 @@ export function parsePrayersImport(content: ImportFileContent): ParsedImport<'pr
 
 /* ---------------------------- Announcements parser ------------------------ */
 
+const ANNOUNCEMENT_PART_MARKER =
+  /^(?:part|slide)\s*(?:\d+\s*)?[:.\-–]\s*(.*)$|^(?:part|slide)\s+\d+\s*$/i;
+const ANNOUNCEMENT_SEPARATOR = /^-{3,}$|^\*{3,}$|^={3,}$/;
+const ANNOUNCEMENT_URGENT_MARKER = /^urgent(?:\s+announcement)?\s*[:.\-–]\s*(.*)$/i;
+const ANNOUNCEMENT_SCROLL_MARKER = /^scroll(?:ing)?\s+text\s*[:.\-–]\s*(.*)$/i;
+const ANNOUNCEMENT_META_LABEL = /^label\s*[:.\-–]\s*(.*)$/i;
+const ANNOUNCEMENT_META_TITLE = /^(?:title|announcement)\s*[:.\-–]\s*(.*)$/i;
+
+function isUrgentFlagValue(value: string): boolean | null {
+  const normalised = value.trim().toLowerCase();
+  if (['yes', 'true', 'on', 'urgent', '1'].includes(normalised)) return true;
+  if (['no', 'false', 'off', '0'].includes(normalised)) return false;
+  return null;
+}
+
 export function parseAnnouncementsImport(
   content: ImportFileContent,
 ): ParsedImport<'announcements'> {
   const lines = normalise(content.lines);
   const drafts: AnnouncementImportDraft[] = [];
   const warnings: string[] = [];
-  const blocks = splitBlocks(lines);
-  for (const block of blocks) {
-    let label = 'Announcement';
-    let heading = cleanLine(block[0] ?? '');
-    if (heading.includes('|')) {
-      const [left, ...rest] = heading.split('|');
-      label = left.trim() || label;
-      heading = rest.join('|').trim();
-    }
-    const bodyLines = block.slice(1);
-    let scrollText = '';
-    const items: { label: string; description: string }[] = [];
-    const bodyParts: string[] = [];
-    for (const rawLine of bodyLines) {
-      const line = cleanLine(rawLine).replace(/^[-•*▪●]\s*/, '');
-      if (!line) continue;
-      if (/^(scroll(ing)?\s+text|urgent)\s*[:.-]\s*/i.test(line)) {
-        scrollText = line.replace(/^(scroll(ing)?\s+text|urgent)\s*[:.-]\s*/i, '').trim();
-        continue;
-      }
-      const pipe = line.indexOf('|');
-      if (pipe > 0) {
-        items.push({ label: line.slice(0, pipe).trim(), description: line.slice(pipe + 1).trim() });
-      } else {
-        bodyParts.push(line);
-      }
+  const emptyDraft = (): AnnouncementImportDraft => ({
+    title: '',
+    description: '',
+    label: 'Announcement',
+    parts: [],
+    items: [],
+    scrollText: '',
+    urgent: false,
+  });
+  const state: {
+    draft: AnnouncementImportDraft;
+    started: boolean;
+    activePart: number;
+    lastWasBlank: boolean;
+  } = { draft: emptyDraft(), started: false, activePart: -1, lastWasBlank: false };
+  const hasContent = (draft: AnnouncementImportDraft) =>
+    Boolean(draft.title.trim()) ||
+    Boolean(draft.description.trim()) ||
+    draft.parts.some((part) => part.trim()) ||
+    draft.items.length > 0 ||
+    Boolean(draft.scrollText.trim()) ||
+    draft.urgent;
+  const flush = () => {
+    const draft = state.draft;
+    if (!hasContent(draft)) {
+      state.draft = emptyDraft();
+      state.started = false;
+      state.activePart = -1;
+      state.lastWasBlank = false;
+      return;
     }
     drafts.push({
-      title: heading || `Announcement ${drafts.length + 1}`,
-      description: bodyParts.join('\n'),
-      label,
-      parts: bodyParts,
-      items,
-      scrollText,
+      ...draft,
+      title: draft.title.trim() || `Announcement ${drafts.length + 1}`,
+      label: draft.label.trim() || 'Announcement',
+      description: draft.description.trim(),
+      parts: draft.parts.map((part) => part.trim()).filter(Boolean),
+      scrollText: draft.scrollText.trim(),
+      items: draft.items.map((item) => ({ ...item })),
     });
+    state.draft = emptyDraft();
+    state.started = false;
+    state.activePart = -1;
+    state.lastWasBlank = false;
+  };
+  const ensure = () => state.draft;
+  const appendParagraphBreak = () => {
+    const draft = state.draft;
+    if (!state.started || state.lastWasBlank) return;
+    if (state.activePart >= 0 && state.activePart < draft.parts.length) {
+      draft.parts[state.activePart] = `${draft.parts[state.activePart]}\n`;
+    } else if (draft.description) {
+      draft.description = `${draft.description}\n`;
+    }
+    state.lastWasBlank = true;
+  };
+  const appendBody = (line: string) => {
+    const draft = ensure();
+    if (state.activePart >= 0 && state.activePart < draft.parts.length) {
+      const current = draft.parts[state.activePart];
+      draft.parts[state.activePart] = current ? `${current}\n${line}` : line;
+    } else {
+      draft.description = draft.description ? `${draft.description}\n${line}` : line;
+    }
+    state.lastWasBlank = false;
+  };
+  const startPart = (firstLine: string) => {
+    const draft = ensure();
+    if (draft.parts.length === 0 && draft.description.trim()) {
+      draft.parts.push(draft.description.trim());
+      draft.description = '';
+    }
+    draft.parts.push(firstLine);
+    state.activePart = draft.parts.length - 1;
+    state.started = true;
+    state.lastWasBlank = false;
+  };
+  const appendScroll = (value: string) => {
+    const text = value.trim();
+    if (!text) return;
+    const draft = ensure();
+    draft.scrollText = draft.scrollText ? `${draft.scrollText} ${text}` : text;
+    state.started = true;
+  };
+
+  for (const raw of lines) {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      appendParagraphBreak();
+      continue;
+    }
+    if (ANNOUNCEMENT_SEPARATOR.test(trimmed)) {
+      if (state.started && hasContent(state.draft)) {
+        startPart('');
+      }
+      continue;
+    }
+    const urgentMatch = trimmed.match(ANNOUNCEMENT_URGENT_MARKER);
+    if (urgentMatch) {
+      const value = urgentMatch[1].trim();
+      const flag = isUrgentFlagValue(value);
+      const draft = ensure();
+      if (flag !== null) {
+        draft.urgent = flag;
+      } else {
+        draft.urgent = true;
+        if (value) appendScroll(value);
+      }
+      state.started = true;
+      continue;
+    }
+    if (/^urgent$/i.test(trimmed)) {
+      ensure().urgent = true;
+      state.started = true;
+      continue;
+    }
+    const scrollMatch = trimmed.match(ANNOUNCEMENT_SCROLL_MARKER);
+    if (scrollMatch) {
+      appendScroll(scrollMatch[1]);
+      continue;
+    }
+    const labelMatch = trimmed.match(ANNOUNCEMENT_META_LABEL);
+    if (labelMatch && !state.started) {
+      ensure().label = labelMatch[1].trim() || 'Announcement';
+      state.started = true;
+      continue;
+    }
+    const titleMatch = trimmed.match(ANNOUNCEMENT_META_TITLE);
+    if (titleMatch) {
+      if (state.started && hasContent(state.draft)) flush();
+      ensure().title = titleMatch[1].trim();
+      state.started = true;
+      continue;
+    }
+    const partMatch = trimmed.match(ANNOUNCEMENT_PART_MARKER);
+    if (partMatch) {
+      startPart((partMatch[1] ?? '').trim());
+      continue;
+    }
+    if (!state.started) {
+      if (trimmed.includes('|')) {
+        const [left, ...rest] = trimmed.split('|');
+        ensure().label = left.trim() || 'Announcement';
+        ensure().title = rest.join('|').trim();
+      } else {
+        ensure().title = trimmed;
+      }
+      state.started = true;
+      continue;
+    }
+    const cleaned = trimmed.replace(/^[-•*▪●]\s*/, '');
+    if (!cleaned) continue;
+    const pipe = cleaned.indexOf('|');
+    if (pipe > 0) {
+      const itemLabel = cleaned.slice(0, pipe).trim();
+      const itemDescription = cleaned.slice(pipe + 1).trim();
+      if (itemLabel && itemDescription) {
+        ensure().items.push({ label: itemLabel, description: itemDescription });
+        state.lastWasBlank = false;
+        continue;
+      }
+    }
+    appendBody(cleaned);
+  }
+  flush();
+
+  // Normalise parts: multi-part announcements keep explicit parts; a single
+  // explicit part is folded into ordinary body text (no part indicator).
+  for (const draft of drafts) {
+    const parts = draft.parts.map((part) => part.trim()).filter(Boolean);
+    if (parts.length > 1) {
+      draft.parts = parts;
+      draft.description = parts.join('\n');
+    } else if (parts.length === 1) {
+      draft.parts = [];
+      draft.description = draft.description.trim()
+        ? `${parts[0]}\n${draft.description.trim()}`
+        : parts[0];
+    } else {
+      draft.parts = [];
+    }
   }
   if (drafts.length === 0) warnings.push('No announcement content was found in the file.');
   return { fileName: content.name, drafts, warnings, conflicts: [] };
@@ -601,6 +764,9 @@ export function parseChoirImport(content: ImportFileContent): ParsedImport<'choi
   const rawLines = normalise(content.lines);
   const warnings: string[] = [];
   // Preserve every non-empty line exactly as written (each line is a unit).
+  // The first line is never guessed to be a title: only an explicit marker
+  // (e.g. "Title: …" or "Choir: …") is treated as the title. Otherwise the
+  // filename provides the title and every lyric line is kept.
   const nonEmpty = rawLines
     .map((line, index) => ({ line: line.trim(), index }))
     .filter((entry) => entry.line.length > 0);
@@ -608,27 +774,16 @@ export function parseChoirImport(content: ImportFileContent): ParsedImport<'choi
   let start = 0;
   if (nonEmpty.length > 0) {
     const first = nonEmpty[0];
-    const labelled = first.line.match(/^(title|song|hymn)\s*[:.-]\s*(.*)$/i);
-    const next = rawLines[first.index + 1];
-    const titleLike =
-      nonEmpty.length === 1 ||
-      !next?.trim() ||
-      (!/[.,!?;:]/.test(first.line) && first.line.split(/\s+/).length <= 8);
+    const labelled = first.line.match(/^(title|choir|song|hymn)\s*[:.-]\s*(.*)$/i);
     if (labelled) {
       title = labelled[2].trim() || title;
       start = first.index + 1;
-    } else if (titleLike) {
-      title = first.line;
-      start = first.index + 1;
     }
   }
-  let lines = rawLines
+  const lines = rawLines
     .slice(start)
     .map((line) => line.trim())
     .filter(Boolean);
-  if (lines.length === 0) {
-    lines = nonEmpty.slice(start === 0 ? 0 : 1).map((entry) => entry.line);
-  }
   if (lines.length === 0) warnings.push('No lyric lines were found in the file.');
   return {
     fileName: content.name,
@@ -738,7 +893,7 @@ export function buildImportedRecord(
         scrollText: d.scrollText.trim() || undefined,
         date: '',
         expiryDate: '',
-        urgent: false,
+        urgent: d.urgent,
       };
     }
     case 'hymns': {
@@ -825,7 +980,7 @@ export function describeImportDraft(kind: ImportKind, draft: ImportDraftMap[Impo
   if (kind === 'announcements') {
     const d = draft as AnnouncementImportDraft;
     const count = Math.max(d.parts.filter((p) => p.trim()).length, 1);
-    return `${count} slide${count === 1 ? '' : 's'}`;
+    return `${count} slide${count === 1 ? '' : 's'}${d.urgent ? ' · Urgent' : ''}`;
   }
   if (kind === 'hymns') {
     const d = draft as HymnImportDraft;
