@@ -96,36 +96,73 @@ items directly to Live; take approved content Live with OBS Studio's Studio Mode
   without importing anything. Imported translations can be exported or removed; bundled ones are
   read-only.
 
-## Hymns & choir ministration
+## Hymns & Songs
 
 - Search or filter by collection; select a hymn to edit its title, author, composer, collection,
-  tags, verses and optional refrain.
-- Tick the verses to include, whether to include the refrain after each verse, and whether to
-  include a title slide showing credits. Long verses split across slides automatically.
-- Click **Present selected** to prepare it in OBS Preview.
+  tags, verses and optional refrain, and structured lyric sections (**Verse 1**, **Chorus**,
+  **Refrain**, **Bridge** …) kept in the exact order written.
+- Tick the verses/sections to include, whether to include the refrain, and whether to include a
+  title slide showing credits. Long verses split across slides automatically.
+- Click **Present selected** or a slide preview to prepare it in OBS Preview. Selecting a hymn or
+  navigating its lyric sections updates OBS Studio Preview only — OBS Studio's own Studio Mode
+  transition controls when it goes Live.
+- Multi-part hymns show an outlined **part indicator** (e.g. `3/6`) at the bottom-right of the
+  audience presentation; single-part hymns do not. Navigation is always operator-controlled — there
+  is no automatic progression.
 - To prepare a worship or choir session, tick hymns in the library list to build a **worship /
-  choir set**, then **Present set** or **Save as presentation**.
-- Use **Import** and **Export** for hymn collection JSON files. Only add lyrics you are licensed
-  to use.
+  choir set**, then **Preview set** or **Save as presentation**.
+- Use **Import JSON** / **Export** for hymn collection JSON files, or **Import (.docx / .txt)** to
+  import a Word or text file with lyric section labels. Only add lyrics you are licensed to use.
 
-## Prayer points & intercessions
+## Choir Lyrics
 
-Five default categories are provided: **Intercession 1** to **Intercession 5**. Rename any
-category to fit your service (no weekday names are assumed). Add prayer points with a title,
-description/prayer guide, Bible reference and scripture text. Use **Present** to prepare a point
-in OBS Preview (long descriptions and scriptures split into multiple slides automatically);
-**Save & present** in the editor does both at once. Use the calendar button to add a point to the
-active programme.
+Choir Lyrics is a dedicated manual line-by-line presentation workspace, separate from Hymns &
+Songs. It is intended for choir operators displaying lyrics during a performance.
 
-## Announcements & ticker
+- Create a choir lyric set with a title and one lyric line per row (or import a .docx/.txt file;
+  every line break becomes a separate presentation line).
+- Selecting a set prepares the first line in OBS Studio Preview. Use **Previous line** and
+  **Next line** to move one line at a time; only the currently selected line is displayed in the
+  audience output.
+- There is no automatic progression, no scrolling ticker, no auto-cycling animation and no
+  part-number indicator. The operator decides when to advance. Editing lyrics does not trigger an
+  OBS transition and never modifies Program.
+- Supports the shared **Fullscreen** and **Lower Third** presentation modes through the Preview
+  panel format switch.
 
-- Create announcements with a title, description, date, optional expiry date and optional image.
-  Mark an announcement **Urgent** to include it in the ticker.
-- **Present announcement** prepares it in OBS Preview; **Add to programme** adds it to the active
-  programme.
-- **Scrolling announcement ticker** is independent of the current slide. Enable it, write custom
-  text, choose whether to include urgent announcements, and style its speed, font size, colours,
-  opacity and position. Changes appear on the output immediately without interrupting the slide.
+## Prayers
+
+- Create and manage prayer items with a title, prayer text, optional explicit **prayer parts**
+  (separate parts with a blank line), scripture reference and Bible text. Edit existing prayers,
+  duplicate, reorder, search, delete and preserve all records.
+- Selecting a prayer prepares it in OBS Studio Preview; **Save & preview** in the editor does both
+  at once. Long or multi-part prayers split into slides automatically when no explicit parts are
+  given.
+- Multi-part prayers show an outlined **part indicator** (e.g. `1/4`, `2/4`, `3/4`, `4/4`) at the
+  bottom-right of the audience presentation. Single-part prayers show no indicator.
+- When a prayer is prepared, the Selected prayer card shows the current part and **Previous part**
+  / **Next part** controls. Navigation always updates OBS Studio Preview only; there is no
+  automatic progression and no Send to Live control.
+- Supports **Fullscreen** and **Lower Third** modes; use **Add to programme** to include a prayer
+  in the active service programme. **Import (.docx / .txt)** is available for prayer documents.
+
+## Announcements & urgent scrolling text
+
+- Create announcements with a title, description, date, optional expiry date, image, optional
+  explicit **parts** (each part is its own slide) and optional **urgent scrolling text**.
+- Selecting an announcement prepares it in OBS Studio Preview; navigating its parts updates OBS
+  Preview only. Multi-part announcements show an outlined part indicator (e.g. `2/5`) at the
+  bottom-right; single-slide announcements do not.
+- **Urgent Announcement** and **Scrolling Text** are integrated: an urgent announcement's scrolling
+  text feeds the ticker and can be prepared directly with **Urgent scrolling preview**. Scrolling
+  text is not a disconnected standalone feature and never triggers an OBS transition or modifies
+  Program.
+- The independent ticker also supports custom text, choosing whether to include urgent
+  announcements, and styling its speed, font size, colours, opacity and position in
+  **Settings → Lower 3rd & ticker**. Changes appear in Preview without interrupting the slide.
+- Use **Add to programme** to add an announcement to the active programme, and
+  **Import (.docx / .txt)** to import announcements preserving parts, detail rows and scrolling
+  text.
 
 ## Speakers & lower thirds
 
@@ -155,20 +192,32 @@ the production panel:
   resolution. All sizing persists across reloads and is independent of the Bible, Prayers,
   Announcements, Hymns, Notes and Testimony settings.
 
-## Sermon notes
+## Notes
 
-Create a sermon with title, speaker and date, then add sections. Each section has a heading, notes
-and optional Bible references. Notes support lightweight formatting:
+Notes is the consolidated home for general service notes and Sermon Notes functionality. Each
+note contains **exactly four content sections**:
 
-- `**bold**`, `*italic*`
-- `# Heading` / `## Heading`
-- `- bullet`
-- Bible references typed in the text (e.g. `John 3:16`, `Romans 8:28-30`) are detected and shown in
-  the configured scripture reference colour.
+1. **Heading** — the note heading.
+2. **Notes** — the note body text.
+3. **Scriptural References** — one or more scripture references shown in their own section.
+4. **Independent styles** — Heading, Notes and Scriptural References each have independent
+   typography, colour and alignment controls in **Settings → Notes → Notes section styles**.
+   Changing one section never alters the other two.
 
-Choose which sections to present (and whether to include the sermon title slide). Long sections
-split across multiple slides with formatting preserved. **Add to programme** inserts the sermon
-into the active programme.
+Selecting a note prepares it in OBS Studio Preview; editing refreshes Preview and OBS Preview
+without ever modifying Program. Notes support **Lower Third** (default) and **Fullscreen** modes
+via the Preview format switch. Use **Import (.docx / .txt)** to import notes preserving heading,
+notes and references.
+
+### Sermon notes (consolidated into Notes)
+
+The **Sermon notes** tab inside Notes provides the full Sermon Notes workflow: create a sermon
+with title, speaker and date, add sections with headings, formatted notes and Bible references,
+choose which sections to present, prepare them in OBS Preview and add them to the active
+programme. Formatting supports `**bold**`, `*italic*`, `# Heading` and `- bullet`; Bible
+references typed in the text are detected and shown in the configured reference colour. Existing
+Sermon records are preserved, and the standalone **Sermon Notes** navigation item remains available
+during Phase 2.
 
 ## Testimony
 
@@ -221,12 +270,13 @@ slide editors and theme backgrounds.
 - **Pastor Card** — complete sizing and appearance for the Pastor Name, Title & Image lower third
   (overall scale, width/height, maximums, aspect lock, positioning, padding/spacing, image and text
   controls) with an immediate live visual preview at the configured canvas resolution.
-- **Bible / Prayers / Announcements / Hymns / Notes / Testimony** — independent presentation
-  appearance for each feature: typography, background (broadcast graphic, solid colour, gradient,
-  uploaded image or video with opacity, blur, scaling, positioning, overlay and video controls),
-  layout and positioning, reference highlight styles (Bible and Prayers — the reference is always
-  bold), the outlined bottom-right slide number (Announcements, Hymns, Notes and Testimony), and
-  the Notes lower-third layout.
+- **Bible / Prayers / Announcements / Hymns / Notes / Testimony / Choir Lyrics** — independent
+  presentation appearance for each feature: typography, background (broadcast graphic, solid
+  colour, gradient, uploaded image or video with opacity, blur, scaling, positioning, overlay and
+  video controls), layout and positioning, reference highlight styles (Bible and Prayers — the
+  reference is always bold), the outlined bottom-right slide number (Announcements, Hymns, Notes
+  and Testimony), the Notes lower-third layout and the Notes section styles (Heading, Notes,
+  Scriptural References).
 - **Animations** — per-feature fade, slide, zoom, dissolve or none, with duration, direction,
   easing and whether the animation applies to every slide or only when presentation content
   changes.
@@ -249,3 +299,6 @@ sample slide using the current theme.
   saved media and translations.
 - Hymn collections have their own import/export on the Hymns page; Bible translations can be
   exported on the Bible page; announcements can be exported as JSON on the Announcements page.
+- Word (.docx) and text (.txt) import is available on Notes, Prayers, Announcements, Hymns and
+  Choir Lyrics. Imported content is previewed and editable before saving; existing records are
+  never overwritten and conflicts are reported.

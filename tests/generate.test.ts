@@ -330,3 +330,87 @@ describe('createSlide', () => {
     expect(createSlide('content').id).not.toBe(createSlide('content').id);
   });
 });
+
+describe('Phase 2 part indicators', () => {
+  it('adds part numbers for explicit multi-part prayers and none for single-part prayers', async () => {
+    const { prayerToFeatureSlides } = await import('../src/lib/slides/features');
+    const base = {
+      id: 'p1',
+      title: 'Prayer',
+      text: 'Text',
+      reference: 'John 14:27',
+      scriptureText: 'Peace I leave with you.',
+      createdAt: '',
+      updatedAt: '',
+    };
+    const multi = prayerToFeatureSlides({ ...base, parts: ['Part one', 'Part two', 'Part three'] });
+    expect(multi).toHaveLength(3);
+    expect(multi.map((s) => s.part)).toEqual([
+      { index: 1, total: 3 },
+      { index: 2, total: 3 },
+      { index: 3, total: 3 },
+    ]);
+    const single = prayerToFeatureSlides({ ...base, parts: [] });
+    expect(single).toHaveLength(1);
+    expect(single[0].part).toBeUndefined();
+  });
+
+  it('adds part numbers for multi-part announcements only', async () => {
+    const { announcementsToFeatureSlides } = await import('../src/lib/slides/features');
+    const base: Announcement = {
+      id: 'a1',
+      title: 'Notice',
+      description: 'Body',
+      date: '',
+      expiryDate: '',
+      urgent: false,
+      createdAt: '',
+      updatedAt: '',
+    };
+    const multi = announcementsToFeatureSlides([
+      { ...base, parts: ['First part', 'Second part', 'Third part'] },
+    ]);
+    expect(multi.map((s) => s.part)).toEqual([
+      { index: 1, total: 3 },
+      { index: 2, total: 3 },
+      { index: 3, total: 3 },
+    ]);
+    const single = announcementsToFeatureSlides([base]);
+    expect(single).toHaveLength(1);
+    expect(single[0].part).toBeUndefined();
+  });
+
+  it('keeps structured hymn sections in written order with part numbers', async () => {
+    const { hymnToFeatureSlides } = await import('../src/lib/slides/features');
+    const structured: Hymn = {
+      ...hymn,
+      sections: [
+        { id: 's1', label: 'Verse 1', text: 'First verse line' },
+        { id: 's2', label: 'Chorus', text: 'Chorus line' },
+        { id: 's3', label: 'Verse 2', text: 'Second verse line' },
+        { id: 's4', label: 'Bridge', text: 'Bridge line' },
+      ],
+    };
+    const slides = hymnToFeatureSlides(structured, { includeTitleSlide: false });
+    expect(slides.map((s) => s.footer)).toEqual(['Verse 1', 'Chorus', 'Verse 2', 'Bridge']);
+    expect(slides.map((s) => s.part)).toEqual([
+      { index: 1, total: 4 },
+      { index: 2, total: 4 },
+      { index: 3, total: 4 },
+      { index: 4, total: 4 },
+    ]);
+  });
+
+  it('never adds part numbers to choir lyrics lines', async () => {
+    const { choirLyricsToSlides } = await import('../src/lib/slides/features');
+    const slides = choirLyricsToSlides({
+      id: 'c1',
+      title: 'Choir',
+      lines: ['Line one', 'Line two', 'Line three'],
+      createdAt: '',
+      updatedAt: '',
+    });
+    expect(slides.map((s) => s.body)).toEqual(['Line one', 'Line two', 'Line three']);
+    expect(slides.every((s) => s.part === undefined)).toBe(true);
+  });
+});

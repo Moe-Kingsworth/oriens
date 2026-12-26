@@ -1,5 +1,12 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import type { AnnouncementItem, FeatureKey, FeatureStyleSettings, Slide } from '../../types';
+import type {
+  AnnouncementItem,
+  FeatureKey,
+  FeatureStyleSettings,
+  NoteSectionStyle,
+  Slide,
+} from '../../types';
+import { defaultNoteSectionStyles } from '../../lib/features';
 import { hexToRgba } from '../../lib/color';
 import { cx } from '../../lib/cx';
 import { FeatureBackground } from './FeatureBackground';
@@ -12,6 +19,7 @@ const BASE_FONT_BY_FEATURE: Record<FeatureKey, number> = {
   hymns: 62,
   notes: 46,
   testimony: 60,
+  choir: 64,
 };
 
 export interface FeatureSlideProps {
@@ -79,6 +87,7 @@ function broadcastVariantFor(slide: Slide, feature: FeatureKey): number {
   if (feature === 'bible') return 4;
   if (feature === 'notes') return 2;
   if (feature === 'testimony') return 3;
+  if (feature === 'choir') return 4;
   return 2;
 }
 
@@ -252,12 +261,44 @@ function BibleBody({ slide, style }: { slide: Slide; style: FeatureStyleSettings
   );
 }
 
-function NotesBody({ slide }: { slide: Slide }) {
+function noteSectionCss(style: NoteSectionStyle, multiplier = 1): CSSProperties {
+  return {
+    fontFamily: style.fontFamily,
+    fontSize: `${style.fontSize * multiplier}px`,
+    fontWeight: style.fontWeight,
+    lineHeight: style.lineHeight,
+    letterSpacing: `${style.letterSpacing}em`,
+    textAlign: style.textAlign,
+    color: style.textColor,
+    textTransform: style.textTransform,
+  };
+}
+
+export function NotesBody({ slide, style }: { slide: Slide; style: FeatureStyleSettings }) {
+  const sections = style.noteSections ?? defaultNoteSectionStyles();
+  const references = slide.references ?? [];
   return (
     <div className="ref-note">
       {slide.kicker && <span className="ref-lb">{slide.kicker}</span>}
-      {slide.title && <h2 className="ref-h2">{parseEmphasis(slide.title)}</h2>}
-      {slide.body && <p className="ref-p ref-note-text">{slide.body}</p>}
+      {slide.title && (
+        <h2 className="ref-h2 ref-note-heading" style={noteSectionCss(sections.heading)}>
+          {parseEmphasis(slide.title)}
+        </h2>
+      )}
+      {slide.body && (
+        <p className="ref-p ref-note-text" style={noteSectionCss(sections.notes)}>
+          {slide.body}
+        </p>
+      )}
+      {references.length > 0 && (
+        <div className="ref-note-references" style={noteSectionCss(sections.references)}>
+          {references.map((reference, index) => (
+            <span key={index} className="ref-note-reference" style={{ fontWeight: 700 }}>
+              {reference}
+            </span>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -282,6 +323,15 @@ function TestimonyBody({ slide, style }: { slide: Slide; style: FeatureStyleSett
         <ReferenceBadge text={slide.reference} style={style} className="ref-testimony-reference" />
       )}
       {slide.footer && <div className="ref-bible-footer">{slide.footer}</div>}
+    </div>
+  );
+}
+
+function ChoirBody({ slide }: { slide: Slide }) {
+  return (
+    <div className="ref-choir">
+      {slide.title && <h2 className="ref-choir-title">{parseEmphasis(slide.title)}</h2>}
+      {slide.body && <p className="ref-choir-line">{slide.body}</p>}
     </div>
   );
 }
@@ -317,7 +367,10 @@ export function FeatureSlide({
   const vertical = style.contentVertical;
   const baseFont = BASE_FONT_BY_FEATURE[feature] ?? 62;
   const scale = style.fontSize / baseFont;
-  const showNumber = style.slideNumberEnabled && Boolean(slide.slideNumber);
+  const showPartIndicator =
+    Boolean(slide.part) &&
+    (feature === 'prayers' || feature === 'announcements' || feature === 'hymns');
+  const showNumber = style.slideNumberEnabled && Boolean(slide.slideNumber) && !showPartIndicator;
   const animation = slide.animation ?? style.animation;
   const animationAttr = disableAnimation || animation.type === 'none' ? 'none' : animation.type;
 
@@ -421,14 +474,24 @@ export function FeatureSlide({
         </div>
       )}
 
+      {showPartIndicator && slide.part && (
+        <span
+          className="part-indicator"
+          aria-label={`Part ${slide.part.index} of ${slide.part.total}`}
+        >
+          {slide.part.index}/{slide.part.total}
+        </span>
+      )}
+
       <div className="feature-content" style={contentStyle}>
         <div className="feature-inner" style={innerStyle}>
           {feature === 'announcements' && <AnnouncementBody slide={slide} style={style} />}
           {feature === 'hymns' && <HymnBody slide={slide} style={style} />}
           {feature === 'prayers' && <PrayerBody slide={slide} style={style} />}
           {feature === 'bible' && <BibleBody slide={slide} style={style} />}
-          {feature === 'notes' && <NotesBody slide={slide} />}
+          {feature === 'notes' && <NotesBody slide={slide} style={style} />}
           {feature === 'testimony' && <TestimonyBody slide={slide} style={style} />}
+          {feature === 'choir' && <ChoirBody slide={slide} />}
         </div>
       </div>
     </div>

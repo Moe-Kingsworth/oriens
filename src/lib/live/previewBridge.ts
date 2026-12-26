@@ -15,6 +15,7 @@ const ROUTE_FEATURE: Record<string, string> = {
   '/prayer': 'prayers',
   '/announcements': 'announcements',
   '/hymns': 'hymns',
+  '/choir-lyrics': 'choir',
   '/notes': 'notes',
   '/testimonies': 'testimony',
 };

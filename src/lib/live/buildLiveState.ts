@@ -42,6 +42,11 @@ export function computeTickerText(
     for (const ann of announcements) {
       if (!ann.urgent) continue;
       if (ann.expiryDate && ann.expiryDate < today) continue;
+      const scrollText = (ann.scrollText ?? '').trim();
+      if (scrollText) {
+        parts.push(scrollText);
+        continue;
+      }
       const title = ann.title.trim();
       const description = ann.description.trim();
       if (!title && !description) continue;
@@ -76,6 +81,13 @@ export function buildLiveState(input: LiveComputationInput): LiveState {
     const bgId = input.slide?.featureStyle?.backgroundMediaId;
     if (bgId) wanted.add(bgId);
     if (lowerThird.visible && lowerThird.photoMediaId) wanted.add(lowerThird.photoMediaId);
+    const featureSlide = lowerThird.featureSlide?.slide;
+    if (lowerThird.visible && featureSlide) {
+      if (featureSlide.mediaId) wanted.add(featureSlide.mediaId);
+      if (featureSlide.backgroundMediaId) wanted.add(featureSlide.backgroundMediaId);
+      const fsBg = featureSlide.featureStyle?.backgroundMediaId;
+      if (fsBg) wanted.add(fsBg);
+    }
     const noteBg = lowerThird.noteStyle?.backgroundMediaId;
     if (lowerThird.visible && noteBg) wanted.add(noteBg);
     const bibleBg = lowerThird.bible?.settings.backgroundMediaId;
@@ -120,6 +132,13 @@ export function collectLiveMediaIds(state: LiveState): string[] {
     ids.add(state.slide.featureStyle.backgroundMediaId);
   if (state.lowerThird.visible && state.lowerThird.photoMediaId)
     ids.add(state.lowerThird.photoMediaId);
+  const featureSlide = state.lowerThird.featureSlide?.slide;
+  if (state.lowerThird.visible && featureSlide) {
+    if (featureSlide.mediaId) ids.add(featureSlide.mediaId);
+    if (featureSlide.backgroundMediaId) ids.add(featureSlide.backgroundMediaId);
+    if (featureSlide.featureStyle?.backgroundMediaId)
+      ids.add(featureSlide.featureStyle.backgroundMediaId);
+  }
   if (state.lowerThird.visible && state.lowerThird.noteStyle?.backgroundMediaId)
     ids.add(state.lowerThird.noteStyle.backgroundMediaId);
   if (state.lowerThird.visible && state.lowerThird.bible?.settings.backgroundMediaId)

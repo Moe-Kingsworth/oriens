@@ -6,6 +6,7 @@ import type {
   BibleLowerThirdSettings,
   BiblePresentationSettings,
   BibleTranslation,
+  ChoirLyrics,
   DisplaySettings,
   FeatureKey,
   FeatureStyleSettings,
@@ -90,6 +91,14 @@ export interface AppStore {
   addHymn: (input: Partial<Hymn> & { title: string }) => Hymn;
   updateHymn: (id: string, patch: Partial<Hymn>) => void;
   deleteHymn: (id: string) => void;
+  duplicateHymn: (id: string) => Hymn | null;
+  moveHymn: (id: string, direction: -1 | 1) => void;
+
+  addChoirLyrics: (input: Partial<ChoirLyrics> & { title: string }) => ChoirLyrics;
+  updateChoirLyrics: (id: string, patch: Partial<ChoirLyrics>) => void;
+  deleteChoirLyrics: (id: string) => void;
+  duplicateChoirLyrics: (id: string) => ChoirLyrics | null;
+  moveChoirLyrics: (id: string, direction: -1 | 1) => void;
 
   addPrayerCategory: (name: string) => PrayerCategory;
   renamePrayerCategory: (id: string, name: string) => void;
@@ -473,6 +482,7 @@ export const useAppStore = create<AppStore>((set) => ({
       id: newId('prayer'),
       title: input.title.trim() || 'Untitled Prayer',
       text: input.text ?? '',
+      parts: input.parts ? [...input.parts] : undefined,
       reference: input.reference ?? '',
       scriptureText: input.scriptureText ?? '',
       createdAt: nowIso(),
@@ -497,6 +507,7 @@ export const useAppStore = create<AppStore>((set) => ({
       ...source,
       id: newId('prayer'),
       title: `${source.title} copy`,
+      parts: source.parts ? [...source.parts] : undefined,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -525,6 +536,7 @@ export const useAppStore = create<AppStore>((set) => ({
       id: newId('note'),
       heading: input.heading.trim() || 'Untitled Note',
       text: input.text ?? '',
+      references: input.references ? [...input.references] : undefined,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -547,6 +559,7 @@ export const useAppStore = create<AppStore>((set) => ({
       ...source,
       id: newId('note'),
       heading: `${source.heading} copy`,
+      references: source.references ? [...source.references] : undefined,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
@@ -578,6 +591,7 @@ export const useAppStore = create<AppStore>((set) => ({
       composer: input.composer ?? '',
       verses: input.verses ?? [],
       refrain: input.refrain ?? '',
+      sections: input.sections ? input.sections.map((s) => ({ ...s })) : undefined,
       tags: input.tags ?? [],
       collection: input.collection ?? '',
       createdAt: input.createdAt,
@@ -594,6 +608,94 @@ export const useAppStore = create<AppStore>((set) => ({
     })),
 
   deleteHymn: (id) => mutate((d) => ({ ...d, hymns: d.hymns.filter((h) => h.id !== id) })),
+
+  duplicateHymn: (id) => {
+    const source = useAppStore.getState().data.hymns.find((h) => h.id === id);
+    if (!source) return null;
+    const copy: Hymn = {
+      ...source,
+      id: newId('hymn'),
+      title: `${source.title} copy`,
+      verses: [...source.verses],
+      sections: source.sections
+        ? source.sections.map((section) => ({ ...section, id: newId('sec') }))
+        : undefined,
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => {
+      const index = d.hymns.findIndex((h) => h.id === id);
+      const hymns = [...d.hymns];
+      hymns.splice(index + 1, 0, copy);
+      return { ...d, hymns };
+    });
+    return copy;
+  },
+
+  moveHymn: (id, direction) =>
+    mutate((d) => {
+      const index = d.hymns.findIndex((h) => h.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= d.hymns.length) return d;
+      const hymns = [...d.hymns];
+      const [moved] = hymns.splice(index, 1);
+      hymns.splice(target, 0, moved);
+      return { ...d, hymns };
+    }),
+
+  addChoirLyrics: (input) => {
+    const item: ChoirLyrics = stamp({
+      id: newId('choir'),
+      title: input.title.trim() || 'Untitled Lyrics',
+      lines: input.lines ? [...input.lines] : [],
+      createdAt: input.createdAt,
+      updatedAt: input.updatedAt,
+    });
+    mutate((d) => ({ ...d, choirLyrics: [item, ...d.choirLyrics] }));
+    return item;
+  },
+
+  updateChoirLyrics: (id, patch) =>
+    mutate((d) => ({
+      ...d,
+      choirLyrics: d.choirLyrics.map((c) =>
+        c.id === id ? { ...c, ...patch, updatedAt: nowIso() } : c,
+      ),
+    })),
+
+  deleteChoirLyrics: (id) =>
+    mutate((d) => ({ ...d, choirLyrics: d.choirLyrics.filter((c) => c.id !== id) })),
+
+  duplicateChoirLyrics: (id) => {
+    const source = useAppStore.getState().data.choirLyrics.find((c) => c.id === id);
+    if (!source) return null;
+    const copy: ChoirLyrics = {
+      ...source,
+      id: newId('choir'),
+      title: `${source.title} copy`,
+      lines: [...source.lines],
+      createdAt: nowIso(),
+      updatedAt: nowIso(),
+    };
+    mutate((d) => {
+      const index = d.choirLyrics.findIndex((c) => c.id === id);
+      const choirLyrics = [...d.choirLyrics];
+      choirLyrics.splice(index + 1, 0, copy);
+      return { ...d, choirLyrics };
+    });
+    return copy;
+  },
+
+  moveChoirLyrics: (id, direction) =>
+    mutate((d) => {
+      const index = d.choirLyrics.findIndex((c) => c.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= d.choirLyrics.length) return d;
+      const choirLyrics = [...d.choirLyrics];
+      const [moved] = choirLyrics.splice(index, 1);
+      choirLyrics.splice(target, 0, moved);
+      return { ...d, choirLyrics };
+    }),
 
   addPrayerCategory: (name) => {
     const category: PrayerCategory = {
@@ -672,6 +774,8 @@ export const useAppStore = create<AppStore>((set) => ({
       slideType: input.slideType,
       bgVariant: input.bgVariant,
       items: input.items,
+      parts: input.parts ? [...input.parts] : undefined,
+      scrollText: typeof input.scrollText === 'string' ? input.scrollText : undefined,
       createdAt: input.createdAt,
       updatedAt: input.updatedAt,
     });
@@ -698,6 +802,7 @@ export const useAppStore = create<AppStore>((set) => ({
       id: newId('ann'),
       title: `${source.title} copy`,
       items: source.items ? source.items.map((item) => ({ ...item })) : undefined,
+      parts: source.parts ? [...source.parts] : undefined,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };

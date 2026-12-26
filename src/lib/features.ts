@@ -3,6 +3,9 @@ import type {
   AnimationType,
   FeatureKey,
   FeatureStyleSettings,
+  NoteSectionName,
+  NoteSectionStyle,
+  NoteSectionStyles,
   ReferenceHighlightStyle,
   StylePreset,
 } from '../types';
@@ -15,6 +18,7 @@ export const FEATURE_KEYS: FeatureKey[] = [
   'hymns',
   'notes',
   'testimony',
+  'choir',
 ];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
@@ -24,7 +28,76 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   hymns: 'Hymns',
   notes: 'Notes',
   testimony: 'Testimony',
+  choir: 'Choir Lyrics',
 };
+
+export const NOTE_SECTION_NAMES: NoteSectionName[] = ['heading', 'notes', 'references'];
+
+export const NOTE_SECTION_LABELS: Record<NoteSectionName, string> = {
+  heading: 'Heading',
+  notes: 'Notes',
+  references: 'Scriptural References',
+};
+
+/** Independent default styling for the Notes output sections. */
+export function defaultNoteSectionStyles(): NoteSectionStyles {
+  return {
+    heading: {
+      fontFamily: HEADING_FONT,
+      fontSize: 84,
+      fontWeight: 400,
+      lineHeight: 1.08,
+      letterSpacing: 0.02,
+      textAlign: 'left',
+      textColor: '#ffffff',
+      textTransform: 'none',
+    },
+    notes: {
+      fontFamily: BODY_FONT,
+      fontSize: 44,
+      fontWeight: 600,
+      lineHeight: 1.4,
+      letterSpacing: 0,
+      textAlign: 'left',
+      textColor: '#ffffff',
+      textTransform: 'none',
+    },
+    references: {
+      fontFamily: "'Space Mono', ui-monospace, monospace",
+      fontSize: 30,
+      fontWeight: 700,
+      lineHeight: 1.35,
+      letterSpacing: 0.04,
+      textAlign: 'left',
+      textColor: '#ffd24a',
+      textTransform: 'uppercase',
+    },
+  };
+}
+
+function normalizeNoteSectionStyle(raw: unknown, fallback: NoteSectionStyle): NoteSectionStyle {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Partial<NoteSectionStyle>;
+  return {
+    ...fallback,
+    ...input,
+    fontSize: clampNumber(input.fontSize, 12, 140, fallback.fontSize),
+    fontWeight: clampNumber(input.fontWeight, 100, 900, fallback.fontWeight),
+    lineHeight: clampNumber(input.lineHeight, 0.9, 2.6, fallback.lineHeight),
+    letterSpacing: clampNumber(input.letterSpacing, -0.1, 0.4, fallback.letterSpacing),
+  };
+}
+
+export function normalizeNoteSectionStyles(raw: unknown): NoteSectionStyles {
+  const fallback = defaultNoteSectionStyles();
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Partial<
+    Record<NoteSectionName, unknown>
+  >;
+  return {
+    heading: normalizeNoteSectionStyle(input.heading, fallback.heading),
+    notes: normalizeNoteSectionStyle(input.notes, fallback.notes),
+    references: normalizeNoteSectionStyle(input.references, fallback.references),
+  };
+}
 
 export const ANIMATION_OPTIONS: { value: AnimationType; label: string }[] = [
   { value: 'none', label: 'No animation' },
@@ -231,6 +304,12 @@ const FEATURE_DEFAULTS: Record<FeatureKey, Partial<FeatureStyleSettings>> = {
     slideNumberRight: 4,
     slideNumberBottom: -6,
   },
+  choir: {
+    textAlign: 'center',
+    contentHorizontal: 'center',
+    fontSize: 64,
+    lineHeight: 1.3,
+  },
 };
 
 export function makeFeatureStyle(
@@ -248,6 +327,9 @@ export function makeFeatureStyle(
     ...overrides,
     referenceFontWeight: 700,
     animation,
+    noteSections: normalizeNoteSectionStyles(
+      overrides.noteSections ?? (feature === 'notes' ? defaultNoteSectionStyles() : undefined),
+    ),
   };
 }
 
@@ -264,6 +346,7 @@ export function normalizeFeatureStyle(feature: FeatureKey, raw: unknown): Featur
     ...input,
     animation,
     referenceFontWeight: 700,
+    noteSections: normalizeNoteSectionStyles(input.noteSections),
   };
   merged.bibleShowBookName =
     typeof input.bibleShowBookName === 'boolean' ? input.bibleShowBookName : base.bibleShowBookName;
@@ -323,6 +406,7 @@ export function defaultFeatureStyles(): Record<FeatureKey, FeatureStyleSettings>
     hymns: makeFeatureStyle('hymns'),
     notes: makeFeatureStyle('notes'),
     testimony: makeFeatureStyle('testimony'),
+    choir: makeFeatureStyle('choir'),
   };
 }
 
@@ -335,6 +419,7 @@ export function normalizeFeatureStyles(raw: unknown): Record<FeatureKey, Feature
     hymns: normalizeFeatureStyle('hymns', input.hymns),
     notes: normalizeFeatureStyle('notes', input.notes),
     testimony: normalizeFeatureStyle('testimony', input.testimony),
+    choir: normalizeFeatureStyle('choir', input.choir),
   };
 }
 

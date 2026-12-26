@@ -1,6 +1,13 @@
 import { useRef, useState } from 'react';
-import type { FeatureKey } from '../../types';
-import { REFERENCE_HIGHLIGHT_OPTIONS, makeFeatureStyle } from '../../lib/features';
+import type { FeatureKey, NoteSectionName, NoteSectionStyle } from '../../types';
+import {
+  FEATURE_LABELS,
+  NOTE_SECTION_LABELS,
+  NOTE_SECTION_NAMES,
+  REFERENCE_HIGHLIGHT_OPTIONS,
+  defaultNoteSectionStyles,
+  makeFeatureStyle,
+} from '../../lib/features';
 import { FONT_FAMILIES } from '../../lib/defaults';
 import { formatBytes, importMediaFile } from '../../lib/mediaLibrary';
 import { useAppStore } from '../../store/appStore';
@@ -80,18 +87,7 @@ export function FeatureStyleEditor({ feature }: { feature: FeatureKey }) {
     feature === 'notes' ||
     feature === 'testimony';
   const transparentNumber = style.slideNumberTextColor === 'transparent';
-  const featureLabel =
-    feature === 'bible'
-      ? 'Bible'
-      : feature === 'prayers'
-        ? 'Prayers'
-        : feature === 'announcements'
-          ? 'Announcements'
-          : feature === 'hymns'
-            ? 'Hymns'
-            : feature === 'notes'
-              ? 'Notes'
-              : 'Testimony';
+  const featureLabel = FEATURE_LABELS[feature];
 
   return (
     <div className="col col-gap-lg">
@@ -707,6 +703,8 @@ export function FeatureStyleEditor({ feature }: { feature: FeatureKey }) {
         </Card>
       )}
 
+      {feature === 'notes' && <NoteSectionStylesEditor />}
+
       {feature === 'notes' && (
         <Card
           title="Notes lower-third layout"
@@ -1123,5 +1121,144 @@ function BibleSettingsEditor() {
         </div>
       </Card>
     </>
+  );
+}
+
+/**
+ * Independent styling for the four Notes output sections. Heading, Notes and
+ * Scriptural References each keep their own typography, colour and alignment;
+ * changing one section never alters another.
+ */
+function NoteSectionStylesEditor() {
+  const style = useAppStore((s) => s.data.settings.featureStyles.notes);
+  const sections = style.noteSections ?? defaultNoteSectionStyles();
+  const [active, setActive] = useState<NoteSectionName>('heading');
+  const current = sections[active];
+  const updateSection = (patch: Partial<NoteSectionStyle>) =>
+    useAppStore.getState().updateFeatureStyle('notes', {
+      noteSections: { ...sections, [active]: { ...current, ...patch } },
+    });
+
+  return (
+    <Card
+      title="Notes section styles"
+      description="Independent styling for Heading, Notes and Scriptural References. Each section is controlled separately."
+    >
+      <div className="col col-gap-lg">
+        <Segmented<NoteSectionName>
+          value={active}
+          onChange={setActive}
+          ariaLabel="Notes output section"
+          options={NOTE_SECTION_NAMES.map((name) => ({
+            value: name,
+            label: NOTE_SECTION_LABELS[name],
+          }))}
+        />
+        <Notice tone="info">
+          Editing <strong>{NOTE_SECTION_LABELS[active]}</strong> only affects that section. The
+          other two sections keep their own styles.
+        </Notice>
+        <div className="form-grid">
+          <Field label={`${NOTE_SECTION_LABELS[active]} font family`}>
+            <Select
+              value={current.fontFamily}
+              onChange={(e) => updateSection({ fontFamily: e.target.value })}
+            >
+              {!FONT_FAMILIES.some((f) => f.stack === current.fontFamily) && (
+                <option value={current.fontFamily}>Custom font</option>
+              )}
+              {FONT_FAMILIES.map((f) => (
+                <option key={f.id} value={f.stack}>
+                  {f.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <RangeField
+            label={`${NOTE_SECTION_LABELS[active]} font size`}
+            value={current.fontSize}
+            min={14}
+            max={120}
+            unit="px"
+            onChange={(fontSize) => updateSection({ fontSize })}
+          />
+          <Field label="Font weight">
+            <Select
+              value={String(current.fontWeight)}
+              onChange={(e) => updateSection({ fontWeight: Number(e.target.value) })}
+            >
+              <option value="400">400 · Regular</option>
+              <option value="500">500 · Medium</option>
+              <option value="600">600 · Semibold</option>
+              <option value="700">700 · Bold</option>
+              <option value="800">800 · Extra bold</option>
+              <option value="900">900 · Black</option>
+            </Select>
+          </Field>
+          <RangeField
+            label="Line height"
+            value={current.lineHeight}
+            min={0.9}
+            max={2.4}
+            step={0.05}
+            onChange={(lineHeight) => updateSection({ lineHeight })}
+          />
+          <RangeField
+            label="Letter spacing"
+            value={current.letterSpacing}
+            min={-0.05}
+            max={0.3}
+            step={0.01}
+            unit="em"
+            onChange={(letterSpacing) => updateSection({ letterSpacing })}
+          />
+          <Field label="Text alignment">
+            <Segmented
+              value={current.textAlign}
+              onChange={(textAlign) => updateSection({ textAlign })}
+              ariaLabel={`${NOTE_SECTION_LABELS[active]} text alignment`}
+              options={[
+                { value: 'left', label: 'Left' },
+                { value: 'center', label: 'Centre' },
+                { value: 'right', label: 'Right' },
+              ]}
+            />
+          </Field>
+          <Field label="Text transformation">
+            <Select
+              value={current.textTransform}
+              onChange={(e) =>
+                updateSection({
+                  textTransform: e.target.value as NoteSectionStyle['textTransform'],
+                })
+              }
+            >
+              <option value="none">None</option>
+              <option value="uppercase">UPPERCASE</option>
+              <option value="lowercase">lowercase</option>
+              <option value="capitalize">Title Case</option>
+            </Select>
+          </Field>
+          <ColorField
+            label="Text colour"
+            value={current.textColor}
+            onChange={(textColor) => updateSection({ textColor })}
+          />
+        </div>
+        <div className="toolbar">
+          <Button
+            size="sm"
+            icon="refresh"
+            onClick={() =>
+              useAppStore
+                .getState()
+                .updateFeatureStyle('notes', { noteSections: defaultNoteSectionStyles() })
+            }
+          >
+            Reset section styles
+          </Button>
+        </div>
+      </div>
+    </Card>
   );
 }
