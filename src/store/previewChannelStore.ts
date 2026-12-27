@@ -3,8 +3,11 @@ import type { LiveState, OutputMode } from '../types';
 import { buildLiveState } from '../lib/live/buildLiveState';
 import { defaultData } from '../lib/defaults';
 import { publishPreviewState } from '../lib/live/previewChannel';
-import { getLatestPublishedState, isPreviewChannel, type SyncChannel } from '../lib/live/sync';
-import { previewChannelForSlot } from '../lib/live/programChannels';
+import { isPreviewChannel, type SyncChannel } from '../lib/live/sync';
+import {
+  getPreviewPublicationBlockReason,
+  previewChannelForSlot,
+} from '../lib/live/programChannels';
 import { useAppStore } from './appStore';
 
 export interface PreviewChannelState {
@@ -26,6 +29,9 @@ export interface PreviewChannelState {
   setPreviewSlot: (slot: number, relayUrl?: string | null) => void;
   /** Publish a snapshot to a specific channel key. */
   publishToChannel: (channel: SyncChannel, state: LiveState) => void;
+  /** Operator-facing safety error when Preview publication is blocked. */
+  error: string | null;
+  setError: (error: string | null) => void;
 }
 
 let revision = 0;
@@ -84,37 +90,57 @@ export const usePreviewChannelStore = create<PreviewChannelState>((set, get) => 
   active: false,
   previewSlot: 1,
   channels: {},
+  error: null,
 
   publish: (state) => {
+    const key = channelKey(get().previewSlot);
+    const blocked = getPreviewPublicationBlockReason(key);
+    if (blocked) {
+      set({ error: blocked });
+      return;
+    }
     revision += 1;
     const next: LiveState = { ...state, revision };
-    const key = channelKey(get().previewSlot);
     set((current) => ({
       mode: next.mode,
       state: next,
       active: activeFor(next),
       channels: { ...current.channels, [key]: next },
+      error: null,
     }));
     publishPreviewState(next, useAppStore.getState().data.settings.relayUrl || null, key);
   },
 
   publishToChannel: (channel, state) => {
+    const blocked = getPreviewPublicationBlockReason(channel);
+    if (blocked) {
+      set({ error: blocked });
+      return;
+    }
     revision += 1;
     const next: LiveState = { ...state, revision };
     set((current) => ({
       channels: { ...current.channels, [channel]: next },
+      error: null,
     }));
     publishPreviewState(next, useAppStore.getState().data.settings.relayUrl || null, channel);
   },
 
   clear: () => {
+    const key = channelKey(get().previewSlot);
+    const blocked = getPreviewPublicationBlockReason(key);
+    if (blocked) {
+      // Never send a clear/blank state to a channel that may be displayed in
+      // OBS Program. Preserve current Program content.
+      set({ error: blocked });
+      return;
+    }
     revision += 1;
     const next = emptyState(revision);
-    const key = channelKey(get().previewSlot);
     set((current) => {
       const channels = { ...current.channels };
       delete channels[key];
-      return { mode: 'hidden', state: next, active: false, channels };
+      return { mode: 'hidden', state: next, active: false, channels, error: null };
     });
     publishPreviewState(next, useAppStore.getState().data.settings.relayUrl || null, key);
   },
@@ -122,29 +148,32 @@ export const usePreviewChannelStore = create<PreviewChannelState>((set, get) => 
   refresh: () => {
     const current = get();
     if (!current.active) return;
+    const key = channelKey(current.previewSlot);
+    const blocked = getPreviewPublicationBlockReason(key);
+    if (blocked) {
+      set({ error: blocked });
+      return;
+    }
     revision += 1;
     const next: LiveState = { ...current.state, revision };
-    const key = channelKey(current.previewSlot);
-    set({ state: next, channels: { ...current.channels, [key]: next } });
+    set({ state: next, channels: { ...current.channels, [key]: next }, error: null });
     publishPreviewState(next, useAppStore.getState().data.settings.relayUrl || null, key);
   },
 
   setPreviewSlot: (slot, relayUrl) => {
     const nextSlot = Math.max(1, Math.min(10, Math.floor(slot)));
-    const existing = getLatestPublishedState(channelKey(nextSlot));
-    const state = existing ?? emptyState(++revision);
-    set({ previewSlot: nextSlot, state, mode: state.mode, active: activeFor(state) });
-    // Re-send the latest prepared snapshot for that slot so a newly displayed
-    // Preview source renders the prepared content immediately (read-only
-    // content update; never changes scenes or triggers a transition).
-    if (existing) {
-      publishPreviewState(
-        existing,
-        relayUrl ?? (useAppStore.getState().data.settings.relayUrl || null),
-        channelKey(nextSlot),
-      );
-    }
+    const nextKey = channelKey(nextSlot);
+    // Do not restore historical channel snapshots into the new slot: the
+    // caller republishes the currently prepared Preview content after the
+    // slot switch (historical registration must not block safe reuse).
+    const state = emptyState(++revision);
+    set({ previewSlot: nextSlot, state, mode: 'hidden', active: false });
+    const blocked = getPreviewPublicationBlockReason(nextKey);
+    set({ error: blocked });
+    void relayUrl;
   },
+
+  setError: (error) => set({ error }),
 }));
 
 /** True for supported Preview channel keys. */

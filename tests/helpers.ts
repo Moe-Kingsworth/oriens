@@ -10,6 +10,7 @@ import {
 } from '../src/store/bibleWorkspaceStore';
 import { resetLiveSyncClients } from '../src/lib/live/sync';
 import { clearProgramChannels } from '../src/lib/live/programChannels';
+import { resetRecoveredPreviewTracking } from '../src/lib/live/presentationRouting';
 
 export async function resetAppStore(repo = new MemoryRepository()): Promise<MemoryRepository> {
   setRepository(repo);
@@ -49,6 +50,24 @@ export function resetLiveStore(): void {
     channels: {},
   });
   useBibleWorkspaceStore.setState({ ...initialBibleWorkspaceState });
+  // Clear live/preview channel snapshots and persisted decks so tests do not
+  // leak recovery state into each other. Tests that exercise recovery seed
+  // localStorage explicitly.
+  try {
+    localStorage.removeItem('oriens-live-state');
+    localStorage.removeItem('shiloh-live-state');
+    localStorage.removeItem('oriens-preview-state');
+    localStorage.removeItem('oriens-presentation-decks');
+    for (let i = localStorage.length - 1; i >= 0; i -= 1) {
+      const key = localStorage.key(i);
+      if (key && key.startsWith('oriens-preview:') && key.endsWith('-state')) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
   resetLiveSyncClients();
   clearProgramChannels();
+  resetRecoveredPreviewTracking();
 }

@@ -55,7 +55,8 @@ beforeEach(async () => {
     previewSourceReady: false,
     programOutputChannel: null,
     previewChannels: [],
-    previewTargetSlot: 1,
+    previewTargetSlot: 0,
+    previewUnavailableSlots: [],
     lastMessage: null,
   });
   useAppStore.getState().updateSettings({ quickActionsOpen: true });
@@ -377,11 +378,13 @@ describe('Phase 3 Preview and Program routing', () => {
         null,
       );
       usePreviewChannelStore.getState().publish(state);
-      // OBS Studio transitioned the preview source into Program (OBS connected).
+      // OBS Studio transitioned the preview source into Program (OBS connected
+      // and the read-only Program channel inspection is verified).
       useObsStore.setState({
         status: 'connected',
         studioModeEnabled: true,
         programOutputChannel: 'preview',
+        programChannelVerified: true,
       });
       reconcileProgramPresentation();
     });

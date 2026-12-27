@@ -1,5 +1,6 @@
 import type { LiveState } from '../../types';
 import { getLiveSync, type SyncChannel } from './sync';
+import { getPreviewPublicationBlockReason, isProgramChannel } from './programChannels';
 
 /**
  * Publish a Preview snapshot to an independent Preview channel that the
@@ -11,7 +12,10 @@ export function publishPreviewState(
   state: LiveState,
   relayUrl?: string | null,
   channel: SyncChannel = 'preview',
-): void {
+): boolean {
+  // Defence in depth: never publish Preview content to a channel that is
+  // displayed in OBS Program or cannot be verified as separate from Program.
+  if (isProgramChannel(channel) || getPreviewPublicationBlockReason(channel)) return false;
   if (relayUrl !== undefined) {
     getLiveSync('operator', relayUrl, channel).publish(state);
   } else {
@@ -19,6 +23,7 @@ export function publishPreviewState(
     const existing = getLiveSync('operator', undefined, channel);
     existing.publish(state);
   }
+  return true;
 }
 
 /** Ask outputs to re-send the latest preview snapshot (e.g. late-opened OBS preview). */

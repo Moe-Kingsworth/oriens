@@ -30,8 +30,30 @@ const LEGACY_STORAGE_KEY = 'shiloh-live-state';
 /** Latest state published by this operator per channel (in-memory identity registry). */
 const latestPublished = new Map<string, LiveState>();
 
+type RecoveryListener = (channel: SyncChannel, state: LiveState) => void;
+const recoveryListeners = new Set<RecoveryListener>();
+
+/** Subscribe to states recovered from relay/reconnect or persisted storage. */
+export function onRecoveredLiveState(listener: RecoveryListener): () => void {
+  recoveryListeners.add(listener);
+  return () => recoveryListeners.delete(listener);
+}
+
+function notifyRecovered(channel: SyncChannel, state: LiveState): void {
+  for (const listener of recoveryListeners) listener(channel, state);
+}
+
+/**
+ * Latest published state for a channel. Falls back to the persisted channel
+ * snapshot so operator-page reloads and reconnections can restore the latest
+ * published content and presentation identity without relying only on memory.
+ */
 export function getLatestPublishedState(channel: SyncChannel): LiveState | null {
-  return latestPublished.get(channel) ?? null;
+  const inMemory = latestPublished.get(channel);
+  if (inMemory) return inMemory;
+  const stored = readStoredState(channel);
+  if (stored) latestPublished.set(channel, stored);
+  return stored;
 }
 
 /** Latest state published by this operator on any channel. */
@@ -42,6 +64,24 @@ export function setLatestPublishedState(channel: SyncChannel, state: LiveState |
 
 export function clearLatestPublishedStates(): void {
   latestPublished.clear();
+}
+
+/** Storage keys for channels that can hold recoverable snapshot/identity data. */
+export function recoverableChannels(): SyncChannel[] {
+  const channels: SyncChannel[] = ['live', 'preview'];
+  try {
+    if (typeof localStorage === 'undefined') return channels;
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key && key.startsWith('oriens-preview:') && key.endsWith('-state')) {
+        const channel = key.slice('oriens-'.length, -'-state'.length);
+        if (/^preview:\d+$/.test(channel)) channels.push(channel as SyncChannel);
+      }
+    }
+  } catch {
+    /* ignore unavailable storage */
+  }
+  return [...new Set(channels)];
 }
 
 function storageKey(channel: SyncChannel): string {
@@ -343,7 +383,10 @@ export class LiveSyncClient {
         socket.send(
           JSON.stringify({ type: 'state', channel: this.channel, state: this.lastPublished }),
         );
-      } else if (this.role === 'output') {
+      } else if (this.role === 'output' || this.role === 'operator') {
+        // Operators without a local published state (fresh page reload /
+        // reconnection) ask the relay for the latest channel snapshot so
+        // presentation identity and content can be restored.
         socket.send(JSON.stringify({ type: 'request-state', channel: this.channel }));
       }
     };
@@ -389,8 +432,20 @@ export class LiveSyncClient {
 
   private handleIncoming(state: LiveState): void {
     if (!state || typeof state !== 'object') return;
-    // Operators are the source of truth; only outputs consume remote states.
-    if (this.role !== 'output') return;
+    if (this.role === 'operator') {
+      // Operators are authoritative. Accept a relay/stored snapshot only when
+      // this operator session has not published anything yet (reload/reconnect).
+      if (this.lastPublished) return;
+      this.lastReceived = state;
+      latestPublished.set(this.channel, state);
+      try {
+        localStorage.setItem(storageKey(this.channel), JSON.stringify(state));
+      } catch {
+        /* ignore */
+      }
+      notifyRecovered(this.channel, state);
+      return;
+    }
     this.lastReceived = state;
     try {
       localStorage.setItem(storageKey(this.channel), JSON.stringify(state));
@@ -466,6 +521,16 @@ export function getLiveSync(
 }
 
 /** Reset cached clients (used by tests). */
+/**
+ * Ask the relay for the latest snapshot of every recoverable channel. Used on
+ * operator reload/reconnection to restore presentation identity and content.
+ */
+export function requestRecoverableChannelStates(relayUrl?: string | null): void {
+  for (const channel of recoverableChannels()) {
+    getLiveSync('operator', relayUrl ?? null, channel).requestState();
+  }
+}
+
 export function resetLiveSyncClients(): void {
   for (const entry of clients.values()) entry.client.close();
   clients.clear();

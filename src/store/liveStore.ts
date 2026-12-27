@@ -15,9 +15,14 @@ import { defaultData } from '../lib/defaults';
 import { buildLiveState, collectLiveMediaIds } from '../lib/live/buildLiveState';
 import { resetMediaRelayState, syncMediaToRelay } from '../lib/live/mediaRelay';
 import { getLiveSync, type SyncStatus } from '../lib/live/sync';
-import { publishProgramLiveState, registerPresentationDeck } from '../lib/live/programChannels';
+import {
+  publishProgramLiveState,
+  registerPresentationDeck,
+  updatePreviewSafety,
+} from '../lib/live/programChannels';
 import { snapshotSlidesForLive } from '../lib/slides/features';
 import { useAppStore } from './appStore';
+import { useObsStore } from './obsStore';
 
 export interface ActiveBibleLowerThird {
   /** Frozen slide snapshot (includes dual translation identities). */
@@ -501,6 +506,7 @@ function attachOperatorSync(): void {
   const client = getLiveSync('operator', relayUrl);
   statusUnsubscribed = client.onStatus((status: SyncStatus) => {
     useLiveStore.setState({ relayConnected: status === 'connected' });
+    updatePreviewSafety({ relayConnected: status === 'connected' });
     if (status === 'connected') {
       // The relay may have restarted (clearing its media cache); push the
       // media referenced by the current live state again.
@@ -515,6 +521,16 @@ function attachOperatorSync(): void {
  * urgent announcement and live relay changes propagate to output immediately.
  */
 export function initLive(): void {
+  // Initialise routing safety from persisted OBS state (standalone mode by
+  // default; once OBS connects, verification updates it via OBS store).
+  const obs = useObsStore.getState();
+  updatePreviewSafety({
+    obsStatus: obs.status,
+    programChannel: obs.programOutputChannel,
+    programChannelVerified: obs.programChannelVerified,
+    previewTargetSlot: obs.previewTargetSlot,
+    previewUnavailableSlots: obs.previewUnavailableSlots ?? [],
+  });
   attachOperatorSync();
   useLiveStore.getState().refresh();
   if (unsubscribed) unsubscribed();

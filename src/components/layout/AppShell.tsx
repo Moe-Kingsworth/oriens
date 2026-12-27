@@ -10,6 +10,8 @@ import {
   navigatePrepared,
   publishPreviewToObs,
 } from '../../lib/live/previewBridge';
+import { initPresentationRecovery } from '../../lib/live/presentationRouting';
+import { usePreviewChannelStore } from '../../store/previewChannelStore';
 import { Icon } from '../ui/Icon';
 import { IconButton, ToastHost } from '../ui';
 import { modeLabel } from '../../lib/live/labels';
@@ -98,12 +100,20 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
 
   const [quickActionsOpen, setQuickActionsOpen] = useState(initialQuickActions);
   const [quickActionsContent, setQuickActionsContent] = useState<ReactNode | null>(null);
+  const previewError = usePreviewChannelStore((s) => s.error);
 
   useLiveShortcuts(true);
 
   // Keep the shared Preview channel in sync with the internal Preview during
   // this operator session (the output page is a pure renderer and needs none).
   useEffect(() => initPreviewChannelBridge(), []);
+
+  // Restore the latest published presentation identity/content after operator
+  // reload or relay reconnection, then reconcile with OBS Program (fail closed).
+  useEffect(() => {
+    const cleanup = initPresentationRecovery(useAppStore.getState().data.settings.relayUrl || null);
+    return cleanup;
+  }, []);
 
   // Apply the operator interface theme (independent from OBS presentation output).
   useEffect(() => {
@@ -297,12 +307,22 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
         </header>
 
         <div className="workspace-body">
-          {storageError && (
+          {(storageError || previewError) && (
             <div className="workspace-error">
-              <div className="notice notice-error" role="alert">
-                <Icon name="alert" size={15} />
-                <div>{storageError}</div>
-              </div>
+              {storageError && (
+                <div className="notice notice-error" role="alert">
+                  <Icon name="alert" size={15} />
+                  <div>{storageError}</div>
+                </div>
+              )}
+              {previewError && (
+                <div className="notice notice-error" role="alert">
+                  <Icon name="alert" size={15} />
+                  <div>
+                    <strong>Preview preparation unavailable:</strong> {previewError}
+                  </div>
+                </div>
+              )}
             </div>
           )}
           <main className="content workspace-main" id="main-content" tabIndex={-1}>

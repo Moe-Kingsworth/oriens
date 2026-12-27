@@ -13,6 +13,7 @@ import {
   applyOnAirPreview,
   ensureObsPreviewSource,
   ensureSafePreviewSlot,
+  isActivePreviewSlotSafe,
   navigatePrepared,
   prepareContent,
   presentationIdentity,
@@ -20,6 +21,7 @@ import {
   syncPreviewChannel,
   type PrepareResult,
 } from './presentationRouting';
+import { getPresentationRoutingBlockReason } from './programChannels';
 
 export { prepareContent, ensureObsPreviewSource, presentationIdentity, navigatePrepared };
 export type { PrepareResult };
@@ -107,6 +109,11 @@ export function syncPreviewToChannel(options: { force?: boolean } = {}): boolean
 export function publishPreviewToObs(): boolean {
   const preview = usePreviewStore.getState();
   if (!hasPreviewContent(preview)) return false;
+  const blockReason = getPresentationRoutingBlockReason();
+  if (blockReason) {
+    usePreviewChannelStore.getState().setError(blockReason);
+    return false;
+  }
   const settings = useAppStore.getState().data.settings;
   const media = useAppStore.getState().data.media;
   const state = buildPreviewPresentation(preview, settings, media, null);
@@ -117,7 +124,12 @@ export function publishPreviewToObs(): boolean {
     return true;
   }
   ensureSafePreviewSlot();
-  syncPreviewChannel({ force: true });
+  if (!isActivePreviewSlotSafe()) {
+    const reason = getPresentationRoutingBlockReason();
+    if (reason) usePreviewChannelStore.getState().setError(reason);
+    return false;
+  }
+  if (!syncPreviewChannel({ force: true })) return false;
   ensureObsPreviewSource();
   return true;
 }
@@ -142,7 +154,13 @@ export function prepareSpeakerPreview(
   sourceId?: string | null,
 ): void {
   usePreviewStore.getState().setSpeakerPreview(speaker, sourceId ?? null);
+  const blockReason = getPresentationRoutingBlockReason();
+  if (blockReason) {
+    usePreviewChannelStore.getState().setError(blockReason);
+    return;
+  }
   ensureSafePreviewSlot();
+  if (!isActivePreviewSlotSafe()) return;
   syncPreviewToChannel();
   ensureObsPreviewSource();
 }
