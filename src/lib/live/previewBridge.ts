@@ -7,18 +7,22 @@ import {
 } from '../../store/previewStore';
 import { usePreviewChannelStore } from '../../store/previewChannelStore';
 import { useAppStore } from '../../store/appStore';
-import { useObsStore } from '../../store/obsStore';
 import { getCurrentPath } from '../router';
+import { featureForPath } from '../navigation';
+import {
+  applyOnAirPreview,
+  ensureObsPreviewSource,
+  ensureSafePreviewSlot,
+  navigatePrepared,
+  prepareContent,
+  presentationIdentity,
+  reconcileProgramPresentation,
+  syncPreviewChannel,
+  type PrepareResult,
+} from './presentationRouting';
 
-const ROUTE_FEATURE: Record<string, string> = {
-  '/bible': 'bible',
-  '/prayer': 'prayers',
-  '/announcements': 'announcements',
-  '/hymns': 'hymns',
-  '/choir-lyrics': 'choir',
-  '/notes': 'notes',
-  '/testimonies': 'testimony',
-};
+export { prepareContent, ensureObsPreviewSource, presentationIdentity, navigatePrepared };
+export type { PrepareResult };
 
 const EMPTY_FINGERPRINT = 'preview:empty';
 
@@ -53,7 +57,7 @@ export function buildCurrentPreviewState(): LiveState | null {
   const preview = usePreviewStore.getState();
   if (!hasPreviewContent(preview)) return null;
   const path = getCurrentPath().split('?')[0] || '/';
-  const currentFeature = ROUTE_FEATURE[path] ?? null;
+  const currentFeature = featureForPath(path);
   // Do not overwrite the channel with another workspace's preview state.
   if (currentFeature && preview.feature && currentFeature !== preview.feature) return null;
   const settings = useAppStore.getState().data.settings;
@@ -90,7 +94,7 @@ export function syncPreviewToChannel(options: { force?: boolean } = {}): boolean
   if (!options.force && channel.active && previewStateFingerprint(channel.state) === fingerprint) {
     return false;
   }
-  channel.publish(state);
+  syncPreviewChannel({ force: options.force });
   return true;
 }
 
@@ -101,30 +105,30 @@ export function syncPreviewToChannel(options: { force?: boolean } = {}): boolean
  * content from Preview to Program.
  */
 export function publishPreviewToObs(): boolean {
-  if (!hasPreviewContent(usePreviewStore.getState())) return false;
-  const published = syncPreviewToChannel({ force: true });
-  ensureObsPreviewSource();
-  return published;
-}
-
-/** Ask OBS to route the shared Preview browser source into OBS Preview (never Program). */
-function ensureObsPreviewSource(): void {
-  const obs = useObsStore.getState();
-  if (obs.status === 'connected') {
-    void obs.ensurePreviewSource();
+  const preview = usePreviewStore.getState();
+  if (!hasPreviewContent(preview)) return false;
+  const settings = useAppStore.getState().data.settings;
+  const media = useAppStore.getState().data.media;
+  const state = buildPreviewPresentation(preview, settings, media, null);
+  // Same rule as selection: an already-on-air presentation gets a content
+  // update; every other presentation is published to OBS Preview only.
+  if (applyOnAirPreview(preview, state)) {
+    ensureObsPreviewSource();
+    return true;
   }
+  ensureSafePreviewSlot();
+  syncPreviewChannel({ force: true });
+  ensureObsPreviewSource();
+  return true;
 }
 
 /**
- * Prepare content in the shared internal Preview and publish it to the
- * Preview channel. The shared bridge also deduplicates, so calling this never
- * causes redundant updates while guaranteeing the Preview channel is updated
- * even before the subscription bridge is mounted.
+ * Prepare content in the shared internal Preview. When `presentationKey`
+ * identifies the presentation already on air, the live content is updated
+ * immediately; otherwise content is prepared in OBS Preview only.
  */
-export function preparePreview(input: SetPreviewInput): void {
-  usePreviewStore.getState().setPreview(input);
-  syncPreviewToChannel();
-  ensureObsPreviewSource();
+export function preparePreview(input: SetPreviewInput): PrepareResult {
+  return prepareContent(input);
 }
 
 /** Prepare a Pastor Card / speaker lower third in Preview only. */
@@ -138,6 +142,7 @@ export function prepareSpeakerPreview(
   sourceId?: string | null,
 ): void {
   usePreviewStore.getState().setSpeakerPreview(speaker, sourceId ?? null);
+  ensureSafePreviewSlot();
   syncPreviewToChannel();
   ensureObsPreviewSource();
 }
@@ -165,3 +170,5 @@ export function initPreviewChannelBridge(): () => void {
     window.removeEventListener('hashchange', onHashChange);
   };
 }
+
+export { reconcileProgramPresentation };

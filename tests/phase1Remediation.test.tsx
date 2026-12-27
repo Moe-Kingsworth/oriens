@@ -186,7 +186,7 @@ describe('Settings OBS remediation', () => {
     window.location.hash = '#/settings';
     render(<App />);
     const nav = document.querySelector('.settings-nav') as HTMLElement;
-    fireEvent.click(within(nav).getByRole('tab', { name: 'OBS output' }));
+    fireEvent.click(within(nav).getByRole('tab', { name: 'OBS & output' }));
 
     for (const name of [
       /Add \/ update browser source/i,
@@ -428,7 +428,7 @@ describe('Studio Mode requirement (UI)', () => {
     window.location.hash = '#/settings';
     const { unmount } = render(<App />);
     const nav = document.querySelector('.settings-nav') as HTMLElement;
-    fireEvent.click(within(nav).getByRole('tab', { name: 'OBS output' }));
+    fireEvent.click(within(nav).getByRole('tab', { name: 'OBS & output' }));
     expect(screen.getByText(/Enable Studio Mode in OBS Studio/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Studio Mode required/i).length).toBeGreaterThan(0);
     unmount();

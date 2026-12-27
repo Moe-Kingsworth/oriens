@@ -274,6 +274,7 @@ export function announcementToFeatureSlide(announcement: Announcement, index = 0
     mediaId: announcement.imageMediaId,
     bgVariant: defaultBgVariant(announcement),
     slideType,
+    urgent: announcement.urgent === true,
     slideNumber: padSlideNumber(index),
     source: { kind: 'announcement', refId: announcement.id, label: announcement.title },
   });
@@ -295,6 +296,7 @@ export function announcementToFeatureSlides(announcement: Announcement, index = 
         mediaId: partIndex === 0 ? announcement.imageMediaId : undefined,
         bgVariant: defaultBgVariant(announcement),
         slideType: partIndex === 0 ? (announcement.slideType ?? 'content') : 'content',
+        urgent: announcement.urgent === true,
         slideNumber: padSlideNumber(index),
         source: { kind: 'announcement', refId: announcement.id, label: announcement.title },
       }),
@@ -321,7 +323,7 @@ export function noteToFullscreenSlide(note: Note, index = 0, total = 0): Slide {
   return createSlide('content', {
     id: `slide-note-${note.id}`,
     feature: 'notes',
-    title: note.heading,
+    title: note.heading.trim() || undefined,
     body: note.text,
     references: note.references ? [...note.references] : undefined,
     slideNumber: padSlideNumber(index),

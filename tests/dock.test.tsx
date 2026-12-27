@@ -31,28 +31,35 @@ beforeEach(async () => {
 });
 
 describe('ORIENS OBS dock', () => {
-  it('shows ORIENS branding, pill navigation, status chips and every existing module', () => {
+  it('shows ORIENS branding, grouped workspace navigation, status chips and every workspace', () => {
     setRoute('#/');
     const { container } = render(<App />);
     expect(screen.getByText('ORIENS')).toBeInTheDocument();
     const nav = container.querySelector('nav.dock-pills');
     expect(nav).toBeTruthy();
+    // Primary production workspaces and supporting workspaces are grouped.
+    for (const group of ['Production', 'Supporting']) {
+      expect(within(nav as HTMLElement).getByRole('group', { name: group })).toBeInTheDocument();
+    }
     for (const label of [
-      'Dock',
-      'Programme',
-      'Slides',
       'Bible',
-      'Hymns',
-      'Prayer',
-      'Announce',
-      'Lower 3rd',
-      'Sermon',
-      'Testimony',
-      'Media',
-      'Setup',
+      'Hymns & Songs',
+      'Choir Lyrics',
+      'Prayers',
+      'Announcements',
+      'Notes',
+      'Testimonies',
+      'Programme',
+      'Presentations',
+      'Speakers',
+      'Media Library',
+      'Settings',
     ]) {
       expect(within(nav as HTMLElement).getByText(label)).toBeInTheDocument();
     }
+    // Dock / Sermon Notes are not separate primary navigation destinations.
+    expect(within(nav as HTMLElement).queryByText('Dock')).toBeNull();
+    expect(within(nav as HTMLElement).queryByText('Sermon Notes')).toBeNull();
     // Status chips: output and OBS connection plus broadcast state.
     const chips = Array.from(document.querySelectorAll('.dock-chip')).map((el) => el.textContent);
     expect(chips.some((text) => /Output/i.test(text || ''))).toBe(true);
@@ -60,12 +67,13 @@ describe('ORIENS OBS dock', () => {
     expect(screen.getByTitle(/OBS WebSocket connection status/i)).toBeInTheDocument();
   });
 
-  it('renders the 16:9 preview and read-only output status without legacy Live controls', async () => {
+  it('shows Home status overview without internal Preview or legacy Live controls', async () => {
     setRoute('#/');
     const { container } = render(<App />);
-    expect(container.querySelector('.live-frame .stage-viewport-preview')).toBeInTheDocument();
+    expect(container.querySelector('.live-frame')).toBeNull();
     expect(screen.getByText(/On screen · OBS Program/i)).toBeInTheDocument();
     expect(screen.getByText(/Lower third · OBS Program/i)).toBeInTheDocument();
+    expect(screen.getByText(/Prepared · OBS Preview/i)).toBeInTheDocument();
     expect(document.querySelector('[aria-label="Live presentation controls"]')).toBeNull();
     for (const name of [
       /^Send to OBS$/i,
@@ -125,7 +133,7 @@ describe('ORIENS OBS dock', () => {
     expect(live.sourceTitle).toBe('Sunday Service');
   });
 
-  it('navigates prepared Preview content from the Dock and never mutates Live', async () => {
+  it('navigates prepared Preview content from Home and never mutates Live', async () => {
     setRoute('#/');
     render(<App />);
     act(() => {
@@ -195,6 +203,6 @@ describe('ORIENS OBS dock', () => {
     // Nothing has been sent live or transitioned to Program.
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(screen.queryByRole('button', { name: /Send to (Live|output)/i })).toBeNull();
-    expect(container.querySelector('.live-frame')).toBeInTheDocument();
+    expect(container.querySelector('.live-frame')).toBeNull();
   });
 });

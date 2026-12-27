@@ -1,40 +1,33 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { LiveState, Speaker } from '../types';
-import { createSlide } from '../lib/slides/generate';
+import { useEffect, useRef, useState } from 'react';
+import type { Speaker } from '../types';
 import { importMediaFile } from '../lib/mediaLibrary';
 import { useAppStore } from '../store/appStore';
-import { useLiveStore } from '../store/liveStore';
-import { buildPreviewPresentation, usePreviewStore } from '../store/previewStore';
+import { usePreviewStore } from '../store/previewStore';
 import { prepareSpeakerPreview, syncPreviewToChannel } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
-  Badge,
   Button,
   Card,
-  ColorField,
   ConfirmDialog,
   EmptyState,
   Field,
   IconButton,
   Input,
   PageHeader,
-  RangeField,
   Segmented,
   Select,
   Textarea,
   Toggle,
 } from '../components/ui';
 import { MediaVisual } from '../components/presentation/MediaVisual';
-import { PresentationStage } from '../components/presentation/PresentationStage';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 
 export function SpeakersPage() {
   const speakers = useAppStore((s) => s.data.speakers);
   const media = useAppStore((s) => s.data.media);
   const settings = useAppStore((s) => s.data.settings);
   const lowerThirdOptions = settings.lowerThird;
-  const appearance = settings.theme.lowerThird;
-  const liveState = useLiveStore((s) => s.liveState);
-  const preview = usePreviewStore();
 
   const [selectedId, setSelectedId] = useState<string | null>(speakers[0]?.id ?? null);
   const [deleteTarget, setDeleteTarget] = useState<Speaker | null>(null);
@@ -66,8 +59,6 @@ export function SpeakersPage() {
 
   const setOptions = (patch: Partial<typeof lowerThirdOptions>) =>
     useAppStore.getState().updateLowerThirdOptions(patch);
-  const setAppearance = (patch: Partial<typeof appearance>) =>
-    useAppStore.getState().updateLowerThirdAppearance(patch);
 
   const handleNew = () => {
     const created = useAppStore.getState().addSpeaker({ name: 'New Speaker', title: '' });
@@ -108,48 +99,9 @@ export function SpeakersPage() {
     prepareSpeakerPreview(speaker, speaker.id);
   };
 
-  const clearPreparedPreview = () => {
-    usePreviewStore.getState().clearPreview();
-    syncPreviewToChannel();
-    toast('Preview cleared.');
-  };
-
-  const previewSlide =
-    liveState.slide ??
-    createSlide('title', {
-      kicker: 'SERVICE',
-      title: 'Welcome to Service',
-      body: 'Lower third preview over the current theme',
-    });
   const photoMime = selected?.photoMediaId
     ? (media.find((m) => m.id === selected.photoMediaId)?.mime ?? 'image/png')
     : '';
-  const previewState: LiveState = {
-    ...liveState,
-    mode: 'live',
-    slide: previewSlide,
-    sourceTitle: 'Lower third preview',
-    ticker: { ...liveState.ticker, enabled: false },
-    mediaTypes: {
-      ...liveState.mediaTypes,
-      ...(selected?.photoMediaId ? { [selected.photoMediaId]: photoMime } : {}),
-    },
-    lowerThird: {
-      visible: true,
-      name: selected?.name || 'Pastor Name',
-      title: selected?.title || 'Senior Pastor',
-      description: selected?.description || '',
-      photoMediaId: selected?.photoMediaId,
-      options: { ...lowerThirdOptions },
-      appearance: { ...appearance },
-    },
-  };
-
-  const sharedSpeakerPreview = useMemo(() => {
-    if (!preview.speakerCard || preview.sourceId !== selected?.id) return null;
-    return buildPreviewPresentation(preview, settings, media, liveState);
-  }, [preview, selected?.id, settings, media, liveState]);
-  const speakerPreviewState = sharedSpeakerPreview ?? previewState;
 
   const nothingShown =
     !(lowerThirdOptions.showPhoto && selected?.photoMediaId) &&
@@ -157,11 +109,69 @@ export function SpeakersPage() {
     !(lowerThirdOptions.showTitle && (selected?.title || 'Senior Pastor')) &&
     !(lowerThirdOptions.showDescription && selected?.description);
 
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      <div className="qa-section">
+        <div className="qa-section-title">Speaker card</div>
+        <div className="qa-info">
+          {selected
+            ? `${selected.name}${selected.title ? ` · ${selected.title}` : ''}`
+            : 'No speaker selected'}
+        </div>
+        <div className="qa-actions">
+          <Button
+            size="sm"
+            variant="primary"
+            icon="user"
+            disabled={!selected}
+            onClick={() => selected && previewSelected(selected)}
+          >
+            Prepare speaker card
+          </Button>
+        </div>
+      </div>
+      <div className="qa-section">
+        <div className="qa-section-title">Layout elements</div>
+        <Toggle
+          checked={lowerThirdOptions.showPhoto}
+          onChange={(showPhoto) => setOptions({ showPhoto })}
+          label="Show photograph"
+        />
+        <Toggle
+          checked={lowerThirdOptions.showName}
+          onChange={(showName) => setOptions({ showName })}
+          label="Show name"
+        />
+        <Toggle
+          checked={lowerThirdOptions.showTitle}
+          onChange={(showTitle) => setOptions({ showTitle })}
+          label="Show title"
+        />
+        <Toggle
+          checked={lowerThirdOptions.showDescription}
+          onChange={(showDescription) => setOptions({ showDescription })}
+          label="Show description"
+        />
+        <Segmented
+          value={lowerThirdOptions.layout}
+          onChange={(layout) => setOptions({ layout })}
+          ariaLabel="Lower third layout"
+          options={[
+            { value: 'bar', label: 'Bar' },
+            { value: 'card', label: 'Card' },
+            { value: 'minimal', label: 'Minimal' },
+          ]}
+        />
+      </div>
+      <PreviewQuickActions showFormat={false} showNavigation={false} />
+    </div>,
+  );
+
   return (
     <div className="page">
       <PageHeader
-        title="Speakers & Lower Thirds"
-        subtitle="Store speaker names, ministerial titles and photographs, then display them as polished lower-third graphics over any slide."
+        title="Speakers"
+        subtitle="Speaker cards and lower thirds. Select a speaker to prepare their card in OBS Preview."
         actions={
           <>
             <Button
@@ -171,9 +181,6 @@ export function SpeakersPage() {
               onClick={() => selected && previewSelected(selected)}
             >
               Preview lower third
-            </Button>
-            <Button icon="eyeOff" disabled={!preview.speakerCard} onClick={clearPreparedPreview}>
-              Clear preview
             </Button>
             <Button icon="plus" onClick={handleNew}>
               New speaker
@@ -250,44 +257,15 @@ export function SpeakersPage() {
               </div>
             )}
           </Card>
-
-          <Card title="Preview status">
-            <div className="obs-status-row">
-              <span className={`status-dot${preview.speakerCard ? ' ready' : ''}`} />
-              <span className="grow">
-                {preview.speakerCard
-                  ? `Prepared in OBS Preview: ${preview.speakerCard.name}`
-                  : 'No speaker card prepared in Preview'}
-              </span>
-            </div>
-            {preview.speakerCard && (
-              <Button
-                size="sm"
-                icon="eyeOff"
-                style={{ marginTop: 10 }}
-                onClick={clearPreparedPreview}
-              >
-                Clear preview
-              </Button>
-            )}
-          </Card>
         </div>
 
         <div className="col col-gap-lg">
-          <Card
-            title="Lower third preview"
-            description="Preview with the selected speaker and current appearance settings, published to OBS Preview."
-          >
-            <div className="stage-frame">
-              <PresentationStage state={speakerPreviewState} variant="preview" />
-            </div>
-            {nothingShown && (
-              <p className="small muted" style={{ marginTop: 8 }}>
-                Nothing is currently shown — enable at least one element below (photo, name, title
-                or description).
-              </p>
-            )}
-          </Card>
+          {nothingShown && selected && (
+            <p className="small muted" style={{ marginTop: -4 }}>
+              Nothing is currently shown — enable at least one element below (photo, name, title or
+              description).
+            </p>
+          )}
 
           {selected ? (
             <Card
@@ -414,7 +392,7 @@ export function SpeakersPage() {
 
           <Card
             title="Elements & layout"
-            description="Show or hide each element independently, or start from a preset. These options apply to every lower third."
+            description="Show or hide each element independently, or start from a preset. Colours, sizing and typography are in Settings → Pastor Card."
           >
             <div className="col col-gap-lg">
               <div className="row-wrap">
@@ -545,66 +523,6 @@ export function SpeakersPage() {
                 Custom layouts are built by combining the element toggles with any layout style.
                 Changes update the prepared Preview and OBS Preview automatically.
               </p>
-            </div>
-          </Card>
-
-          <Card title="Lower third appearance">
-            <p className="small muted" style={{ marginBottom: 10 }}>
-              Complete card sizing — scale, dimensions, position, spacing, image and typography — is
-              in <strong>Settings → Pastor Card</strong>.
-            </p>
-            <div className="form-grid">
-              <ColorField
-                label="Panel background"
-                value={appearance.backgroundColor}
-                onChange={(backgroundColor) => setAppearance({ backgroundColor })}
-              />
-              <ColorField
-                label="Name colour"
-                value={appearance.textColor}
-                onChange={(textColor) => setAppearance({ textColor })}
-              />
-              <ColorField
-                label="Title colour"
-                value={appearance.titleColor}
-                onChange={(titleColor) => setAppearance({ titleColor })}
-              />
-              <ColorField
-                label="Accent colour"
-                value={appearance.accentColor}
-                onChange={(accentColor) => setAppearance({ accentColor })}
-              />
-              <RangeField
-                label="Name font size"
-                value={appearance.fontSize}
-                min={16}
-                max={180}
-                unit="px"
-                onChange={(fontSize) => setAppearance({ fontSize })}
-              />
-              <RangeField
-                label="Corner radius"
-                value={appearance.radius}
-                min={0}
-                max={120}
-                unit="px"
-                onChange={(radius) => setAppearance({ radius })}
-              />
-              <Field label="Horizontal position">
-                <Segmented
-                  value={appearance.position}
-                  onChange={(position) => setAppearance({ position })}
-                  ariaLabel="Lower third position"
-                  options={[
-                    { value: 'left', label: 'Left' },
-                    { value: 'center', label: 'Centre' },
-                    { value: 'right', label: 'Right' },
-                  ]}
-                />
-              </Field>
-              <div className="row" style={{ alignItems: 'flex-end' }}>
-                <Badge tone="gold">Preview updates</Badge>
-              </div>
             </div>
           </Card>
         </div>

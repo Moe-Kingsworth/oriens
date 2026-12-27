@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ChoirLyrics } from '../types';
 import { choirLyricsToSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
@@ -7,7 +7,6 @@ import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge'
 import { buildImportedRecord, type ChoirImportDraft } from '../lib/import/contentImport';
 import { toast } from '../store/uiStore';
 import {
-  Badge,
   Button,
   Card,
   ConfirmDialog,
@@ -16,11 +15,12 @@ import {
   IconButton,
   Input,
   PageHeader,
+  RangeField,
   SearchInput,
   Textarea,
 } from '../components/ui';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
-import { SlidePreview } from '../components/presentation/SlidePreview';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 import { ImportDialog } from '../components/import/ImportDialog';
 
 /**
@@ -31,11 +31,11 @@ import { ImportDialog } from '../components/import/ImportDialog';
  */
 export function ChoirLyricsPage() {
   const sets = useAppStore((s) => s.data.choirLyrics);
+  const choirStyle = useAppStore((s) => s.data.settings.featureStyles.choir);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(sets[0]?.id ?? null);
   const [deleteTarget, setDeleteTarget] = useState<ChoirLyrics | null>(null);
   const [importOpen, setImportOpen] = useState(false);
-  const lineRef = useRef<HTMLDivElement>(null);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -53,22 +53,30 @@ export function ChoirLyricsPage() {
     else setSelectedId(null);
   }, [selected, filtered]);
 
-  // Keep the prepared Preview in sync when the selected lyrics are edited.
+  // Keep the prepared lyrics in sync when they are edited. Updates Live
+  // immediately when this lyric set's presentation is on air.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'choir' || preview.slides.length === 0) return;
     const refId = preview.slides[0]?.source?.refId;
     const item = sets.find((entry) => entry.id === refId);
-    if (!item) return;
+    if (!item || preview.presentationKey !== `choir:${item.id}`) return;
     const slides = choirLyricsToSlides(item);
     if (slides.length === 0) {
       usePreviewStore.getState().clearPreview();
       syncPreviewToChannel();
       return;
     }
-    usePreviewStore.getState().updateSlides(slides);
-    usePreviewStore.getState().goTo(Math.min(preview.index, slides.length - 1));
-    syncPreviewToChannel();
+    preparePreview({
+      slides,
+      title: item.title || 'Choir Lyrics',
+      feature: 'choir',
+      format: preview.format,
+      index: Math.min(preview.index, slides.length - 1),
+      sourceId: `choir:${item.id}`,
+      presentationKey: `choir:${item.id}`,
+      deck: slides,
+    });
   }, [sets]);
 
   const previewSet = (item: ChoirLyrics, startLine = 0) => {
@@ -77,12 +85,15 @@ export function ChoirLyricsPage() {
       toast('Add at least one lyric line before previewing.', 'error');
       return;
     }
+    const key = `choir:${item.id}`;
     preparePreview({
       slides,
       title: item.title || 'Choir Lyrics',
       feature: 'choir',
       index: Math.max(0, Math.min(startLine, slides.length - 1)),
-      sourceId: item.id,
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
   };
 
@@ -93,7 +104,8 @@ export function ChoirLyricsPage() {
 
   const preview = usePreviewStore();
   const previewForSelected =
-    preview.feature === 'choir' && preview.slides[0]?.source?.refId === selected?.id;
+    preview.feature === 'choir' &&
+    preview.presentationKey === (selected ? `choir:${selected.id}` : '__none__');
   const currentLineIndex = previewForSelected ? preview.index : 0;
   const lineCount = selected ? choirLyricsToSlides(selected).length : 0;
 
@@ -104,13 +116,22 @@ export function ChoirLyricsPage() {
     const target = Math.max(0, Math.min(index, slides.length - 1));
     if (
       usePreviewStore.getState().feature !== 'choir' ||
-      usePreviewStore.getState().slides[0]?.source?.refId !== selected.id
+      usePreviewStore.getState().presentationKey !== `choir:${selected.id}`
     ) {
       previewSet(selected, target);
       return;
     }
-    usePreviewStore.getState().goTo(target);
-    syncPreviewToChannel();
+    // Route through the central rule: on-air lyric sets update Live
+    // immediately; other sets update Preview only.
+    preparePreview({
+      slides,
+      title: selected.title || 'Choir Lyrics',
+      feature: 'choir',
+      index: target,
+      sourceId: `choir:${selected.id}`,
+      presentationKey: `choir:${selected.id}`,
+      deck: slides,
+    });
   };
 
   const handleNew = () => {
@@ -126,29 +147,6 @@ export function ChoirLyricsPage() {
   const updateSelected = (patch: Partial<ChoirLyrics>) => {
     if (!selected) return;
     useAppStore.getState().updateChoirLyrics(selected.id, patch);
-  };
-
-  const updateLine = (index: number, value: string) => {
-    if (!selected) return;
-    const lines = [...selected.lines];
-    lines[index] = value;
-    updateSelected({ lines });
-  };
-
-  const addLine = () => updateSelected({ lines: [...(selected?.lines ?? []), ''] });
-
-  const removeLine = (index: number) => {
-    if (!selected) return;
-    updateSelected({ lines: selected.lines.filter((_, i) => i !== index) });
-  };
-
-  const moveLine = (index: number, direction: -1 | 1) => {
-    if (!selected) return;
-    const target = index + direction;
-    if (target < 0 || target >= selected.lines.length) return;
-    const lines = [...selected.lines];
-    [lines[index], lines[target]] = [lines[target], lines[index]];
-    updateSelected({ lines });
   };
 
   const handleDuplicate = (item: ChoirLyrics) => {
@@ -173,11 +171,68 @@ export function ChoirLyricsPage() {
     toast('Added to the active service programme.');
   };
 
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      {selected && (
+        <div className="qa-section">
+          <div className="qa-section-title">Line navigation</div>
+          <div className="qa-info">
+            {previewForSelected && lineCount > 0
+              ? `Line ${currentLineIndex + 1} of ${lineCount}`
+              : lineCount > 0
+                ? `${lineCount} lines — not prepared`
+                : 'No lines yet'}
+          </div>
+          <div className="qa-actions">
+            <Button
+              size="sm"
+              icon="chevronLeft"
+              disabled={!previewForSelected || currentLineIndex <= 0}
+              onClick={() => goToLine(currentLineIndex - 1)}
+            >
+              Previous line
+            </Button>
+            <Button
+              size="sm"
+              icon="chevronRight"
+              disabled={!previewForSelected || currentLineIndex >= lineCount - 1}
+              onClick={() => goToLine(currentLineIndex + 1)}
+            >
+              Next line
+            </Button>
+          </div>
+        </div>
+      )}
+      <div className="qa-section">
+        <div className="qa-section-title">Lyric display</div>
+        <RangeField
+          label="Font size"
+          value={choirStyle.fontSize}
+          min={24}
+          max={120}
+          unit="px"
+          onChange={(fontSize) => useAppStore.getState().updateFeatureStyle('choir', { fontSize })}
+        />
+        <RangeField
+          label="Background opacity"
+          value={Math.round(choirStyle.backgroundOpacity * 100)}
+          min={0}
+          max={100}
+          unit="%"
+          onChange={(value) =>
+            useAppStore.getState().updateFeatureStyle('choir', { backgroundOpacity: value / 100 })
+          }
+        />
+      </div>
+      <PreviewQuickActions feature="choir" showFormat showNavigation={false} />
+    </div>,
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="Choir Lyrics"
-        subtitle="Manual line-by-line lyric display for choir ministration. One line is shown at a time; the operator decides when to advance. Selecting and navigating lines updates OBS Studio Preview only."
+        subtitle="One lyric line per presentation step. Select a set, then use Previous line / Next line to prepare each line in OBS Preview."
         actions={
           <>
             <Button icon="upload" onClick={() => setImportOpen(true)}>
@@ -283,81 +338,19 @@ export function ChoirLyricsPage() {
         </Card>
 
         <div className="col col-gap-lg">
-          <PreviewPanel feature="choir" title="Choir Lyrics Preview" />
-
           {selected ? (
             <>
               <Card
-                title="Manual line control"
-                description="Line by line only — no automatic progression, no scrolling and no auto-cycling. Each click prepares the next line in OBS Preview."
+                title="Choir lyrics editor"
                 actions={
                   <Button
                     size="sm"
-                    variant="primary"
-                    icon="play"
-                    onClick={() => previewSet(selected, currentLineIndex)}
+                    variant="danger"
+                    icon="trash"
+                    onClick={() => setDeleteTarget(selected)}
                   >
-                    Prepare line
+                    Delete
                   </Button>
-                }
-              >
-                <div className="col col-gap-sm">
-                  <div className="row-wrap" style={{ alignItems: 'center' }}>
-                    <Button
-                      icon="chevronLeft"
-                      disabled={!previewForSelected || currentLineIndex <= 0}
-                      onClick={() => goToLine(currentLineIndex - 1)}
-                    >
-                      Previous line
-                    </Button>
-                    <Button
-                      icon="chevronRight"
-                      disabled={!previewForSelected || currentLineIndex >= lineCount - 1}
-                      onClick={() => goToLine(currentLineIndex + 1)}
-                    >
-                      Next line
-                    </Button>
-                    <Badge tone={previewForSelected ? 'gold' : 'neutral'}>
-                      {lineCount > 0 && previewForSelected
-                        ? `Line ${currentLineIndex + 1} of ${lineCount}`
-                        : lineCount > 0
-                          ? `${lineCount} lines — not prepared`
-                          : 'No lines yet'}
-                    </Badge>
-                    <span className="tiny dim">
-                      Choir Lyrics shows one line at a time and has no part-number indicator.
-                    </span>
-                  </div>
-                  {previewForSelected && preview.slides[preview.index] && (
-                    <div className="stage-frame">
-                      <SlidePreview slide={preview.slides[preview.index]} />
-                    </div>
-                  )}
-                  {previewForSelected && preview.slides[preview.index]?.body && (
-                    <p className="selected-text" aria-live="polite">
-                      {preview.slides[preview.index]?.body}
-                    </p>
-                  )}
-                </div>
-              </Card>
-
-              <Card
-                title="Choir lyrics editor"
-                description="One lyric line per row. Blank rows are skipped when preparing. Changes save automatically and refresh OBS Preview when this set is prepared."
-                actions={
-                  <>
-                    <Button size="sm" icon="copy" onClick={() => handleDuplicate(selected)}>
-                      Duplicate
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      icon="trash"
-                      onClick={() => setDeleteTarget(selected)}
-                    >
-                      Delete
-                    </Button>
-                  </>
                 }
               >
                 <div className="col col-gap-lg">
@@ -373,54 +366,70 @@ export function ChoirLyricsPage() {
                       <span className="section-label" style={{ marginBottom: 0 }}>
                         Lyric lines ({selected.lines.length})
                       </span>
-                      <Button size="sm" icon="plus" onClick={addLine}>
-                        Add line
-                      </Button>
+                      <div className="row" style={{ gap: 4 }}>
+                        <Button
+                          size="sm"
+                          icon="plus"
+                          onClick={() => updateSelected({ lines: [...selected.lines, ''] })}
+                        >
+                          Add line
+                        </Button>
+                      </div>
                     </div>
-                    <div className="col col-gap-sm" ref={lineRef}>
+                    <div
+                      className="choir-line-editor"
+                      role="listbox"
+                      aria-label="Choir lyric lines"
+                    >
                       {selected.lines.length === 0 && (
-                        <p className="small muted">
-                          No lines yet. Add a line or import a .docx/.txt file.
-                        </p>
+                        <p className="small muted">No lines yet. Add a line or import a file.</p>
                       )}
-                      {selected.lines.map((line, index) => (
-                        <div key={index} className="row-start">
-                          <span className="mono dim" style={{ paddingTop: 8, minWidth: 22 }}>
-                            {String(index + 1).padStart(2, '0')}
-                          </span>
-                          <Input
-                            value={line}
-                            aria-label={`Lyric line ${index + 1}`}
-                            placeholder="Enter one lyric line…"
-                            onChange={(e) => updateLine(index, e.target.value)}
-                          />
-                          <div className="col" style={{ gap: 4 }}>
-                            <IconButton
-                              icon="chevronUp"
-                              label={`Move line ${index + 1} up`}
-                              variant="secondary"
-                              disabled={index === 0}
-                              onClick={() => moveLine(index, -1)}
-                            />
-                            <IconButton
-                              icon="chevronDown"
-                              label={`Move line ${index + 1} down`}
-                              variant="secondary"
-                              disabled={index === selected.lines.length - 1}
-                              onClick={() => moveLine(index, 1)}
+                      {selected.lines.map((line, index) => {
+                        const active = previewForSelected && currentLineIndex === index;
+                        return (
+                          <div key={index} className={`choir-line-row${active ? ' selected' : ''}`}>
+                            <button
+                              type="button"
+                              role="option"
+                              aria-selected={active}
+                              className="choir-line-select"
+                              onClick={() => goToLine(index)}
+                              title="Select this line. Press Enter to prepare it."
+                            >
+                              <span className="mono dim">{String(index + 1).padStart(2, '0')}</span>
+                              <span className="choir-line-preview truncate">
+                                {line || '(empty line)'}
+                              </span>
+                            </button>
+                            <Input
+                              value={line}
+                              aria-label={`Lyric line ${index + 1}`}
+                              placeholder="Enter one lyric line…"
+                              onChange={(e) => {
+                                const lines = [...selected.lines];
+                                lines[index] = e.target.value;
+                                updateSelected({ lines });
+                              }}
                             />
                             <IconButton
                               icon="trash"
                               label={`Delete line ${index + 1}`}
                               variant="danger"
-                              onClick={() => removeLine(index)}
+                              onClick={() =>
+                                updateSelected({
+                                  lines: selected.lines.filter((_, i) => i !== index),
+                                })
+                              }
                             />
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
-                  <Field label="Or paste lyrics (one line per row)" hint="Blank lines are ignored.">
+                  <Field
+                    label="Or paste lyrics (one line per row)"
+                    hint="Blank lines are ignored. Editing does not publish a line."
+                  >
                     <Textarea
                       rows={4}
                       value={selected.lines.join('\n')}

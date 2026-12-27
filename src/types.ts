@@ -125,6 +125,13 @@ export interface FeatureStyleSettings {
   slideNumberRight: number;
   slideNumberBottom: number;
 
+  /* Urgent announcement broadcast lower third */
+  urgentBarPosition?: 'top' | 'bottom';
+  urgentBarWidth?: number;
+  urgentBarHeight?: number;
+  urgentBarBottom?: number;
+  urgentIndicatorEnabled?: boolean;
+
   /* Notes lower-third */
   lowerThirdLayout: LowerThirdLayoutId;
   lowerThirdHorizontal: HorizontalAlign;
@@ -533,6 +540,8 @@ export interface Slide {
     hymnNumber?: number;
     hasRefrain?: boolean;
   };
+  /** Urgent announcements use the broadcast-style urgent lower third. */
+  urgent?: boolean;
 }
 
 export interface Presentation {
@@ -683,6 +692,8 @@ export interface AppSettings {
   previewShowSample: boolean;
   /** Operator interface theme. Independent from the OBS presentation theme. */
   uiTheme: 'dark' | 'light';
+  /** Whether the contextual Quick Actions layout column is open. */
+  quickActionsOpen: boolean;
   /** Independent customization for Bible, Prayers, Announcements, Hymns, Notes and Testimony. */
   featureStyles: Record<FeatureKey, FeatureStyleSettings>;
   /** Saved reusable configurations. */
@@ -748,6 +759,8 @@ export interface LiveState {
   index: number;
   total: number;
   sourceTitle: string;
+  /** Identity of the presentation currently rendered (used for Preview/Program updates). */
+  presentationKey?: string | null;
   /** Changes only when a new presentation/content set is sent (used by content-change animations). */
   contentKey?: string;
   theme: PresentationTheme;

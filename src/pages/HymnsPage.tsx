@@ -28,8 +28,8 @@ import {
   Select,
   Textarea,
 } from '../components/ui';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
-import { SlidePreview } from '../components/presentation/SlidePreview';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 
 function slideLabel(hymn: Hymn, index: number): string {
   const slide = hymnToFeatureSlides(hymn)[index];
@@ -102,52 +102,28 @@ export function HymnsPage() {
     if (input) input.focus();
   }, []);
 
-  // Editing hymn content refreshes the prepared Preview deck while keeping the
-  // active slide, deck scope and stable slide IDs intact.
+  // Editing hymn content refreshes the prepared deck while keeping the active
+  // slide. Updates Live immediately when this hymn's presentation is on air.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'hymns' || preview.slides.length === 0) return;
-    const deckIds: string[] = [];
-    for (const slide of preview.slides) {
-      const refId = slide.source?.refId;
-      if (refId && !deckIds.includes(refId)) deckIds.push(refId);
-    }
-    if (deckIds.length === 0) return;
-
-    const activeSlide = preview.slides[preview.index];
-    const activeRefId = activeSlide?.source?.refId;
-    let activeOffset = 0;
-    if (activeRefId) {
-      for (let i = 0; i < preview.index; i += 1) {
-        if (preview.slides[i]?.source?.refId === activeRefId) activeOffset += 1;
-      }
-    }
-
-    const lists = deckIds.map((id) => {
-      const hymn = hymns.find((h) => h.id === id);
-      if (!hymn) return [];
-      const number = hymns.findIndex((h) => h.id === id) + 1;
-      return hymnToFeatureSlides(hymn, {
-        hymnNumber: number > 0 ? number : undefined,
-      });
+    const refId = preview.slides[0]?.source?.refId;
+    if (!refId || preview.presentationKey !== `hymn:${refId}`) return;
+    const hymn = hymns.find((h) => h.id === refId);
+    if (!hymn) return;
+    const slides = buildSlides(hymn);
+    if (slides.length === 0) return;
+    preparePreview({
+      slides,
+      title: hymn.title,
+      feature: 'hymns',
+      format: preview.format,
+      index: Math.min(preview.index, slides.length - 1),
+      sourceId: `hymn:${refId}`,
+      presentationKey: `hymn:${refId}`,
+      deck: slides,
     });
-    const nextSlides = lists.flat();
-    if (nextSlides.length === 0) {
-      usePreviewStore.getState().clearPreview();
-      syncPreviewToChannel();
-      return;
-    }
-    let nextIndex = Math.min(preview.index, nextSlides.length - 1);
-    if (activeRefId && deckIds.includes(activeRefId)) {
-      const refIndex = deckIds.indexOf(activeRefId);
-      let base = 0;
-      for (let i = 0; i < refIndex; i += 1) base += lists[i].length;
-      const maxLocal = Math.max(0, lists[refIndex].length - 1);
-      nextIndex = Math.min(base + Math.min(activeOffset, maxLocal), nextSlides.length - 1);
-    }
-    usePreviewStore.getState().updateSlides(nextSlides);
-    usePreviewStore.getState().goTo(nextIndex);
-    syncPreviewToChannel();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hymns]);
 
   const buildSlides = (hymn: Hymn) => {
@@ -160,12 +136,15 @@ export function HymnsPage() {
     const slides = buildSlides(hymn);
     setSelectedSlideIndexes(slides.map((_, i) => i));
     if (slides.length > 0) {
+      const key = `hymn:${hymn.id}`;
       preparePreview({
         slides,
         title: hymn.title,
         feature: 'hymns',
         index: 0,
-        sourceId: hymn.id,
+        sourceId: key,
+        presentationKey: key,
+        deck: slides,
       });
     }
   };
@@ -178,12 +157,15 @@ export function HymnsPage() {
       return;
     }
     const slides = indexes.map((i) => slidesForSelected[i]).filter(Boolean);
+    const key = `hymn:${selected.id}`;
     preparePreview({
       slides,
       title: selected.title,
       feature: 'hymns',
       index: 0,
-      sourceId: selected.id,
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
     toast(
       `Prepared ${slides.length} selected slide${slides.length === 1 ? '' : 's'} in OBS Preview.`,
@@ -192,19 +174,30 @@ export function HymnsPage() {
 
   const previewAll = (startIndex = 0) => {
     if (!selected || slidesForSelected.length === 0) return;
+    const key = `hymn:${selected.id}`;
     preparePreview({
       slides: slidesForSelected,
       title: selected.title,
       feature: 'hymns',
       index: startIndex,
-      sourceId: selected.id,
+      sourceId: key,
+      presentationKey: key,
+      deck: slidesForSelected,
     });
   };
 
   const previewSlideAt = (index: number) => {
-    if (!selected) return;
-    setSelectedId(selected.id);
-    previewAll(index);
+    if (!selected || !slidesForSelected[index]) return;
+    const key = `hymn:${selected.id}`;
+    preparePreview({
+      slides: slidesForSelected,
+      title: selected.title,
+      feature: 'hymns',
+      index,
+      sourceId: key,
+      presentationKey: key,
+      deck: slidesForSelected,
+    });
   };
 
   const openNewHymn = () => {
@@ -325,6 +318,38 @@ export function HymnsPage() {
     verses.splice(target, 0, moved);
     updateSelected({ verses });
   };
+
+  const previewState = usePreviewStore();
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      {selected && slidesForSelected.length > 0 && (
+        <div className="qa-section">
+          <div className="qa-section-title">Sections</div>
+          <div className="qa-info">
+            {selected.title} · {slidesForSelected.length} sections
+          </div>
+          <div className="qa-actions">
+            {slidesForSelected.map((slide, index) => (
+              <Button
+                key={`${selected.id}-qa-${index}-${slide.hymn?.frame ?? 's'}`}
+                size="sm"
+                variant={
+                  previewState.presentationKey === `hymn:${selected.id}` &&
+                  previewState.index === index
+                    ? 'primary'
+                    : 'secondary'
+                }
+                onClick={() => previewSlideAt(index)}
+              >
+                {slideLabel(selected, index)}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      <PreviewQuickActions feature="hymns" showFormat showNavigation />
+    </div>,
+  );
 
   return (
     <div className="page">
@@ -493,8 +518,6 @@ export function HymnsPage() {
         </div>
 
         <div className="col col-gap-lg">
-          <PreviewPanel feature="hymns" title="Hymn Preview" />
-
           {selected ? (
             <>
               <Card
@@ -520,75 +543,75 @@ export function HymnsPage() {
                     >
                       {setIds.includes(selected.id) ? 'In choir set' : 'Add to choir set'}
                     </Button>
-                    <Button size="sm" variant="primary" icon="play" onClick={() => previewAll(0)}>
-                      Preview hymn
-                    </Button>
                   </>
                 }
               >
-                <div className="row-wrap" style={{ marginBottom: 10 }}>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon="play"
-                    onClick={sendSelectedToPreview}
-                    disabled={selectedSlideIndexes.length === 0}
-                  >
-                    Send{' '}
-                    {selectedSlideIndexes.length === slidesForSelected.length
-                      ? 'all'
-                      : `${selectedSlideIndexes.length} selected`}{' '}
-                    to Preview
-                  </Button>
-                  <Button
-                    size="sm"
-                    icon="check"
-                    onClick={() => setSelectedSlideIndexes(slidesForSelected.map((_, i) => i))}
-                  >
-                    Select all slides
-                  </Button>
-                  <span className="tiny dim">
-                    Order: Title → Verse 1 → Refrain → remaining verses. Use ← → in Preview to move
-                    verse by verse.
+                <div className="row-between" style={{ marginBottom: 8 }}>
+                  <span className="field-label">
+                    Slides ({selectedSlideIndexes.length}/{slidesForSelected.length})
                   </span>
+                  <div className="row">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedSlideIndexes(slidesForSelected.map((_, i) => i))}
+                    >
+                      All
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setSelectedSlideIndexes([])}>
+                      None
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon="play"
+                      onClick={sendSelectedToPreview}
+                      disabled={selectedSlideIndexes.length === 0}
+                    >
+                      Send{' '}
+                      {selectedSlideIndexes.length === slidesForSelected.length
+                        ? 'all'
+                        : `${selectedSlideIndexes.length} selected`}{' '}
+                      to Preview
+                    </Button>
+                  </div>
                 </div>
-                <div className="slide-preview-grid">
+                <div className="slide-checklist">
                   {slidesForSelected.map((slide, index) => {
                     const checked = selectedSlideIndexes.includes(index);
                     return (
                       <div
                         key={`${selected.id}-${index}-${slide.hymn?.frame ?? 's'}`}
-                        className="slide-preview-card-wrap"
+                        className={`slide-preview-check slide-checklist-row${checked ? ' checked' : ''}`}
                       >
-                        <label className="slide-preview-check">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={(e) =>
-                              setSelectedSlideIndexes((indexes) =>
-                                e.target.checked
-                                  ? [...indexes, index]
-                                  : indexes.filter((i) => i !== index),
-                              )
-                            }
-                          />
-                          <span className="mono">{String(index + 1).padStart(2, '0')}</span>
-                          <span className="truncate">{slideLabel(selected, index)}</span>
-                        </label>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          aria-label={`Include ${slideLabel(selected, index)}`}
+                          onChange={(e) =>
+                            setSelectedSlideIndexes((indexes) =>
+                              e.target.checked
+                                ? [...indexes, index].sort((a, b) => a - b)
+                                : indexes.filter((i) => i !== index),
+                            )
+                          }
+                        />
                         <button
                           type="button"
-                          className="slide-preview-card"
+                          className="slide-checklist-select"
                           onClick={() => previewSlideAt(index)}
-                          aria-label={`Preview ${slideLabel(selected, index)} of ${selected.title}`}
                         >
-                          <span className="stage-frame slide-preview-thumb">
-                            <SlidePreview slide={slide} />
-                          </span>
+                          <span className="mono">{String(index + 1).padStart(2, '0')}</span>
+                          <span className="truncate">{slideLabel(selected, index)}</span>
                         </button>
                       </div>
                     );
                   })}
                 </div>
+                <p className="tiny dim" style={{ marginTop: 8 }}>
+                  Order: Title → Verse 1 → Refrain → remaining verses. Selecting a slide prepares it
+                  in Preview; use ← → in Preview to move verse by verse.
+                </p>
               </Card>
             </>
           ) : (

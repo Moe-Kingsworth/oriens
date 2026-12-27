@@ -202,6 +202,12 @@ const FEATURE_BASE: FeatureStyleSettings = {
   slideNumberRight: 4,
   slideNumberBottom: -6,
 
+  urgentBarPosition: 'bottom',
+  urgentBarWidth: 86,
+  urgentBarHeight: 0,
+  urgentBarBottom: 5,
+  urgentIndicatorEnabled: true,
+
   lowerThirdLayout: 'bar',
   lowerThirdHorizontal: 'left',
   lowerThirdWidth: 72,
@@ -307,8 +313,12 @@ const FEATURE_DEFAULTS: Record<FeatureKey, Partial<FeatureStyleSettings>> = {
   choir: {
     textAlign: 'center',
     contentHorizontal: 'center',
+    contentVertical: 'bottom',
     fontSize: 64,
     lineHeight: 1.3,
+    backgroundType: 'solid',
+    backgroundColor: '#15100f',
+    backgroundOpacity: 0.74,
   },
 };
 
@@ -385,6 +395,14 @@ export function normalizeFeatureStyle(feature: FeatureKey, raw: unknown): Featur
   merged.slideNumberSize = clampNumber(merged.slideNumberSize, 6, 40, 22);
   merged.slideNumberRight = clampNumber(merged.slideNumberRight, -20, 30, 4);
   merged.slideNumberBottom = clampNumber(merged.slideNumberBottom, -30, 30, -6);
+  merged.urgentBarWidth = clampNumber(merged.urgentBarWidth, 30, 100, 86);
+  merged.urgentBarHeight = clampNumber(merged.urgentBarHeight, 0, 80, 0);
+  merged.urgentBarBottom = clampNumber(merged.urgentBarBottom, 0, 40, 5);
+  merged.urgentIndicatorEnabled =
+    typeof input.urgentIndicatorEnabled === 'boolean'
+      ? input.urgentIndicatorEnabled
+      : base.urgentIndicatorEnabled;
+  merged.urgentBarPosition = input.urgentBarPosition === 'top' ? 'top' : 'bottom';
   merged.lowerThirdWidth = clampNumber(merged.lowerThirdWidth, 30, 100, 72);
   merged.lowerThirdBottom = clampNumber(merged.lowerThirdBottom, 0, 30, 6);
   merged.lowerThirdPadding = clampNumber(merged.lowerThirdPadding, 8, 80, 28);

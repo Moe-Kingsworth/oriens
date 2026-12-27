@@ -6,7 +6,7 @@ This guide is for operators running a service. No programming knowledge is requi
 
 1. Start ORIENS (see the README). Open the operator dashboard in your browser.
 2. For OBS workflows, enable **Studio Mode** in OBS Studio (it has its own Preview and Program
-   panes) and set up the OBS Preview source in **Settings → OBS output** (see
+   panes) and set up the OBS Preview source in **Settings → OBS & output** (see
    [OBS_INTEGRATION.md](OBS_INTEGRATION.md)). For browser-only workflows, click **Output** (or
    **Full screen**) to open the audience screen in a second window.
 3. Check the status chips in the dock header: the broadcast/output status of OBS Program, the
@@ -22,18 +22,21 @@ Mode transition is what takes content from Preview to Program (Live). ORIENS nev
 directly to Live, never changes the OBS Program scene or its sources, and never triggers an OBS
 transition.
 
-- **Dock**: the compact control header shows ORIENS branding, output status, audience output and
-  OBS connection chips, and pill tabs for every module. The Dock page shows the 16:9 Preview
-  (published only to OBS Preview), read-only status rows for what is currently on OBS Program
-  (on-screen content and lower third), the active service programme (click an item to prepare it
-  in OBS Preview), up-next Preview slide, OBS Studio Preview controls and the speaker lower-third
-  card. It is designed to fit a narrow OBS **Docks → Custom Browser Docks** panel.
-- **Preparing anything**: open a library item (hymn, Bible passage, prayer point, sermon section,
-  announcement, testimony, speaker) or a programme item and click **Preview** / **Present** /
-  **Send to Preview**. It loads into the shared Preview and is published to OBS Studio Preview;
-  use **Next/Previous** to move through its slides.
-- **Controls**: `Next`, `Previous`, `OBS Preview` (publish the prepared Preview to OBS Studio
-  Preview), `Discard` / `Clear preview` (clears only Preview), `Output` (open window) and
+- **Operator layout**: primary workspaces sit on the left (Production: Bible, Hymns & Songs,
+  Choir Lyrics, Prayers, Announcements, Notes, Testimonies), supporting workspaces below
+  (Programme, Custom Presentations, Speakers, Media Library, Settings), the active workspace is in
+  the centre and contextual **Quick Actions** occupy a reserved column on the right (on narrower
+  screens the navigation becomes an icon rail and Quick Actions move above the workspace — they
+  never cover it). The Home page (`/`) shows compact status for OBS Program, the prepared OBS
+  Preview, OBS Studio connection and the active service programme.
+- **Preview and Program routing**: selecting content for a presentation that is not on air
+  prepares **OBS Preview only**. Selecting another verse, section, part, lyric line or slide
+  within the presentation already displayed in OBS Program updates the live Browser Source
+  content immediately — without an OBS transition. A different presentation never overwrites the
+  current Program content; OBS Studio's Studio Mode transition remains the only way Preview goes
+  to Program.
+- **Controls**: `Previous` / `Next` (Quick Actions), `OBS Preview` (publish the prepared Preview
+  to OBS Studio Preview), `Clear preview` (clears only Preview), `Output` (open window) and
   `Full screen`. There are no app-level Blank, Hide, Show, Clear Live or Send to Live controls.
 - **Keyboard shortcuts** (when not typing in a field): `→`/`PageDown` next Preview slide,
   `←`/`PageUp` previous Preview slide, `Enter` publish the selected Preview content to OBS
@@ -159,7 +162,7 @@ Songs. It is intended for choir operators displaying lyrics during a performance
   Program.
 - The independent ticker also supports custom text, choosing whether to include urgent
   announcements, and styling its speed, font size, colours, opacity and position in
-  **Settings → Lower 3rd & ticker**. Changes appear in Preview without interrupting the slide.
+  **Settings → Ticker**. Changes appear in Preview without interrupting the slide.
 - Use **Add to programme** to add an announcement to the active programme, and
   **Import (.docx / .txt)** to import announcements preserving parts, detail rows and scrolling
   text.
@@ -216,8 +219,8 @@ with title, speaker and date, add sections with headings, formatted notes and Bi
 choose which sections to present, prepare them in OBS Preview and add them to the active
 programme. Formatting supports `**bold**`, `*italic*`, `# Heading` and `- bullet`; Bible
 references typed in the text are detected and shown in the configured reference colour. Existing
-Sermon records are preserved, and the standalone **Sermon Notes** navigation item remains available
-during Phase 2.
+Sermon records are preserved. Sermon notes are opened from the **Sermon notes** tab inside Notes;
+the legacy `#/sermon-notes` route opens that tab directly.
 
 ## Testimony
 
@@ -280,11 +283,11 @@ slide editors and theme backgrounds.
 - **Animations** — per-feature fade, slide, zoom, dissolve or none, with duration, direction,
   easing and whether the animation applies to every slide or only when presentation content
   changes.
-- **OBS output** — display resolution/aspect ratio, default slide layout, OBS Studio connection
-  (connection details and Preview-source setup/status only; no Program-scene source controls),
-  Preview and audience output URLs, optional live relay URL for static hosting such as Vercel, and
-  guide.
-- **Lower 3rd & ticker** — ticker appearance settings (speaker lower-third appearance and sizing are in Pastor Card).
+- **General** also contains display resolution/aspect ratio and the default slide layout.
+- **OBS output** — OBS Studio connection (connection details and Preview-source setup/status
+  only; no Program-scene source controls), OBS Preview output URL, optional live relay URL for
+  static hosting such as Vercel, and the connection guide.
+- **Ticker** — ticker appearance settings (speaker lower-third appearance and sizing are in Pastor Card).
 - **Data & backup** — library overview, export/import full backup, restore default settings.
 
 The preview panel shows the current output, the selected feature’s live Preview content, or a

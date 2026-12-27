@@ -5,17 +5,60 @@ import { normalizeRelayUrl, type RelayEndpoint } from './relayUrl';
 export type SyncRole = 'operator' | 'output';
 export type SyncStatus = 'connected' | 'disconnected';
 /** Independent presentation channels: broadcast Live and OBS Preview. */
-export type SyncChannel = 'live' | 'preview';
+export type SyncChannel = 'live' | 'preview' | `preview:${number}`;
+
+/** True for a preview channel used by OBS Preview Browser Sources. */
+export function isPreviewChannel(channel: SyncChannel): channel is 'preview' | `preview:${number}` {
+  return channel === 'preview' || /^preview:\d+$/.test(channel);
+}
+
+/** Parse a channel query value safely; invalid values fall back to live. */
+export function parseChannel(value: string | null | undefined): SyncChannel {
+  if (!value) return 'live';
+  if (value === 'preview') return 'preview';
+  if (/^preview:\d+$/.test(value)) return value as `preview:${number}`;
+  return value === 'live' ? 'live' : 'live';
+}
 type StateListener = (state: LiveState) => void;
 type StatusListener = (status: SyncStatus) => void;
 
-const CHANNEL_NAME = 'oriens-live';
 const LEGACY_CHANNEL_NAME = 'shiloh-live';
-const PREVIEW_CHANNEL_NAME = 'oriens-preview';
 const STORAGE_KEY = 'oriens-live-state';
 /** Previous SHILOH key; read as a fallback so late-opening outputs keep working. */
 const LEGACY_STORAGE_KEY = 'shiloh-live-state';
-const PREVIEW_STORAGE_KEY = 'oriens-preview-state';
+
+/** Latest state published by this operator per channel (in-memory identity registry). */
+const latestPublished = new Map<string, LiveState>();
+
+export function getLatestPublishedState(channel: SyncChannel): LiveState | null {
+  return latestPublished.get(channel) ?? null;
+}
+
+/** Latest state published by this operator on any channel. */
+export function setLatestPublishedState(channel: SyncChannel, state: LiveState | null): void {
+  if (state) latestPublished.set(channel, state);
+  else latestPublished.delete(channel);
+}
+
+export function clearLatestPublishedStates(): void {
+  latestPublished.clear();
+}
+
+function storageKey(channel: SyncChannel): string {
+  return channel === 'live'
+    ? 'oriens-live-state'
+    : channel === 'preview'
+      ? 'oriens-preview-state'
+      : `oriens-${channel}-state`;
+}
+
+function broadcastName(channel: SyncChannel): string {
+  return channel === 'live'
+    ? 'oriens-live'
+    : channel === 'preview'
+      ? 'oriens-preview'
+      : `oriens-${channel}`;
+}
 
 interface ChannelMessage {
   type: 'state' | 'request-state';
@@ -90,7 +133,7 @@ export class LiveSyncClient {
           }
         }
       };
-      const channelName = channel === 'preview' ? PREVIEW_CHANNEL_NAME : CHANNEL_NAME;
+      const channelName = broadcastName(channel);
       try {
         this.broadcast = new BroadcastChannel(channelName);
         this.broadcast.onmessage = onChannelMessage;
@@ -146,8 +189,9 @@ export class LiveSyncClient {
   publish(state: LiveState): void {
     if (this.role !== 'operator') return;
     this.lastPublished = state;
+    latestPublished.set(this.channel, state);
     try {
-      localStorage.setItem(storageKeyFor(this.channel), JSON.stringify(state));
+      localStorage.setItem(storageKey(this.channel), JSON.stringify(state));
     } catch {
       /* storage may be full or unavailable — live sync still works */
     }
@@ -227,6 +271,11 @@ export class LiveSyncClient {
     this.statusListeners.clear();
   }
 
+  getLastPublished(): LiveState | null {
+    return this.lastPublished;
+  }
+
+  /** Force reconnection to a new channel is handled by getLiveSync; request the latest state. */
   private async probeRelay(): Promise<void> {
     this.relayChecked = true;
     if (this.closed) return;
@@ -276,10 +325,8 @@ export class LiveSyncClient {
       const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       baseWsUrl = `${protocol}//${window.location.host}/live`;
     }
-    const url =
-      this.channel === 'preview'
-        ? `${baseWsUrl}?role=${this.role}&channel=preview`
-        : `${baseWsUrl}?role=${this.role}`;
+    const channel = this.channel === 'live' ? '' : `&channel=${encodeURIComponent(this.channel)}`;
+    const url = `${baseWsUrl}?role=${this.role}${channel}`;
     let socket: WebSocket;
     try {
       socket = new WebSocket(url);
@@ -346,7 +393,7 @@ export class LiveSyncClient {
     if (this.role !== 'output') return;
     this.lastReceived = state;
     try {
-      localStorage.setItem(storageKeyFor(this.channel), JSON.stringify(state));
+      localStorage.setItem(storageKey(this.channel), JSON.stringify(state));
     } catch {
       /* ignore */
     }
@@ -360,17 +407,13 @@ export class LiveSyncClient {
   }
 }
 
-function storageKeyFor(channel: SyncChannel): string {
-  return channel === 'preview' ? PREVIEW_STORAGE_KEY : STORAGE_KEY;
-}
-
 function readStoredState(channel: SyncChannel = 'live'): LiveState | null {
   try {
     if (typeof localStorage === 'undefined') return null;
     const raw =
-      channel === 'preview'
-        ? localStorage.getItem(PREVIEW_STORAGE_KEY)
-        : (localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY));
+      channel === 'live'
+        ? (localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY))
+        : localStorage.getItem(storageKey(channel));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LiveState;
     return parsed && typeof parsed === 'object' ? parsed : null;
@@ -426,4 +469,5 @@ export function getLiveSync(
 export function resetLiveSyncClients(): void {
   for (const entry of clients.values()) entry.client.close();
   clients.clear();
+  latestPublished.clear();
 }

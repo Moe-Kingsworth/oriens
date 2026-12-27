@@ -168,11 +168,13 @@ live store, so theme/ticker/lower-third edits appear on the output immediately.
   `MediaVisual`, `SlidePreview`. `LowerThird` supports speaker cards, Notes (with independent
   section styles and Scriptural References), Bible scripture and a generic feature lower third
   (`featureSlide`) used by Prayers, Announcements, Hymns/Songs and Choir Lyrics.
-- `src/components/notes/SermonNotesPanel.tsx` — consolidated Sermon Notes workflow used by both
-  the Notes workspace (Sermon notes tab) and the standalone Sermon Notes workspace during Phase 2.
+- `src/components/notes/SermonNotesPanel.tsx` — Sermon Notes workflow embedded in the Notes
+  workspace as the "Sermon notes" tab (the legacy `/sermon-notes` route opens that tab).
 - `src/components/import/ImportDialog.tsx` — shared import preview/edit/validate/confirm dialog.
-- `src/components/layout/AppShell.tsx` — compact OBS dock header (pill tab navigation,
-  live/output/OBS status chips), global keyboard shortcuts, skip link.
+- `src/lib/navigation.ts` — single source of truth for grouped workspace navigation and route
+  titles.
+- `src/components/layout/AppShell.tsx` — compact OBS dock header (grouped pill navigation,
+  output/OBS status chips), global keyboard shortcuts, skip link.
 - `src/pages/` — one page per module plus `OutputPage`.
 - `server/` — relay + production static server.
 

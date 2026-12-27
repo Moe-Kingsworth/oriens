@@ -24,7 +24,7 @@ import { getRepository } from '../lib/storage/repository';
 import { flushPersist, useAppStore } from '../store/appStore';
 import { clearTranslationCache, useBibleStore } from '../store/bibleStore';
 import { useLiveStore } from '../store/liveStore';
-import { useObsStore, getPreviewOutputUrl } from '../store/obsStore';
+import { useObsStore, getPreviewOutputUrl, getPreviewOutputUrlForSlot } from '../store/obsStore';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -41,25 +41,14 @@ import {
   Select,
   Toggle,
 } from '../components/ui';
-import { SLIDE_LAYOUTS } from '../lib/slides/layouts';
 import { createSlide } from '../lib/slides/generate';
+import { SLIDE_LAYOUTS } from '../lib/slides/layouts';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 
-type SettingsTab =
-  | 'general'
-  | 'presets'
-  | 'bible'
-  | 'prayers'
-  | 'announcements'
-  | 'hymns'
-  | 'notes'
-  | 'testimony'
-  | 'choir'
-  | 'pastor'
-  | 'animations'
-  | 'obs'
-  | 'overlays'
-  | 'data';
+type SettingsTab = 'interface' | 'presentation' | 'appearance' | 'overlays' | 'obs' | 'data';
+
+type AppearanceFeature =
+  'bible' | 'prayers' | 'announcements' | 'hymns' | 'notes' | 'testimony' | 'choir';
 
 const SAMPLE_SLIDE: Slide = createSlide('scripture', {
   kicker: 'SUNDAY SERVICE',
@@ -93,7 +82,8 @@ export function SettingsPage() {
   const liveState = useLiveStore((s) => s.liveState);
   const relayConnected = useLiveStore((s) => s.relayConnected);
   const obs = useObsStore();
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const [tab, setTab] = useState<SettingsTab>('interface');
+  const [appearanceFeature, setAppearanceFeature] = useState<AppearanceFeature>('bible');
   const [animationFeature, setAnimationFeature] = useState<FeatureKey>('announcements');
   const preview = usePreviewStore();
   const [includeMedia, setIncludeMedia] = useState(true);
@@ -133,24 +123,7 @@ export function SettingsPage() {
     [liveState, settings.previewShowSample],
   );
 
-  const activeFeature: FeatureKey | null =
-    tab === 'bible'
-      ? 'bible'
-      : tab === 'prayers'
-        ? 'prayers'
-        : tab === 'announcements'
-          ? 'announcements'
-          : tab === 'hymns'
-            ? 'hymns'
-            : tab === 'notes'
-              ? 'notes'
-              : tab === 'testimony'
-                ? 'testimony'
-                : tab === 'choir'
-                  ? 'choir'
-                  : tab === 'animations'
-                    ? animationFeature
-                    : null;
+  const activeFeature: FeatureKey | null = tab === 'appearance' ? appearanceFeature : null;
 
   const settingsPreviewState = useMemo(() => {
     if (!activeFeature) return previewState;
@@ -365,25 +338,17 @@ export function SettingsPage() {
               onChange={setTab}
               ariaLabel="Settings sections"
               options={[
-                { value: 'general', label: 'General' },
-                { value: 'presets', label: 'Presets' },
-                { value: 'bible', label: 'Bible' },
-                { value: 'prayers', label: 'Prayers' },
-                { value: 'announcements', label: 'Announcements' },
-                { value: 'hymns', label: 'Hymns' },
-                { value: 'notes', label: 'Notes' },
-                { value: 'testimony', label: 'Testimony' },
-                { value: 'choir', label: 'Choir Lyrics' },
-                { value: 'pastor', label: 'Pastor Card' },
-                { value: 'animations', label: 'Animations' },
-                { value: 'obs', label: 'OBS output' },
-                { value: 'overlays', label: 'Lower 3rd & ticker' },
+                { value: 'interface', label: 'Interface' },
+                { value: 'presentation', label: 'Presentation & presets' },
+                { value: 'appearance', label: 'Feature appearance' },
+                { value: 'overlays', label: 'Speaker card & ticker' },
+                { value: 'obs', label: 'OBS & output' },
                 { value: 'data', label: 'Data & backup' },
               ]}
             />
           </div>
 
-          {tab === 'general' && (
+          {tab === 'interface' && (
             <>
               <Card
                 title="Interface theme"
@@ -427,6 +392,23 @@ export function SettingsPage() {
                 </div>
               </Card>
 
+              <Card title="Navigation preferences">
+                <div className="col">
+                  <Toggle
+                    checked={settings.quickActionsOpen}
+                    onChange={(quickActionsOpen) =>
+                      useAppStore.getState().updateSettings({ quickActionsOpen })
+                    }
+                    label="Show Quick Actions panel"
+                    description="Quick Actions occupy a reserved layout column beside the workspace on wide screens and an inline area above the workspace on narrower screens. They never cover the workspace."
+                  />
+                </div>
+              </Card>
+            </>
+          )}
+
+          {tab === 'presentation' && (
+            <>
               <Card
                 title="Presentation themes"
                 description="Choose a starting point for your church presentation appearance, then fine-tune it below."
@@ -629,7 +611,7 @@ export function SettingsPage() {
             </>
           )}
 
-          {tab === 'obs' && (
+          {tab === 'presentation' && (
             <>
               <Card
                 title="Display resolution & aspect ratio"
@@ -740,116 +722,44 @@ export function SettingsPage() {
                   </Select>
                 </Field>
               </Card>
+              <PresetsPanel />
             </>
           )}
 
-          {tab === 'presets' && <PresetsPanel />}
-
-          {tab === 'bible' && <FeatureStyleEditor key="bible" feature="bible" />}
-
-          {tab === 'prayers' && <FeatureStyleEditor key="prayers" feature="prayers" />}
-
-          {tab === 'announcements' && (
-            <FeatureStyleEditor key="announcements" feature="announcements" />
-          )}
-
-          {tab === 'hymns' && <FeatureStyleEditor key="hymns" feature="hymns" />}
-
-          {tab === 'notes' && <FeatureStyleEditor key="notes" feature="notes" />}
-
-          {tab === 'testimony' && <FeatureStyleEditor key="testimony" feature="testimony" />}
-
-          {tab === 'choir' && <FeatureStyleEditor key="choir" feature="choir" />}
-
-          {tab === 'pastor' && <PastorCardSettings />}
-
-          {tab === 'animations' && (
-            <AnimationEditor feature={animationFeature} onFeatureChange={setAnimationFeature} />
+          {tab === 'appearance' && (
+            <>
+              <div className="settings-tab-row">
+                <Segmented
+                  value={appearanceFeature}
+                  onChange={(value) => setAppearanceFeature(value as AppearanceFeature)}
+                  ariaLabel="Appearance feature"
+                  options={[
+                    { value: 'bible', label: 'Bible' },
+                    { value: 'prayers', label: 'Prayers' },
+                    { value: 'announcements', label: 'Announcements' },
+                    { value: 'hymns', label: 'Hymns' },
+                    { value: 'notes', label: 'Notes' },
+                    { value: 'testimony', label: 'Testimony' },
+                    { value: 'choir', label: 'Choir Lyrics' },
+                  ]}
+                />
+              </div>
+              <FeatureStyleEditor key={appearanceFeature} feature={appearanceFeature} />
+              <Card
+                title="Animation"
+                description="Per-feature animation for the selected appearance feature."
+              >
+                <AnimationEditor
+                  feature={animationFeature}
+                  onFeatureChange={(value) => setAnimationFeature(value)}
+                />
+              </Card>
+            </>
           )}
 
           {tab === 'overlays' && (
             <>
-              <Card
-                title="Lower third appearance"
-                description="Global colours and sizing for speaker lower thirds. Element visibility and presets are managed on the Speakers page."
-              >
-                <div className="form-grid">
-                  <ColorField
-                    label="Panel background"
-                    value={theme.lowerThird.backgroundColor}
-                    onChange={(backgroundColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ backgroundColor })
-                    }
-                  />
-                  <ColorField
-                    label="Name colour"
-                    value={theme.lowerThird.textColor}
-                    onChange={(textColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ textColor })
-                    }
-                  />
-                  <ColorField
-                    label="Title colour"
-                    value={theme.lowerThird.titleColor}
-                    onChange={(titleColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ titleColor })
-                    }
-                  />
-                  <ColorField
-                    label="Accent colour"
-                    value={theme.lowerThird.accentColor}
-                    onChange={(accentColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ accentColor })
-                    }
-                  />
-                  <RangeField
-                    label="Name font size"
-                    value={theme.lowerThird.fontSize}
-                    min={24}
-                    max={88}
-                    unit="px"
-                    onChange={(fontSize) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ fontSize })
-                    }
-                  />
-                  <RangeField
-                    label="Corner radius"
-                    value={theme.lowerThird.radius}
-                    min={0}
-                    max={36}
-                    unit="px"
-                    onChange={(radius) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ radius })
-                    }
-                  />
-                  <Field label="Horizontal position">
-                    <Segmented
-                      value={theme.lowerThird.position}
-                      onChange={(position) =>
-                        useAppStore.getState().updateLowerThirdAppearance({ position })
-                      }
-                      ariaLabel="Lower third horizontal position"
-                      options={[
-                        { value: 'left', label: 'Left' },
-                        { value: 'center', label: 'Centre' },
-                        { value: 'right', label: 'Right' },
-                      ]}
-                    />
-                  </Field>
-                  <Field label="Elements (edit on Speakers page)">
-                    <div className="row-wrap" style={{ paddingTop: 4 }}>
-                      {settings.lowerThird.showPhoto && <Badge tone="gold">Photo</Badge>}
-                      {settings.lowerThird.showName && <Badge tone="gold">Name</Badge>}
-                      {settings.lowerThird.showTitle && <Badge tone="gold">Title</Badge>}
-                      {settings.lowerThird.showDescription && (
-                        <Badge tone="gold">Description</Badge>
-                      )}
-                      <Badge>{settings.lowerThird.layout}</Badge>
-                    </div>
-                  </Field>
-                </div>
-              </Card>
-
+              <PastorCardSettings />
               <Card
                 title="Announcement ticker appearance"
                 description="Enable and edit ticker text on the Announcements page. These settings control how it looks and moves."
@@ -1154,11 +1064,7 @@ export function SettingsPage() {
                   through the local relay cache automatically.
                 </p>
               </Card>
-            </>
-          )}
 
-          {tab === 'obs' && (
-            <>
               <Card
                 title="OBS Preview output"
                 description="The Preview output is a separate renderer at #/output?view=preview. Use it as the OBS Preview Browser Source; ORIENS publishes only to this Preview channel and OBS Studio's own Studio Mode transition takes content to Program."
@@ -1207,26 +1113,40 @@ export function SettingsPage() {
                     {settings.display.height}. The output canvas is transparent when nothing is
                     displayed, so it composites cleanly over cameras in OBS.
                   </Notice>
-                </div>
-              </Card>
-
-              <Card
-                title="Preview settings"
-                description="Controls the 16:9 preview shown in the dock and Settings. Live content is always shown when something is playing."
-              >
-                <div className="col">
+                  <div className="obs-status-row">
+                    <span className="grow small">
+                      <strong>Program Browser Source</strong>{' '}
+                      {obs.programOutputChannel === 'live'
+                        ? 'live (#/output)'
+                        : obs.programOutputChannel
+                          ? `Preview source promoted to Program (${obs.programOutputChannel})`
+                          : obs.status === 'connected'
+                            ? 'not identified'
+                            : 'connect OBS to inspect'}
+                    </span>
+                    <Badge tone={obs.programOutputChannel ? 'green' : 'neutral'}>
+                      {obs.programOutputChannel ?? 'Unknown'}
+                    </Badge>
+                  </div>
+                  <div className="obs-status-row">
+                    <span className="grow small">
+                      <strong>Preview source slot</strong> · Browser Source:{' '}
+                      {settings.obs.sourceName} Preview
+                      {obs.previewTargetSlot > 1 ? ` ${obs.previewTargetSlot}` : ''} ·{' '}
+                      {getPreviewOutputUrlForSlot(settings.relayUrl, obs.previewTargetSlot)}
+                    </span>
+                    <Badge tone={obs.previewTargetSlot > 1 ? 'gold' : 'neutral'}>
+                      Slot {obs.previewTargetSlot}
+                    </Badge>
+                  </div>
                   <Toggle
                     checked={settings.previewShowSample}
                     onChange={(previewShowSample) =>
                       useAppStore.getState().updateSettings({ previewShowSample })
                     }
                     label="Show sample slide when nothing is live"
-                    description="When disabled, the preview stays blank/transparent until you present or preview content."
+                    description="When disabled, the appearance preview stays blank/transparent until content is prepared."
                   />
-                  <p className="tiny dim">
-                    Current preview canvas: {settings.display.width} × {settings.display.height} (
-                    {settings.display.aspectRatio}).
-                  </p>
                 </div>
               </Card>
 

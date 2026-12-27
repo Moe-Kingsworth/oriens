@@ -193,7 +193,7 @@ describe('Bible workspace UI', () => {
     const input = screen.getByLabelText('Bible reference') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'John 3:16' } });
     await waitFor(() => {
-      expect(document.querySelector('.ref-bible-dual-text')?.textContent).toMatch(
+      expect(usePreviewStore.getState().slides[0]?.bible?.dual?.verses[0]?.text).toMatch(
         /only born Son|only Son|begotten/,
       );
     });
@@ -214,7 +214,6 @@ describe('Bible workspace UI', () => {
       useLiveStore.getState().presentSlides([createSlide('title', { title: 'On air' })], 'On air');
     });
     const liveKey = useLiveStore.getState().contentKey;
-    fireEvent.click(screen.getByRole('button', { name: 'Quick actions' }));
     const panel = screen.getByRole('region', { name: 'Bible quick actions' });
     fireEvent.click(within(panel).getByRole('tab', { name: 'Lower Third' }));
     expect(useAppStore.getState().data.settings.bible.mode).toBe('lower-third');

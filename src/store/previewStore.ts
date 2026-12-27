@@ -34,6 +34,14 @@ export interface SetPreviewInput {
   renumber?: boolean;
   /** Optional library id used to keep an edit in sync with the prepared preview. */
   sourceId?: string | null;
+  /**
+   * Identity of the presentation being prepared. Used to decide whether an
+   * update belongs to the presentation already on air (update Live) or a
+   * different presentation (Preview only).
+   */
+  presentationKey?: string | null;
+  /** Optional full deck for later content updates within the same on-air presentation. */
+  deck?: Slide[];
 }
 
 export interface PreviewStore {
@@ -48,6 +56,8 @@ export interface PreviewStore {
   speakerCard: PreviewSpeakerCard | null;
   /** Optional owning library id (e.g. presentation or speaker). */
   sourceId: string | null;
+  /** Identity of the prepared presentation (null when unknown — fail-safe Preview only). */
+  presentationKey: string | null;
   contentKey: string;
 
   setPreview: (input: SetPreviewInput) => void;
@@ -70,6 +80,7 @@ const NUMBERED_FEATURES: FeatureKey[] = ['announcements', 'hymns', 'notes', 'tes
 
 /** Production features that support the Lower Third presentation mode. */
 export const LOWER_THIRD_FEATURES: FeatureKey[] = [
+  'testimony',
   'notes',
   'bible',
   'prayers',
@@ -110,6 +121,7 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
   bibleLowerThird: null,
   speakerCard: null,
   sourceId: null,
+  presentationKey: null,
   contentKey: '',
 
   setPreview: (input) => {
@@ -138,6 +150,7 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
       bibleLowerThird: bibleSettings,
       speakerCard: null,
       sourceId: input.sourceId ?? null,
+      presentationKey: input.presentationKey ?? input.sourceId ?? null,
       contentKey: `preview-${Date.now()}-${previewKeyCounter}`,
     });
   },
@@ -158,6 +171,7 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
         photoMediaId: speaker.photoMediaId,
       },
       sourceId,
+      presentationKey: sourceId ? `speaker:${sourceId}` : null,
       contentKey: `preview-${Date.now()}-${previewKeyCounter}`,
     });
   },
@@ -214,6 +228,7 @@ export const usePreviewStore = create<PreviewStore>((set, get) => ({
       bibleLowerThird: null,
       speakerCard: null,
       sourceId: null,
+      presentationKey: null,
       contentKey: '',
     }),
 }));
@@ -240,7 +255,7 @@ export function stylePreviewSlide(
  */
 export function buildPreviewPresentation(
   preview: Pick<PreviewStore, 'slides' | 'index' | 'title' | 'feature' | 'format' | 'contentKey'> &
-    Partial<Pick<PreviewStore, 'bibleLowerThird' | 'speakerCard'>>,
+    Partial<Pick<PreviewStore, 'bibleLowerThird' | 'speakerCard' | 'presentationKey'>>,
   settings: ReturnType<typeof useAppStore.getState>['data']['settings'],
   media: MediaAsset[],
   liveState?: LiveState | null,
@@ -260,6 +275,7 @@ export function buildPreviewPresentation(
       total: 0,
       sourceTitle: preview.title || card.name || 'Lower third',
       contentKey: preview.contentKey,
+      presentationKey: preview.presentationKey ?? null,
       lowerThird: {
         visible: true,
         kind: 'speaker',
@@ -288,6 +304,7 @@ export function buildPreviewPresentation(
       total: preview.slides.length,
       sourceTitle: preview.title,
       contentKey: preview.contentKey,
+      presentationKey: preview.presentationKey ?? null,
       lowerThird: {
         visible: true,
         kind: 'note',
@@ -323,6 +340,7 @@ export function buildPreviewPresentation(
       total: preview.slides.length,
       sourceTitle: preview.title,
       contentKey: preview.contentKey,
+      presentationKey: preview.presentationKey ?? null,
       lowerThird: {
         visible: true,
         kind: 'bible',
@@ -361,6 +379,7 @@ export function buildPreviewPresentation(
       total: preview.slides.length,
       sourceTitle: preview.title,
       contentKey: preview.contentKey,
+      presentationKey: preview.presentationKey ?? null,
       lowerThird: {
         visible: true,
         kind: 'feature',
@@ -386,6 +405,7 @@ export function buildPreviewPresentation(
     total: preview.slides.length,
     sourceTitle: preview.title,
     contentKey: preview.contentKey,
+    presentationKey: preview.presentationKey ?? null,
     lowerThird: {
       visible: false,
       name: '',

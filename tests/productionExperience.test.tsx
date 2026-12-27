@@ -400,9 +400,7 @@ describe('production browser workflows', () => {
     const titleInput = await screen.findByLabelText(/^Title/);
     fireEvent.change(titleInput, { target: { value: 'Thanksgiving <em>Service</em>' } });
     await waitFor(() => {
-      expect(document.querySelector('.preview-stage-frame .ref-h2 .ref-em')?.textContent).toBe(
-        'Service',
-      );
+      expect(usePreviewStore.getState().slides[0]?.title).toBe('Thanksgiving <em>Service</em>');
     });
 
     act(() => {
@@ -505,7 +503,7 @@ describe('production browser workflows', () => {
       expect(usePreviewStore.getState().slides[0]?.title).toBe('Faith pleases God');
     });
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
-    expect(document.querySelector('.preview-stage-frame .note-lower-third')).toBeTruthy();
+    expect(usePreviewChannelStore.getState().state.lowerThird.kind).toBe('note');
     expect(usePreviewChannelStore.getState().state.lowerThird.noteHeading).toBe(
       'Faith pleases God',
     );
@@ -540,7 +538,8 @@ describe('production browser workflows', () => {
     });
 
     const nav = document.querySelector('.settings-nav') as HTMLElement;
-    fireEvent.click(within(nav).getByRole('tab', { name: 'Bible' }));
+    fireEvent.click(within(nav).getByRole('tab', { name: 'Feature appearance' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Bible' }));
     expect(screen.getByText('Scripture reference appearance')).toBeInTheDocument();
     expect(screen.getByText('Bold · 700')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: /Outlined box/i }));
@@ -551,7 +550,6 @@ describe('production browser workflows', () => {
       'bar',
     );
 
-    fireEvent.click(within(nav).getByRole('tab', { name: 'Animations' }));
     const animationSelect = screen.getByLabelText('Animation') as HTMLSelectElement;
     fireEvent.change(animationSelect, { target: { value: 'zoom-in' } });
     expect(useAppStore.getState().data.settings.featureStyles.announcements.animation.type).toBe(
@@ -559,7 +557,7 @@ describe('production browser workflows', () => {
     );
     expect(useAppStore.getState().data.settings.featureStyles.hymns.animation.type).toBe('fade');
 
-    fireEvent.click(within(nav).getByRole('tab', { name: 'Presets' }));
+    fireEvent.click(within(nav).getByRole('tab', { name: 'Presentation & presets' }));
     fireEvent.change(screen.getByLabelText('New preset name'), {
       target: { value: 'Test Service' },
     });

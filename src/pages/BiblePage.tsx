@@ -13,6 +13,7 @@ import {
   formatTranslationLabel,
   getAvailableChapters,
   getAvailableVerseNumbers,
+  getChapterVerses,
   getVerse,
 } from '../lib/bible/translations';
 import {
@@ -45,9 +46,9 @@ import {
   Select,
   Textarea,
 } from '../components/ui';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
 import { VisualBiblePicker } from '../components/bible/VisualBiblePicker';
-import { BibleQuickActions } from '../components/bible/BibleQuickActions';
+import { BibleQuickActionsPanel } from '../components/bible/BibleQuickActions';
 import { TranslationManager } from '../components/bible/TranslationManager';
 
 const REF_STAGES: { key: BibleRefStage; label: string }[] = [
@@ -77,6 +78,7 @@ interface BibleSlidesBuildInput {
 function buildSlidesForSelection(input: BibleSlidesBuildInput): {
   slides: Slide[];
   referenceLabel: string;
+  presentationKey: string | null;
   error: string | null;
 } {
   const {
@@ -90,7 +92,7 @@ function buildSlidesForSelection(input: BibleSlidesBuildInput): {
     linesPerPage,
     dualEnabled,
   } = input;
-  if (!translation) return { slides: [], referenceLabel: '', error: null };
+  if (!translation) return { slides: [], referenceLabel: '', presentationKey: null, error: null };
 
   // Use the structured parsed reference when available (lists, cross-chapter,
   // chapter ranges); otherwise build one from the selected book/chapter/verses.
@@ -105,12 +107,18 @@ function buildSlidesForSelection(input: BibleSlidesBuildInput): {
     return {
       slides: [],
       referenceLabel: formatReference(bookId, chapter, verseStart, verseEnd),
+      presentationKey: null,
       error: null,
     };
   }
   const resolved: ResolvedReference = resolveReferenceInTranslation(parsed, translation);
   if (resolved.error || resolved.verses.length === 0) {
-    return { slides: [], referenceLabel: parsed.display, error: resolved.error?.message ?? null };
+    return {
+      slides: [],
+      referenceLabel: parsed.display,
+      presentationKey: null,
+      error: resolved.error?.message ?? null,
+    };
   }
 
   let dual;
@@ -161,9 +169,15 @@ function buildSlidesForSelection(input: BibleSlidesBuildInput): {
     linesPerPage,
   });
 
+  const firstVerse = resolved.verses[0];
+  const lastVerse = resolved.verses[resolved.verses.length - 1];
+  const presentationKey = firstVerse
+    ? `bible:${parsed.bookId}:${firstVerse.chapter}-${lastVerse?.chapter ?? firstVerse.chapter}`
+    : null;
   return {
     slides,
     referenceLabel: slides[0]?.reference ?? parsed.display,
+    presentationKey,
     error: null,
   };
 }
@@ -206,6 +220,8 @@ export function BiblePage() {
   const [manualReference, setManualReference] = useState('');
   const [manualText, setManualText] = useState('');
   const [manualLabel, setManualLabel] = useState('');
+  /** Starting verse for a range selection in the vertical verse list. */
+  const [rangeAnchor, setRangeAnchor] = useState<number | null>(null);
 
   const book = BOOKS_BY_ID[workspace.bookId] ?? BIBLE_BOOKS[0];
   // Chapter count reflects the selected translation's actual chapters.
@@ -224,6 +240,17 @@ export function BiblePage() {
       if (list.length > 0) return list;
     }
     return fallbackVerseNumbers(workspace.bookId, workspace.chapter);
+  }, [translation, workspace.bookId, workspace.chapter]);
+
+  const chapterVerses = useMemo(() => {
+    if (!translation) return [] as { number: number; text: string }[];
+    const texts = getChapterVerses(translation, workspace.bookId, workspace.chapter);
+    const list: { number: number; text: string }[] = [];
+    texts.forEach((text, index) => {
+      const trimmed = (text ?? '').trim();
+      if (trimmed) list.push({ number: index + 1, text: trimmed });
+    });
+    return list;
   }, [translation, workspace.bookId, workspace.chapter]);
 
   const safeStart = availableVerses.includes(workspace.verseStart)
@@ -308,6 +335,9 @@ export function BiblePage() {
         feature: 'bible',
         format: bibleSettings.mode,
         index: 0,
+        sourceId: built.presentationKey,
+        presentationKey: built.presentationKey,
+        deck: built.slides,
       });
     },
     [translation, secondaryTranslation, dualActive, bibleSettings.linesPerPage, bibleSettings.mode],
@@ -793,6 +823,7 @@ export function BiblePage() {
     const preview = usePreviewStore.getState();
     const sameContent =
       preview.feature === 'bible' &&
+      preview.presentationKey === generated.presentationKey &&
       preview.title === referenceLabel &&
       preview.slides.length === generatedSlides.length &&
       preview.slides[0]?.body === generatedSlides[0]?.body &&
@@ -808,6 +839,9 @@ export function BiblePage() {
     preparePreview({
       ...buildPreviewInput(generatedSlides, referenceLabel, bibleSettings.mode),
       index: pageIndex,
+      sourceId: generated.presentationKey,
+      presentationKey: generated.presentationKey,
+      deck: generatedSlides,
     });
   }, [
     generatedSlides,
@@ -816,6 +850,7 @@ export function BiblePage() {
     bibleSettings.mode,
     workspace.previewPageIndex,
     buildPreviewInput,
+    generated.presentationKey,
   ]);
 
   // Keep the workspace page index in sync when the operator navigates Preview
@@ -832,18 +867,6 @@ export function BiblePage() {
     });
     return unsubscribe;
   }, []);
-
-  const sendCurrentToPreview = () => {
-    if (generatedSlides.length === 0) {
-      toast(generated.error ?? 'Nothing to preview yet.', 'error');
-      return;
-    }
-    preparePreview({
-      ...buildPreviewInput(generatedSlides, referenceLabel, bibleSettings.mode),
-      index: Math.min(workspace.previewPageIndex, generatedSlides.length - 1),
-    });
-    toast(`Prepared ${referenceLabel} in OBS Preview.`);
-  };
 
   /* -------------------------------- Search --------------------------------- */
 
@@ -908,9 +931,13 @@ export function BiblePage() {
       translationName: label.trim() || 'Manual entry',
       linesPerPage: bibleSettings.linesPerPage,
     });
+    const manualTitle = referenceText.trim() || 'Scripture';
     preparePreview({
-      ...buildPreviewInput(slides, referenceText.trim() || 'Scripture', bibleSettings.mode),
+      ...buildPreviewInput(slides, manualTitle, bibleSettings.mode),
       index: 0,
+      sourceId: `bible:manual:${manualTitle.toLowerCase()}`,
+      presentationKey: `bible:manual:${manualTitle.toLowerCase()}`,
+      deck: slides,
     });
     toast('Manual passage prepared in OBS Preview.');
   };
@@ -1004,14 +1031,47 @@ export function BiblePage() {
 
   const dualMeta = generatedSlides[0]?.bible?.dual ?? null;
 
+  /** Select a verse (or range) from the vertical verse list. The preview
+   * effect prepares it; on-air presentation identity routing is handled by
+   * prepareContent (same presentation → Live, different → Preview). */
+  const selectVerseFromList = (verseNumber: number, extendRange = false) => {
+    let start = verseNumber;
+    let end = verseNumber;
+    if (extendRange && rangeAnchor !== null) {
+      start = Math.min(rangeAnchor, verseNumber);
+      end = Math.max(rangeAnchor, verseNumber);
+    } else {
+      setRangeAnchor(verseNumber);
+    }
+    const formatted = formatReference(workspace.bookId, workspace.chapter, start, end);
+    const parsed = parseBibleReference(formatted, { skipCanonVerseCheck: true });
+    commitSelection(workspace.bookId, workspace.chapter, start, end, formatted, parsed);
+    resetWorkflow();
+  };
+
+  const selectedVerseRange = `${safeStart}${safeEnd !== safeStart ? `-${safeEnd}` : ''}`;
+
+  useWorkspaceQuickActions(
+    <BibleQuickActionsPanel
+      translationList={translationList}
+      current={{
+        bookId: workspace.bookId,
+        chapter: workspace.chapter,
+        verses: generatedSlides.flatMap((s) => s.bible?.verses ?? []),
+        slidesCount: generatedSlides.length,
+        referenceLabel,
+      }}
+    />,
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="Bible"
-        subtitle="Type a reference, pick a book visually, and prepare the passage in Preview and OBS Studio Preview."
+        subtitle="Type a reference or use the visual picker. The passage is prepared in OBS Preview automatically."
         actions={
           <Button icon="settings" onClick={() => setTranslationModalOpen(true)}>
-            Manage translations
+            Translations
           </Button>
         }
       />
@@ -1019,27 +1079,25 @@ export function BiblePage() {
       {translationError && (
         <Notice tone="error">
           {translationError} Check that the translation files are being served with the app, then
-          retry in Manage translations.
+          retry in Translations.
+        </Notice>
+      )}
+      {dualActive && dualMeta && dualMeta.missing.length > 0 && (
+        <Notice tone="warning">
+          {dualMeta.notice ?? `This verse is not available in ${dualMeta.translationAbbreviation}.`}
         </Notice>
       )}
 
-      <div className="production-grid">
+      <div className="bible-workspace">
         <div className="col col-gap-lg">
           <Card
             title="Scripture reference"
             className="bible-ref-card"
-            description="Type the first letters of a book, or type/paste a full reference. Complete the book, enter the chapter and press Space for the verse, press Space again for an optional ending verse, then press Enter to load the passage."
+            description="Type a book, chapter and verse (Space advances, Enter loads), or paste a full reference such as John 3:16-18."
             actions={
-              <BibleQuickActions
-                translationList={translationList}
-                current={{
-                  bookId: workspace.bookId,
-                  chapter: workspace.chapter,
-                  verses: generatedSlides.flatMap((s) => s.bible?.verses ?? []),
-                  slidesCount: generatedSlides.length,
-                  referenceLabel,
-                }}
-              />
+              <Button size="sm" icon="settings" onClick={() => setTranslationModalOpen(true)}>
+                Translations
+              </Button>
             }
           >
             <div className="col col-gap-lg">
@@ -1125,23 +1183,6 @@ export function BiblePage() {
                     )}
                   </div>
                 </Field>
-                <Button
-                  size="sm"
-                  icon="search"
-                  aria-expanded={workspace.pickerOpen}
-                  onClick={() =>
-                    patchWs({
-                      pickerOpen: !workspace.pickerOpen,
-                      pickerBookId: workspace.bookId,
-                      pickerChapter: workspace.chapter,
-                    })
-                  }
-                >
-                  Visual picker
-                </Button>
-                <Button size="sm" variant="primary" icon="play" onClick={sendCurrentToPreview}>
-                  Send to Preview
-                </Button>
               </div>
 
               {workspace.pickerOpen && (
@@ -1166,132 +1207,205 @@ export function BiblePage() {
                 />
               )}
 
-              <div>
-                <span className="section-label" style={{ marginBottom: 6 }}>
-                  Quick book selection
-                </span>
-                <div className="book-strip" role="listbox" aria-label="Bible books quick selection">
-                  {BIBLE_BOOKS.map((b) => (
-                    <button
-                      key={b.id}
-                      type="button"
-                      role="option"
-                      aria-selected={b.id === workspace.bookId}
-                      className={`book-strip-item${b.id === workspace.bookId ? ' active' : ''}`}
-                      title={`${b.name} — ${b.chapters} chapters`}
-                      onClick={() => selectBookStrip(b)}
+              <div className="bible-verse-panel" aria-label="Bible verses">
+                <div className="bible-verse-panel-head">
+                  <div>
+                    <strong className="bible-verse-chapter">
+                      {book.name} {workspace.chapter}
+                    </strong>
+                    <span className="tiny muted">
+                      {' '}
+                      · {translationLabel ?? 'No translation'} · selected {selectedVerseRange}
+                    </span>
+                  </div>
+                  <div className="row" style={{ gap: 4 }}>
+                    <Button
+                      size="sm"
+                      icon="search"
+                      aria-expanded={workspace.pickerOpen}
+                      onClick={() =>
+                        patchWs({
+                          pickerOpen: !workspace.pickerOpen,
+                          pickerBookId: workspace.bookId,
+                          pickerChapter: workspace.chapter,
+                        })
+                      }
                     >
-                      {b.name}
-                    </button>
-                  ))}
+                      Visual picker
+                    </Button>
+                    <Button
+                      size="sm"
+                      icon="eye"
+                      title="Select the whole chapter"
+                      onClick={() => {
+                        const last = chapterVerses[chapterVerses.length - 1]?.number ?? 1;
+                        const parsed = parseBibleReference(
+                          formatReference(workspace.bookId, workspace.chapter, 1, last),
+                          { skipCanonVerseCheck: true },
+                        );
+                        commitSelection(
+                          workspace.bookId,
+                          workspace.chapter,
+                          1,
+                          last,
+                          undefined,
+                          parsed,
+                        );
+                        resetWorkflow();
+                        publishResolvedSelection(
+                          workspace.bookId,
+                          workspace.chapter,
+                          1,
+                          last,
+                          parsed,
+                          undefined,
+                        );
+                      }}
+                    >
+                      Whole chapter
+                    </Button>
+                  </div>
                 </div>
-              </div>
-
-              <div className="passage-controls">
-                <Field label={`Book (${book.name})`}>
-                  <Select
-                    aria-label="Bible book"
-                    value={workspace.bookId}
-                    onChange={(e) => {
-                      const nextBook = BOOKS_BY_ID[e.target.value];
-                      if (nextBook) selectBookStrip(nextBook);
-                    }}
-                  >
-                    {BIBLE_BOOKS.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="Chapter">
-                  <Select
-                    aria-label="Chapter"
-                    value={workspace.chapter}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      patchWs({
-                        chapter: n,
-                        verseStart: 1,
-                        verseEnd: 1,
-                        activeReference: null,
-                        previewPageIndex: 0,
-                        refInput: formatReference(workspace.bookId, n, 1, 1),
-                      });
-                      resetWorkflow();
-                    }}
-                  >
-                    {visibleChapters.map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="From verse">
-                  <Select
-                    aria-label="From verse"
-                    value={safeStart}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      const formatted = formatReference(
-                        workspace.bookId,
-                        workspace.chapter,
-                        n,
-                        Math.max(n, safeEnd),
+                <div
+                  className="bible-verse-list"
+                  role="listbox"
+                  aria-label={`${book.name} ${workspace.chapter} verses`}
+                >
+                  {chapterVerses.length === 0 ? (
+                    <p className="small muted" style={{ padding: 10 }}>
+                      {translation
+                        ? 'This chapter is not available in the active translation.'
+                        : 'Loading the Bible translation…'}
+                    </p>
+                  ) : (
+                    chapterVerses.map((verse) => {
+                      const inRange = verse.number >= safeStart && verse.number <= safeEnd;
+                      return (
+                        <button
+                          key={verse.number}
+                          type="button"
+                          role="option"
+                          aria-selected={inRange}
+                          className={`bible-verse-row${inRange ? ' selected' : ''}`}
+                          onClick={(event) => {
+                            if (event.shiftKey) selectVerseFromList(verse.number, true);
+                            else selectVerseFromList(verse.number, false);
+                          }}
+                          title="Click to select this verse. Shift+click to select a range."
+                        >
+                          <span className="bible-verse-number mono">{verse.number}</span>
+                          <span className="bible-verse-text">{verse.text}</span>
+                        </button>
                       );
-                      commitSelection(
-                        workspace.bookId,
-                        workspace.chapter,
-                        n,
-                        Math.max(n, safeEnd),
-                        formatted,
-                        null,
-                      );
-                      resetWorkflow();
-                    }}
-                  >
-                    {availableVerses.map((v) => (
-                      <option key={v} value={v}>
-                        {v}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                <Field label="To verse">
-                  <Select
-                    aria-label="To verse"
-                    value={safeEnd}
-                    onChange={(e) => {
-                      const n = Number(e.target.value);
-                      const formatted = formatReference(
-                        workspace.bookId,
-                        workspace.chapter,
-                        Math.min(safeStart, n),
-                        n,
-                      );
-                      commitSelection(
-                        workspace.bookId,
-                        workspace.chapter,
-                        Math.min(safeStart, n),
-                        n,
-                        formatted,
-                        null,
-                      );
-                      resetWorkflow();
-                    }}
-                  >
-                    {availableVerses
-                      .filter((v) => v >= safeStart)
-                      .map((v) => (
+                    })
+                  )}
+                </div>
+                <div className="bible-verse-controls">
+                  <Field label={`Book (${book.name})`}>
+                    <Select
+                      aria-label="Bible book"
+                      value={workspace.bookId}
+                      onChange={(e) => {
+                        const nextBook = BOOKS_BY_ID[e.target.value];
+                        if (nextBook) selectBookStrip(nextBook);
+                      }}
+                    >
+                      {BIBLE_BOOKS.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="Chapter">
+                    <Select
+                      aria-label="Chapter"
+                      value={workspace.chapter}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        patchWs({
+                          chapter: n,
+                          verseStart: 1,
+                          verseEnd: 1,
+                          activeReference: null,
+                          previewPageIndex: 0,
+                          refInput: formatReference(workspace.bookId, n, 1, 1),
+                        });
+                        setRangeAnchor(null);
+                        resetWorkflow();
+                      }}
+                    >
+                      {visibleChapters.map((n) => (
+                        <option key={n} value={n}>
+                          {n}
+                        </option>
+                      ))}
+                    </Select>
+                  </Field>
+                  <Field label="From verse">
+                    <Select
+                      aria-label="From verse"
+                      value={safeStart}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        const formatted = formatReference(
+                          workspace.bookId,
+                          workspace.chapter,
+                          n,
+                          Math.max(n, safeEnd),
+                        );
+                        commitSelection(
+                          workspace.bookId,
+                          workspace.chapter,
+                          n,
+                          Math.max(n, safeEnd),
+                          formatted,
+                          null,
+                        );
+                        resetWorkflow();
+                      }}
+                    >
+                      {availableVerses.map((v) => (
                         <option key={v} value={v}>
                           {v}
                         </option>
                       ))}
-                  </Select>
-                </Field>
+                    </Select>
+                  </Field>
+                  <Field label="To verse">
+                    <Select
+                      aria-label="To verse"
+                      value={safeEnd}
+                      onChange={(e) => {
+                        const n = Number(e.target.value);
+                        const formatted = formatReference(
+                          workspace.bookId,
+                          workspace.chapter,
+                          Math.min(safeStart, n),
+                          n,
+                        );
+                        commitSelection(
+                          workspace.bookId,
+                          workspace.chapter,
+                          Math.min(safeStart, n),
+                          n,
+                          formatted,
+                          null,
+                        );
+                        resetWorkflow();
+                      }}
+                    >
+                      {availableVerses
+                        .filter((v) => v >= safeStart)
+                        .map((v) => (
+                          <option key={v} value={v}>
+                            {v}
+                          </option>
+                        ))}
+                    </Select>
+                  </Field>
+                </div>
               </div>
-
               <div className="row-wrap">
                 <Field label="Active translation" style={{ minWidth: 240 }}>
                   <Select
@@ -1529,61 +1643,6 @@ export function BiblePage() {
               )}
             </div>
           </details>
-        </div>
-
-        <div className="col col-gap-lg">
-          <PreviewPanel feature="bible" title="Bible Preview" />
-          {dualActive && dualMeta && (
-            <Card title="Dual translation comparison">
-              <div className="col col-gap-sm">
-                <span className="tiny muted">
-                  Primary: <strong>{translationLabel}</strong>
-                </span>
-                <span className="tiny muted">
-                  Secondary: <strong>{dualMeta.translationLabel}</strong>
-                </span>
-                {dualMeta.missing.length > 0 && (
-                  <Notice tone="warning">
-                    {dualMeta.notice ??
-                      `This verse is not available in ${dualMeta.translationAbbreviation}.`}
-                  </Notice>
-                )}
-                {dualMeta.verses.length > 0 && (
-                  <p className="small muted" style={{ margin: 0 }}>
-                    Matched by verse reference on this page ({dualMeta.verses.length} verse
-                    {dualMeta.verses.length === 1 ? '' : 's'}).
-                  </p>
-                )}
-              </div>
-            </Card>
-          )}
-          <Card title="Preview tips">
-            <ul className="hint-list">
-              <li>
-                Type the first three letters of a book (e.g. <code>Joh</code>), use ↑ ↓ then Enter
-                or Tab to choose it. Space accepts a unique book completion.
-              </li>
-              <li>
-                Type the chapter and press <code>Space</code> to move to the verse, type the verse
-                and press <code>Space</code> for an optional ending verse, then <code>Enter</code>{' '}
-                to load the passage (e.g. <code>John 3:16</code> or <code>John 3:16-17</code>).
-              </li>
-              <li>
-                Full references work directly: <code>John 3</code>, <code>John 3:16-21</code>,{' '}
-                <code>John 3-4</code>, <code>John 3:16,18,20</code>, <code>John 3:16-4:2</code>,{' '}
-                <code>John 3 16</code>, <code>John 3:16-18,21</code>.
-              </li>
-              <li>
-                Use ← → in Preview to move through the passage page by page; <code>Enter</code>{' '}
-                prepares the selected passage and publishes it to OBS Studio Preview only. Use OBS
-                Studio&apos;s own transition controls to take it Live.
-              </li>
-              <li>
-                Presentation mode (Fullscreen / Lower Third), lines per page, dual translation,
-                reference display and lower-third layout are in Quick Actions and Settings → Bible.
-              </li>
-            </ul>
-          </Card>
         </div>
       </div>
 

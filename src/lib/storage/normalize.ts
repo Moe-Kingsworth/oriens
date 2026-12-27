@@ -77,6 +77,10 @@ export function normalizeAppData(raw: unknown): AppData {
         ? rawSettings.previewShowSample
         : defaults.previewShowSample,
     uiTheme: rawSettings.uiTheme === 'light' ? 'light' : 'dark',
+    quickActionsOpen:
+      typeof rawSettings.quickActionsOpen === 'boolean'
+        ? rawSettings.quickActionsOpen
+        : defaults.quickActionsOpen,
     featureStyles: normalizeFeatureStyles(rawSettings.featureStyles),
     presets: normalizePresets(rawSettings.presets),
     activePresetId:

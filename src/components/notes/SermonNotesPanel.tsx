@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Sermon, SermonSection } from '../../types';
 import { newId, todayIso } from '../../lib/id';
 import { sermonToSlides } from '../../lib/slides/generate';
 import { useAppStore } from '../../store/appStore';
+import { usePreviewStore } from '../../store/previewStore';
 import { preparePreview } from '../../lib/live/previewBridge';
 import { toast } from '../../store/uiStore';
 import {
@@ -15,19 +16,18 @@ import {
   Field,
   IconButton,
   Input,
-  Notice,
   Textarea,
 } from '../ui';
 import { SlidePreview } from '../presentation/SlidePreview';
+import { useWorkspaceQuickActions } from '../layout/QuickActionsContext';
+import { PreviewQuickActions } from '../presentation/PreviewQuickActions';
 
 /**
- * Consolidated Sermon Notes functionality. Used by the Notes workspace (and the
- * standalone Sermons workspace during Phase 2) so there is one implementation.
- * Existing Sermon records are preserved and edited through the same store.
+ * Sermon Notes panel, embedded in the Notes workspace as the "Sermon notes"
+ * tab. Existing Sermon records are preserved and edited through the same store.
  */
-export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
+export function SermonNotesPanel() {
   const sermons = useAppStore((s) => s.data.sermons);
-  const refColor = useAppStore((s) => s.data.settings.theme.scriptureRefColor);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const programmes = useAppStore((s) => s.data.programmes);
 
@@ -35,6 +35,18 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
   const [deleteTarget, setDeleteTarget] = useState<Sermon | null>(null);
   const [selectedSectionIds, setSelectedSectionIds] = useState<string[]>([]);
   const [includeTitle, setIncludeTitle] = useState(true);
+  const [search, setSearch] = useState('');
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return sermons;
+    return sermons.filter((s) =>
+      [s.title, s.speaker, s.date, ...s.sections.map((section) => section.body)]
+        .join('\n')
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [sermons, search]);
 
   const selected = sermons.find((s) => s.id === selectedId) ?? null;
 
@@ -105,10 +117,11 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
       sections: [{ id: newId('sec'), heading: 'Introduction', body: '', references: [] }],
     });
     selectSermon(created);
-    toast('Sermon created. Add your notes on the right.');
+    setSearch('');
+    toast('Sermon created.');
   };
 
-  const selectedSlides = (() => {
+  const selectedSlides = useMemo(() => {
     if (!selected) return [];
     const slides = sermonToSlides(
       selected,
@@ -117,26 +130,76 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
     return includeTitle
       ? slides
       : slides.filter((s) => s.source?.label !== selected.title || s.layout !== 'title');
-  })();
+  }, [selected, selectedSectionIds, includeTitle]);
 
-  const presentSermon = () => {
-    if (!selected) return;
-    if (selectedSlides.length === 0) {
-      toast('Add at least one section with content to present.', 'error');
+  const presentSermon = (
+    sermon: Sermon | null = selected,
+    slides: ReturnType<typeof sermonToSlides> = selectedSlides,
+  ) => {
+    if (!sermon) return;
+    if (slides.length === 0) {
+      toast('Add at least one section with content to preview.', 'error');
       return;
     }
     preparePreview({
-      slides: selectedSlides,
-      title: selected.title,
-      feature: selectedSlides[0]?.feature ?? null,
+      slides,
+      title: sermon.title,
+      feature: slides[0]?.feature ?? null,
       format: 'fullscreen',
       index: 0,
-      sourceId: selected.id,
+      sourceId: sermon.id,
     });
     toast(
-      `Prepared in Preview: ${selected.title} (${selectedSlides.length} slides). Published to OBS Preview.`,
+      `Prepared in Preview: ${sermon.title} (${slides.length} slides). Published to OBS Preview.`,
     );
   };
+
+  const selectAndPreview = (sermon: Sermon) => {
+    selectSermon(sermon);
+    // Selecting a sermon prepares its full slide set in Preview (same pattern
+    // as the other workspaces). Editing refreshes that prepared Preview deck
+    // while the same sermon stays selected.
+    const slides = sermonToSlides(sermon);
+    if (slides.length > 0) {
+      const key = `sermon:${sermon.id}`;
+      preparePreview({
+        slides,
+        title: sermon.title,
+        feature: slides[0]?.feature ?? null,
+        format: 'fullscreen',
+        index: 0,
+        sourceId: key,
+        presentationKey: key,
+        deck: slides,
+      });
+    }
+  };
+
+  // Refresh the prepared Preview when the selected sermon's content changes.
+  useEffect(() => {
+    if (!selected) return;
+    const preview = usePreviewStore.getState();
+    if (preview.presentationKey !== `sermon:${selected.id}`) return;
+    const slides = sermonToSlides(selected);
+    if (slides.length > 0) {
+      const key = `sermon:${selected.id}`;
+      preparePreview({
+        slides,
+        title: selected.title,
+        feature: slides[0]?.feature ?? null,
+        format: 'fullscreen',
+        index: 0,
+        sourceId: key,
+        presentationKey: key,
+        deck: slides,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.title, selected?.speaker, selected?.date, selected?.sections]);
+
+  useWorkspaceQuickActions(
+    <PreviewQuickActions feature="notes" showFormat showNavigation={selectedSlides.length > 1} />,
+  );
 
   const addToProgramme = () => {
     if (!selected) return;
@@ -154,109 +217,66 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
   };
 
   const listCard = (
-    <Card title={`Sermon notes (${sermons.length})`}>
-      {sermons.length === 0 ? (
-        <EmptyState
-          compact
-          icon="notes"
-          title="No sermon notes yet"
-          message="Create sermon notes with headings, formatted text and Bible references."
-          action={
-            <Button size="sm" variant="primary" icon="plus" onClick={handleNew}>
-              New sermon
-            </Button>
-          }
+    <Card title={`Sermon notes (${filtered.length})`} className="production-list-card">
+      <div className="col">
+        <Input
+          type="search"
+          value={search}
+          placeholder="Search sermon notes…"
+          aria-label="Search sermon notes"
+          onChange={(e) => setSearch(e.target.value)}
         />
-      ) : (
-        <div className="list list-scroll">
-          {sermons.map((sermon) => (
-            <button
-              key={sermon.id}
-              type="button"
-              className={`list-item${sermon.id === selectedId ? ' active' : ''}`}
-              onClick={() => selectSermon(sermon)}
-            >
-              <div className="grow">
-                <div className="list-item-title truncate">{sermon.title}</div>
-                <div className="list-item-sub truncate">
-                  {[sermon.speaker, sermon.date].filter(Boolean).join(' · ') || 'No speaker'}
-                  {' · '}
-                  {sermon.sections.length} section{sermon.sections.length === 1 ? '' : 's'}
+        {filtered.length === 0 ? (
+          <EmptyState
+            compact
+            icon="notes"
+            title={sermons.length === 0 ? 'No sermon notes yet' : 'No matching sermon notes'}
+            message="Create sermon notes with headings, formatted text and Bible references."
+            action={
+              sermons.length === 0 ? (
+                <Button size="sm" variant="primary" icon="plus" onClick={handleNew}>
+                  New sermon
+                </Button>
+              ) : undefined
+            }
+          />
+        ) : (
+          <div className="list list-scroll">
+            {filtered.map((sermon) => (
+              <button
+                key={sermon.id}
+                type="button"
+                className={`list-item${sermon.id === selectedId ? ' active' : ''}`}
+                onClick={() => selectAndPreview(sermon)}
+              >
+                <div className="grow">
+                  <div className="list-item-title truncate">{sermon.title}</div>
+                  <div className="list-item-sub truncate">
+                    {[sermon.speaker, sermon.date].filter(Boolean).join(' · ') || 'No speaker'}
+                    {' · '}
+                    {sermon.sections.length} section{sermon.sections.length === 1 ? '' : 's'}
+                  </div>
                 </div>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </Card>
   );
 
-  const controlsCard = selected ? (
-    <Card title="Present sermon" description="Choose which sections to project.">
-      <div className="col">
-        <Checkbox
-          checked={includeTitle}
-          onChange={setIncludeTitle}
-          label="Include sermon title slide"
-        />
-        <div className="col col-gap-sm">
-          <div className="row-between">
-            <span className="field-label">Sections</span>
-            <div className="row">
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setSelectedSectionIds(selected.sections.map((s) => s.id))}
-              >
-                All
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => setSelectedSectionIds([])}>
-                None
-              </Button>
-            </div>
-          </div>
-          {selected.sections.length === 0 && (
-            <span className="small muted">No sections yet — add one in the editor.</span>
-          )}
-          {selected.sections.map((section) => (
-            <Checkbox
-              key={section.id}
-              checked={selectedSectionIds.includes(section.id)}
-              onChange={(checked) =>
-                setSelectedSectionIds((ids) =>
-                  checked ? [...ids, section.id] : ids.filter((x) => x !== section.id),
-                )
-              }
-              label={section.heading || '(untitled section)'}
-            />
-          ))}
-        </div>
-        <Badge tone="gold" icon="slides">
-          {selectedSlides.length} slide{selectedSlides.length === 1 ? '' : 's'}
-        </Badge>
-        <div className="toolbar">
-          <Button variant="primary" icon="play" onClick={presentSermon}>
-            Preview selected
-          </Button>
-          <Button icon="calendar" onClick={addToProgramme}>
-            Add to programme
-          </Button>
-        </div>
-        <div className="stage-frame">
-          <SlidePreview slide={selectedSlides[0] ?? null} />
-        </div>
-      </div>
-    </Card>
-  ) : null;
-
   const editorCard = selected ? (
     <Card
-      title="Sermon details"
-      description="Formatting is preserved on slides. Changes save automatically."
+      title="Sermon editor"
       actions={
-        <Button size="sm" variant="danger" icon="trash" onClick={() => setDeleteTarget(selected)}>
-          Delete sermon
-        </Button>
+        <>
+          <Button size="sm" icon="calendar" onClick={addToProgramme}>
+            Add to programme
+          </Button>
+          <Button size="sm" variant="danger" icon="trash" onClick={() => setDeleteTarget(selected)}>
+            Delete
+          </Button>
+        </>
       }
     >
       <div className="col col-gap-lg">
@@ -283,17 +303,10 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
           </Field>
         </div>
 
-        <Notice tone="info" icon="notes">
-          Formatting: <strong>**bold**</strong>, <em>*italic*</em>,{' '}
-          <code className="mono"># Heading</code>, <code className="mono">- bullet</code>. Bible
-          references typed in the text (e.g. {refColor ? 'John 3:16' : 'John 3:16'}, Romans 8:28)
-          are detected automatically and coloured separately. Long notes split into multiple slides.
-        </Notice>
-
         <div>
           <div className="row-between" style={{ marginBottom: 8 }}>
             <span className="section-label" style={{ marginBottom: 0 }}>
-              Notes &amp; sections ({selected.sections.length})
+              Sections ({selected.sections.length})
             </span>
             <Button size="sm" icon="plus" onClick={addSection}>
               Add section
@@ -304,7 +317,7 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
               compact
               icon="notes"
               title="No sections yet"
-              message="Add a section with a heading and formatted notes."
+              message="Add a section with a heading and notes."
               action={
                 <Button size="sm" variant="primary" icon="plus" onClick={addSection}>
                   Add section
@@ -347,9 +360,12 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
                         placeholder="e.g. Point 1 — The Promise of God"
                       />
                     </Field>
-                    <Field label="Notes (supports formatting and Bible references)">
+                    <Field
+                      label="Notes"
+                      hint="Supports **bold**, *italic*, # headings, - bullets and Bible references."
+                    >
                       <Textarea
-                        rows={7}
+                        rows={6}
                         value={section.body}
                         onChange={(e) => updateSection(section.id, { body: e.target.value })}
                         placeholder={
@@ -408,34 +424,74 @@ export function SermonNotesPanel({ compact = false }: { compact?: boolean }) {
   );
 
   return (
-    <div className="col col-gap-lg">
-      {compact && (
-        <Card
-          title="Sermon notes"
-          description="Sermons are consolidated here as well as in the Sermon Notes workspace during Phase 2; existing sermons are preserved."
-          actions={
-            <Button size="sm" variant="primary" icon="plus" onClick={handleNew}>
-              New sermon
-            </Button>
-          }
-        >
-          {listCard}
-        </Card>
-      )}
-      {compact ? (
-        <div className="col col-gap-lg">
-          {controlsCard}
-          {editorCard}
+    <div className="production-grid">
+      <div className="col col-gap-lg side-sticky">
+        <div className="row-between">
+          <span className="section-label" style={{ marginBottom: 0 }}>
+            Sermon notes
+          </span>
+          <Button
+            size="sm"
+            variant="primary"
+            icon="plus"
+            onClick={() => {
+              handleNew();
+            }}
+          >
+            New sermon
+          </Button>
         </div>
-      ) : (
-        <div className="two-pane">
-          <div className="col col-gap-lg side-sticky">
-            {listCard}
-            {controlsCard}
-          </div>
-          {editorCard}
-        </div>
-      )}
+        {listCard}
+        {selected && (
+          <Card title="Present">
+            <div className="col col-gap-sm">
+              <Checkbox
+                checked={includeTitle}
+                onChange={setIncludeTitle}
+                label="Include title slide"
+              />
+              <div className="col col-gap-sm">
+                <div className="row-between">
+                  <span className="field-label">Sections</span>
+                  <div className="row">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setSelectedSectionIds(selected.sections.map((s) => s.id))}
+                    >
+                      All
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setSelectedSectionIds([])}>
+                      None
+                    </Button>
+                  </div>
+                </div>
+                {selected.sections.map((section) => (
+                  <Checkbox
+                    key={section.id}
+                    checked={selectedSectionIds.includes(section.id)}
+                    onChange={(checked) =>
+                      setSelectedSectionIds((ids) =>
+                        checked ? [...ids, section.id] : ids.filter((x) => x !== section.id),
+                      )
+                    }
+                    label={section.heading || '(untitled section)'}
+                  />
+                ))}
+              </div>
+              <div className="toolbar">
+                <Badge tone="gold" icon="slides">
+                  {selectedSlides.length} slide{selectedSlides.length === 1 ? '' : 's'}
+                </Badge>
+                <Button size="sm" variant="primary" icon="play" onClick={() => presentSermon()}>
+                  Preview selected
+                </Button>
+              </div>
+            </div>
+          </Card>
+        )}
+      </div>
+      <div className="col col-gap-lg">{editorCard}</div>
 
       <ConfirmDialog
         open={deleteTarget !== null}

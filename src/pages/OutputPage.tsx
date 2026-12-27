@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { LiveState } from '../types';
-import { getLiveSync, type SyncChannel } from '../lib/live/sync';
+import { getLiveSync, parseChannel, type SyncChannel } from '../lib/live/sync';
 import { getRouteQuery } from '../lib/router';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 
@@ -11,9 +11,12 @@ import { PresentationStage } from '../components/presentation/PresentationStage'
  *
  * The same document renders either channel:
  *  - default (`#/output`) — the Live broadcast output.
- *  - preview (`#/output?view=preview`) — the independent ORIENS Preview
- *    channel, used by the separate OBS Preview Browser Source so the operator
- *    can check the actual OBS Preview before OBS Studio takes it to Program.
+ *  - preview (`#/output?view=preview`, optionally `&channel=preview:2`) — the
+ *    independent ORIENS Preview channel(s), used by the OBS Preview Browser
+ *    Source(s) so the operator can check the actual OBS Preview before OBS
+ *    Studio takes it to Program. Each Preview slot has its own channel so a
+ *    source promoted to Program by OBS Studio never receives Preview updates
+ *    meant for a different presentation.
  *
  * On static deployments (e.g. Vercel) the output can be given a relay URL via
  * the hash query, e.g. #/output?relay=ws://127.0.0.1:4173, so it syncs through
@@ -26,9 +29,12 @@ export function OutputPage() {
     const raw = getRouteQuery().get('relay');
     return raw && raw.trim() ? raw.trim() : null;
   });
-  const [channel] = useState<SyncChannel>(() =>
-    getRouteQuery().get('view') === 'preview' ? 'preview' : 'live',
-  );
+  const [channel] = useState<SyncChannel>(() => {
+    const query = getRouteQuery();
+    const explicit = query.get('channel');
+    if (explicit && /^(live|preview(?::\d+)?)$/.test(explicit)) return parseChannel(explicit);
+    return query.get('view') === 'preview' ? 'preview' : 'live';
+  });
   const client = useMemo(() => getLiveSync('output', relayParam, channel), [relayParam, channel]);
   const [state, setState] = useState<LiveState | null>(() => client.getCachedState());
   // OBS Browser Sources identify themselves in the user agent; never draw the
@@ -47,7 +53,7 @@ export function OutputPage() {
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = channel === 'preview' ? 'ORIENS Preview' : 'ORIENS Output';
+    document.title = channel === 'live' ? 'ORIENS Output' : 'ORIENS Preview';
     const unsubscribe = client.subscribe((next) => setState(next));
     client.requestState();
     // Fallback polling of the stored snapshot in case BroadcastChannel is unavailable.

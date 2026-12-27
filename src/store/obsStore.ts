@@ -2,10 +2,11 @@ import { create } from 'zustand';
 import type { ObsSettings } from '../types';
 import { ObsController, type ObsSnapshot } from '../lib/obs/controller';
 import { createObsSocket } from '../lib/obs/obsSocket';
-import { getOutputUrl, getPreviewOutputUrl } from '../lib/output';
+import { getOutputUrl, getPreviewOutputUrl, getPreviewOutputUrlForSlot } from '../lib/output';
 import { useAppStore } from './appStore';
+import { reconcileProgramPresentation } from '../lib/live/presentationRouting';
 
-export { getOutputUrl, getPreviewOutputUrl };
+export { getOutputUrl, getPreviewOutputUrl, getPreviewOutputUrlForSlot };
 
 interface ObsStore extends ObsSnapshot {
   connect: (settings?: ObsSettings) => Promise<void>;
@@ -14,6 +15,8 @@ interface ObsStore extends ObsSnapshot {
   ensurePreviewSource: () => Promise<boolean>;
   /** Reload the Preview browser source contents (never touches Program). */
   refreshPreviewSource: () => Promise<boolean>;
+  /** Refresh read-only Program/Preview identity information from OBS. */
+  refreshProgramState: () => Promise<string | null>;
   clearMessage: () => void;
 }
 
@@ -25,6 +28,9 @@ function getController(): ObsController {
       createSocket: createObsSocket,
       onChange: (snapshot) => {
         useObsStore.setState(snapshot);
+        // Adopt the OBS Program presentation identity after external scene
+        // changes/transitions (read-only; never triggers a transition).
+        reconcileProgramPresentation();
       },
     });
   }
@@ -49,6 +55,9 @@ export const useObsStore = create<ObsStore>((set) => ({
   studioModeEnabled: null,
   previewSceneName: null,
   previewSourceReady: false,
+  programOutputChannel: null,
+  previewChannels: [],
+  previewTargetSlot: 1,
   lastMessage: null,
 
   connect: async (settings) => {
@@ -76,6 +85,10 @@ export const useObsStore = create<ObsStore>((set) => ({
   refreshPreviewSource: async () => {
     applyOutputInfo();
     return getController().refreshPreviewSource();
+  },
+
+  refreshProgramState: async () => {
+    return getController().refreshProgramState();
   },
 
   clearMessage: () => set({ error: null, lastMessage: null }),

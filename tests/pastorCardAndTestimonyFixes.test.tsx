@@ -362,7 +362,7 @@ describe('Pastor Name, Title & Image composition sizing', () => {
     window.location.hash = '#/settings';
     render(<App />);
     const nav = document.querySelector('.settings-nav') as HTMLElement;
-    fireEvent.click(within(nav).getByRole('tab', { name: 'Pastor Card' }));
+    fireEvent.click(within(nav).getByRole('tab', { name: 'Speaker card & ticker' }));
     expect(screen.getByText('Pastor Name, Title & Image')).toBeInTheDocument();
     expect(screen.getByText('Overall card scale')).toBeInTheDocument();
     expect(screen.getByText('Card width (% of canvas width)')).toBeInTheDocument();

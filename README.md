@@ -81,8 +81,8 @@ output in a browser window or an OBS Studio Browser Source.
   format, outlined slide number, and the shared OBS Preview-only workflow. Sermon notes (markdown
   formatting, automatic Bible-reference detection, per-section selection, multi-slide splitting,
   add to programme) are available inside Notes as the **Sermon notes** tab, with existing Sermon
-  records preserved; the standalone Sermon Notes navigation item remains during Phase 2. Notes
-  support .docx/.txt import preserving heading, notes and references.
+  records preserved; the standalone `/sermon-notes` route opens the Sermon notes tab inside
+  Notes. Notes support .docx/.txt import preserving heading, notes and references.
 - **Testimony** — a separate fullscreen production feature with an optional title, testifier’s
   name, content, scripture reference and image. Testimonies split into readable numbered slides,
   support individual slide selection, Preview/OBS Preview controls, search, duplicate, reorder and delete,
@@ -102,9 +102,9 @@ output in a browser window or an OBS Studio Browser Source.
   content to Live, never changes the OBS Program scene, never modifies a Program source (including
   sources nested inside Program groups), and never blanks, hides, clears or replaces Program
   content. Preview and Live have separate states, clearing Preview never clears Live, and feature
-  switching never replaces the current Live output. The left quick-access menu opens on request
-  and stays open until explicitly closed, listing all six production features (Bible, Prayers,
-  Announcements, Hymns, Notes, Testimony).
+  switching never replaces the current Live output. Navigation is a single grouped pill bar
+  (Control, Content, Library, System) with one entry per workspace; the previous duplicate
+  quick-access drawer and standalone Sermon Notes page were removed.
 - **Global appearance, feature settings, presets & Light Mode** — a dedicated Settings page with
   sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Choir
   Lyrics, Pastor Card, Animations and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
@@ -310,8 +310,8 @@ src/
     importExport       Backup and hymn collection import/export
   store/               Zustand stores (app data, live state, Bible translation, OBS, UI toasts)
   components/          Reusable UI, app shell, presentation stage (slide/lower third/ticker)
-  pages/               Dashboard, Programme, Presentations, Bible, Hymns, Choir Lyrics, Prayer,
-                       Announcements, Speakers, Sermon Notes, Testimonies, Media, Settings, Output
+  pages/               Control (Dashboard), Programme, Presentations, Bible, Hymns, Choir Lyrics,
+                       Prayers, Announcements, Notes, Testimonies, Speakers, Media, Settings, Output
 public/translations/   Bundled offline Bible translation JSON files + SOURCES.md
 scripts/               build-bundled-translations.mjs (verifiable download/extraction pipeline)
 server/

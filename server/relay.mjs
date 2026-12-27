@@ -56,7 +56,8 @@ export function attachLiveRelay(httpServer, options = {}) {
     let channel = 'live';
     try {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      channel = url.searchParams.get('channel') === 'preview' ? 'preview' : 'live';
+      const requested = url.searchParams.get('channel') || 'live';
+      channel = /^(live|preview(?::\d+)?)$/.test(requested) ? requested : 'live';
     } catch {
       /* default channel */
     }
@@ -75,7 +76,8 @@ export function attachLiveRelay(httpServer, options = {}) {
       } catch {
         return;
       }
-      const msgChannel = msg && msg.channel === 'preview' ? 'preview' : 'live';
+      const rawChannel = msg && typeof msg.channel === 'string' ? msg.channel : 'live';
+      const msgChannel = /^(live|preview(?::\d+)?)$/.test(rawChannel) ? rawChannel : 'live';
       if (msg && msg.type === 'state' && msg.state && typeof msg.state === 'object') {
         latestStates.set(msgChannel, msg.state);
         const payload = JSON.stringify({ type: 'state', channel: msgChannel, state: msg.state });
@@ -92,7 +94,8 @@ export function attachLiveRelay(httpServer, options = {}) {
         ws.role = 'operator';
         ws.channel = msgChannel;
       } else if (msg && msg.type === 'request-state') {
-        const requested = msg.channel === 'preview' ? 'preview' : 'live';
+        const rawRequested = typeof msg.channel === 'string' ? msg.channel : 'live';
+        const requested = /^(live|preview(?::\d+)?)$/.test(rawRequested) ? rawRequested : 'live';
         const state = latestStates.get(requested);
         if (state) ws.send(JSON.stringify({ type: 'state', channel: requested, state }));
       }

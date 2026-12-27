@@ -253,6 +253,7 @@ export function defaultSettings(): AppSettings {
       layout: 'bar',
     },
     uiTheme: 'dark',
+    quickActionsOpen: true,
     featureStyles: defaultFeatureStyles(),
     presets: defaultPresets(),
     activePresetId: null,

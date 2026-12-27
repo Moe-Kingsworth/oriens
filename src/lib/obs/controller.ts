@@ -12,6 +12,12 @@ export interface ObsSnapshot {
   studioModeEnabled: boolean | null;
   previewSceneName: string | null;
   previewSourceReady: boolean;
+  /** Channel currently rendered by ORIENS sources in the OBS Program scene (read-only). */
+  programOutputChannel: string | null;
+  /** Channels assigned to the configured Preview source slots. */
+  previewChannels: string[];
+  /** Slot that the next Preview source update will use (1-based). */
+  previewTargetSlot: number;
   lastMessage: string | null;
 }
 
@@ -71,6 +77,7 @@ interface PreviewTarget {
   sourceName: string;
   sceneExists: boolean;
   inputKind: 'missing' | 'browser';
+  slot: number;
 }
 
 type InputKindResult = { status: 'ok'; kind: string } | { status: 'missing' } | { status: 'error' };
@@ -128,6 +135,9 @@ export class ObsController {
     studioModeEnabled: null,
     previewSceneName: null,
     previewSourceReady: false,
+    programOutputChannel: null,
+    previewChannels: [],
+    previewTargetSlot: 1,
     lastMessage: null,
   };
   private readonly opts: ObsControllerOptions;
@@ -195,6 +205,14 @@ export class ObsController {
     };
     socket.on('ConnectionClosed', (data) => handleDrop(data));
     socket.on('ConnectionError', (data) => handleDrop(data));
+    // Read-only scene notifications: keep Program/Preview identity current after
+    // transitions performed externally in OBS Studio.
+    socket.on('CurrentProgramSceneChanged', () => {
+      if (generation === this.generation) void this.refreshObsInfo();
+    });
+    socket.on('StudioModeStateChanged', () => {
+      if (generation === this.generation) void this.refreshObsInfo();
+    });
 
     const timeoutMs = this.opts.connectTimeoutMs ?? 6000;
     let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
@@ -266,16 +284,23 @@ export class ObsController {
           studioModeEnabled: false,
           previewSceneName: null,
           previewSourceReady: false,
+          programOutputChannel: null,
+          previewChannels: [],
+          previewTargetSlot: 1,
         });
         return;
       }
       const state = await this.readSafeObsState();
       const previewTarget = await this.findPreviewTarget(state);
+      const programInfo = await this.readProgramOutputInfo(state);
       this.update({
         sceneName: state.programScene,
         studioModeEnabled: true,
         previewSceneName: state.previewScene,
         previewSourceReady: previewTarget?.inputKind === 'browser',
+        programOutputChannel: programInfo.programOutputChannel,
+        previewChannels: programInfo.previewChannels,
+        previewTargetSlot: previewTarget?.slot ?? 1,
       });
     } catch {
       this.update({
@@ -283,6 +308,9 @@ export class ObsController {
         studioModeEnabled: null,
         previewSceneName: null,
         previewSourceReady: false,
+        programOutputChannel: null,
+        previewChannels: [],
+        previewTargetSlot: 1,
       });
       return;
     }
@@ -315,6 +343,91 @@ export class ObsController {
       throw new Error('Could not determine whether OBS Studio Mode is enabled.');
     }
     return studio.studioModeEnabled;
+  }
+
+  /**
+   * Read-only inspection of the OBS Program scene to identify which ORIENS
+   * output channel (if any) is currently displayed there, and which Preview
+   * source channels exist. Never mutates OBS.
+   */
+  private async readProgramOutputInfo(
+    state: SafeObsState,
+  ): Promise<{ programOutputChannel: string | null; previewChannels: string[] }> {
+    const socket = this.socket;
+    if (!socket) return { programOutputChannel: null, previewChannels: [] };
+    const channels = new Set<string>();
+    const previewChannels: string[] = [];
+    let inspectionFailed = false;
+    try {
+      const scope = this.programScope(state);
+      for (const sourceName of scope.sources) {
+        try {
+          const settings = (await socket.call('GetInputSettings', { inputName: sourceName })) as {
+            inputKind?: string;
+            inputSettings?: { url?: unknown };
+          };
+          if (settings?.inputKind !== BROWSER_SOURCE_KIND) continue;
+          const url =
+            typeof settings.inputSettings?.url === 'string' ? settings.inputSettings.url : '';
+          const channel = this.channelFromOpiensOutputUrl(url);
+          if (channel) channels.add(channel);
+        } catch {
+          // A Program scope member could not be read: fail safe by treating
+          // the Program channel as unverified rather than guessing.
+          inspectionFailed = true;
+        }
+      }
+      for (let slot = 1; slot <= MAX_PREVIEW_CANDIDATES; slot += 1) {
+        const sourceName = this.previewSourceNameForSlot(slot);
+        const input = await this.inputKindOf(sourceName);
+        if (input.status === 'ok' && input.kind === BROWSER_SOURCE_KIND) {
+          previewChannels.push(this.channelForSlot(slot));
+        }
+      }
+    } catch {
+      inspectionFailed = true;
+    }
+    // Ambiguous, unreadable or unknown Program content fails safe (null).
+    const programOutputChannel = !inspectionFailed && channels.size === 1 ? [...channels][0] : null;
+    return { programOutputChannel, previewChannels };
+  }
+
+  /** Derive the ORIENS output channel from a Browser Source URL (or null). */
+  private channelFromOpiensOutputUrl(url: string): string | null {
+    if (!url || !/^https?:/i.test(url)) return null;
+    try {
+      const parsed = new URL(url);
+      if (!parsed.hash.startsWith('#/output')) return null;
+      const query = parsed.hash.includes('?') ? parsed.hash.slice(parsed.hash.indexOf('?')) : '';
+      const params = new URLSearchParams(query);
+      if (params.get('view') === 'preview') {
+        const channel = params.get('channel');
+        return channel && /^preview(:\d+)?$/.test(channel) ? channel : 'preview';
+      }
+      return 'live';
+    } catch {
+      return null;
+    }
+  }
+
+  /** Refresh read-only Program/Preview identity information. */
+  async refreshProgramState(): Promise<string | null> {
+    if (!this.socket || this.snapshot.status !== 'connected') return null;
+    await this.refreshObsInfo();
+    return this.snapshot.programOutputChannel;
+  }
+
+  /** Read-only current state for OBS integration and tests. */
+  async readCurrentProgramChannel(): Promise<string | null> {
+    if (!this.socket || this.snapshot.status !== 'connected') return null;
+    try {
+      const state = await this.readSafeObsState();
+      const info = await this.readProgramOutputInfo(state);
+      this.update({ programOutputChannel: info.programOutputChannel });
+      return info.programOutputChannel;
+    } catch {
+      return null;
+    }
   }
 
   private scheduleReconnect(): void {
@@ -360,6 +473,9 @@ export class ObsController {
       studioModeEnabled: null,
       previewSceneName: null,
       previewSourceReady: false,
+      programOutputChannel: null,
+      previewChannels: [],
+      previewTargetSlot: 1,
       lastMessage: null,
     });
   }
@@ -397,6 +513,31 @@ export class ObsController {
   previewSourceName(): string {
     const base = this.config?.sourceName || 'ORIENS Presentation';
     return `${base}${PREVIEW_SOURCE_SUFFIX}`;
+  }
+
+  /** Source name for a 1-based Preview slot (slot 1 keeps the original name). */
+  previewSourceNameForSlot(slot: number): string {
+    const base = this.previewSourceName();
+    return slot <= 1 ? base : `${base} ${slot}`;
+  }
+
+  private channelForSlot(slot: number): string {
+    return slot <= 1 ? 'preview' : `preview:${slot}`;
+  }
+
+  /** Build the Preview browser URL for a 1-based slot. */
+  private previewBrowserUrlForSlot(slot: number): string {
+    const base = this.previewBrowserUrl();
+    if (slot <= 1) return base;
+    if (base.includes('#/output')) {
+      const [beforeHash, hash] = base.split('#');
+      const [path, query = ''] = hash.split('?');
+      const params = new URLSearchParams(query);
+      params.set('view', 'preview');
+      params.set('channel', this.channelForSlot(slot));
+      return `${beforeHash}#${path}?${params.toString()}`;
+    }
+    return base;
   }
 
   /** The base name of the dedicated OBS Preview scene. */
@@ -610,13 +751,14 @@ export class ObsController {
         sourceName: candidate.sourceName,
         sceneExists,
         inputKind: input.status === 'ok' ? 'browser' : 'missing',
+        slot: candidate.slot,
       };
     }
     return null;
   }
 
   /** Deterministic dedicated Preview scenes/sources, in preference order. */
-  private previewCandidates(): { sceneName: string; sourceName: string }[] {
+  private previewCandidates(): { sceneName: string; sourceName: string; slot: number }[] {
     const sceneBase = this.previewSceneBaseName();
     const sourceBase = this.previewSourceName();
     return Array.from({ length: MAX_PREVIEW_CANDIDATES }, (_, index) => {
@@ -624,6 +766,7 @@ export class ObsController {
       return {
         sceneName: n === 1 ? sceneBase : `${sceneBase} ${n}`,
         sourceName: n === 1 ? sourceBase : `${sourceBase} ${n}`,
+        slot: n,
       };
     });
   }
@@ -663,11 +806,14 @@ export class ObsController {
     if (!socket || this.snapshot.status !== 'connected' || !this.config) {
       throw new Error('Connect to OBS first.');
     }
-    const previewUrl = this.previewBrowserUrl();
-    const settings = this.browserSourceSettings(previewUrl);
     const state = await this.readSafeObsState();
     const target = await this.findPreviewTarget(state);
     if (!target) throw new Error(UNSAFE_PREVIEW_ERROR);
+    // Each slot renders its own Preview channel so a source that becomes OBS
+    // Program after a Studio Mode transition can continue receiving Program
+    // updates while a new Preview slot prepares the next presentation.
+    const previewUrl = this.previewBrowserUrlForSlot(target.slot);
+    const settings = this.browserSourceSettings(previewUrl);
     // Re-verify immediately before any mutation that could touch Program.
     if (this.isTargetUnsafe(state, target)) throw new Error(UNSAFE_PREVIEW_ERROR);
     const kind = target.inputKind;
@@ -731,6 +877,17 @@ export class ObsController {
         });
       } else {
         await this.assertTargetSafe(target);
+        const existing = (await socket.call('GetInputSettings', {
+          inputName: target.sourceName,
+        })) as { inputSettings?: { url?: unknown } };
+        const existingChannel = this.channelFromOpiensOutputUrl(
+          typeof existing?.inputSettings?.url === 'string' ? existing.inputSettings.url : '',
+        );
+        const desiredChannel = this.channelForSlot(target.slot);
+        // Never rewrite a source that currently renders a non-Preview (Program) channel.
+        if (existingChannel && existingChannel !== desiredChannel && existingChannel === 'live') {
+          throw new Error(UNSAFE_PREVIEW_ERROR);
+        }
         await socket.call('SetInputSettings', {
           inputName: target.sourceName,
           inputSettings: settings,
@@ -811,6 +968,7 @@ export class ObsController {
       this.update({
         previewSourceReady: true,
         previewSceneName: target.sceneName,
+        previewTargetSlot: target.slot,
         error: null,
         lastMessage: `OBS Preview source "${target.sourceName}" refreshed in Preview scene "${target.sceneName}".`,
       });

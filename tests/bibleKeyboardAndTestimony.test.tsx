@@ -10,7 +10,7 @@ import { snapshotSlidesForLive, testimonyToFeatureSlides } from '../src/lib/slid
 import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
-import { usePreviewStore } from '../src/store/previewStore';
+import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
 import { usePreviewChannelStore } from '../src/store/previewChannelStore';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Testimony } from '../src/types';
@@ -225,30 +225,32 @@ describe('Testimony production feature', () => {
     expect(custom.slideNumberEnabled).toBe(true);
   });
 
-  it('exposes Testimony in the Settings sections and quick-access navigation', () => {
+  it('exposes Testimony in the Settings Feature appearance section', () => {
     window.location.hash = '#/settings';
     render(<App />);
     const nav = document.querySelector('.settings-nav') as HTMLElement;
-    fireEvent.click(within(nav).getByRole('tab', { name: 'Testimony' }));
+    fireEvent.click(within(nav).getByRole('tab', { name: 'Feature appearance' }));
+    fireEvent.click(screen.getAllByRole('tab', { name: 'Testimony' })[0]);
     expect(screen.getByText('Testimony presentation appearance')).toBeInTheDocument();
     expect(screen.getByText('Outlined slide number')).toBeInTheDocument();
   });
 
-  it('opens the left quick-access menu on request with all six production features', () => {
+  it('opens the workspaces from the single grouped navigation (no duplicate quick-access menu)', () => {
     window.location.hash = '#/';
     const { container } = render(<App />);
-    const aside = container.querySelector('#quick-access-navigation') as HTMLElement;
-    expect(aside.className).not.toContain('open');
-
-    const toggle = screen.getByRole('button', { name: 'Toggle quick access navigation' });
-    fireEvent.click(toggle);
-    expect(aside.className).toContain('open');
-    for (const label of ['Bible', 'Prayers', 'Announcements', 'Hymns', 'Notes', 'Testimony']) {
-      expect(within(aside).getByText(label)).toBeInTheDocument();
+    expect(container.querySelector('#quick-access-navigation')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Toggle quick access navigation' })).toBeNull();
+    const nav = container.querySelector('nav.dock-pills') as HTMLElement;
+    for (const label of [
+      'Bible',
+      'Prayers',
+      'Announcements',
+      'Hymns & Songs',
+      'Notes',
+      'Testimonies',
+    ]) {
+      expect(within(nav).getByText(label)).toBeInTheDocument();
     }
-    // It stays open until explicitly closed.
-    fireEvent.click(within(aside).getByRole('button', { name: 'Close quick access navigation' }));
-    expect(aside.className).not.toContain('open');
   });
 
   it('creates, edits, searches, previews and sends a testimony to Live without direct publishing', async () => {
@@ -276,10 +278,14 @@ describe('Testimony production feature', () => {
       expect(usePreviewStore.getState().slides.length).toBeGreaterThan(1);
     });
     expect(usePreviewStore.getState().feature).toBe('testimony');
-    expect(document.querySelector('.preview-stage-frame .slide.feature-testimony')).toBeTruthy();
     expect(
-      document.querySelector('.preview-stage-frame .show-slide-number')?.getAttribute('data-n'),
-    ).toBe('01');
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).slide?.feature,
+    ).toBe('testimony');
     // Nothing is sent to Live/Program by previewing; content is published to OBS Preview only.
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(useLiveStore.getState().mode).toBe('hidden');

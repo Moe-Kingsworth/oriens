@@ -90,7 +90,7 @@ The status indicator (the dock header chip, Settings and the Dock page) shows co
 ## 4. Set up the OBS Preview Browser Source
 
 With OBS connected and **Studio Mode** enabled, click **Set up OBS Preview source** (or **Update
-OBS Preview source** once ready) in **Settings → OBS output**. ORIENS:
+OBS Preview source** once ready) in **Settings → OBS & output**. ORIENS:
 
 - verifies the current Program scene, current Preview scene and scene/source membership;
 - creates or reuses a dedicated scene that is **not** Program (default `ORIENS Preview`; numbered
@@ -161,7 +161,7 @@ Preview output URL:
 
 1. Add a **Browser** source in OBS inside your dedicated Preview scene.
 2. Set **URL** to `http://127.0.0.1:4173/#/output?view=preview` (adjust port if needed).
-3. Set **Width** / **Height** to your ORIENS display resolution (Settings → OBS output).
+3. Set **Width** / **Height** to your ORIENS display resolution (Settings → OBS & output).
 4. Prepare content from the operator dashboard in your normal browser; use OBS Studio's Studio
    Mode transition to take it to Program.
 
@@ -194,7 +194,7 @@ ORIENS keeps **Preview** and **Live** as completely independent channels:
 To check the **actual OBS Studio Preview** before taking content Live:
 
 1. Enable **Studio Mode** in OBS Studio (it has its own Preview and Program panes).
-2. In ORIENS → **Settings → OBS output**, click **Set up OBS Preview source**. ORIENS creates a
+2. In ORIENS → **Settings → OBS & output**, click **Set up OBS Preview source**. ORIENS creates a
    verified dedicated scene (default `ORIENS Preview`) containing a Browser Source named
    `<source name> Preview` pointed at `#/output?view=preview`, and sets that scene as OBS's current
    Preview scene.
@@ -222,7 +222,7 @@ text is never automatically shrunk to fit.
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | Connection refused / timed out                    | Is OBS running? Is the WebSocket server enabled? Correct port and address?                                                            |
 | Authentication failed                             | Re-enter the password from OBS → Tools → WebSocket Server Settings.                                                                   |
-| `Connected` but no Preview source appears         | Enable Studio Mode in OBS and click **Set up OBS Preview source** in Settings → OBS output.                                           |
+| `Connected` but no Preview source appears         | Enable Studio Mode in OBS and click **Set up OBS Preview source** in Settings → OBS & output.                                         |
 | "Refusing to modify OBS" error                    | ORIENS could not verify that the target scene/source is outside Program. Check the OBS WebSocket connection and Studio Mode state.    |
 | Output shows "Waiting for the live presentation…" | Is the operator dashboard open? Was ORIENS started with `npm start` (or `npm run dev`/`preview`)? Is the correct URL/port used?       |
 | Output stops updating after OBS restarts          | ORIENS reconnects automatically when **Reconnect automatically** is on; check the status indicator.                                   |
@@ -240,7 +240,7 @@ needs a reachable relay:
 
 1. Run the existing relay on the OBS computer: `npm run build && npm start` (relay
    `ws://127.0.0.1:4173`; `npm run dev` uses `ws://127.0.0.1:5173`).
-2. In the deployed operator page open **Settings → OBS output → Live relay for static hosting**
+2. In the deployed operator page open **Settings → OBS & output → Live relay for static hosting**
    and enter `ws://127.0.0.1:4173`.
 3. Use the **Preview output URL** shown there — it becomes
    `https://YOUR-VERCEL-DOMAIN/#/output?view=preview&relay=ws%3A%2F%2F127.0.0.1%3A4173` — as the

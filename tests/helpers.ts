@@ -9,6 +9,7 @@ import {
   useBibleWorkspaceStore,
 } from '../src/store/bibleWorkspaceStore';
 import { resetLiveSyncClients } from '../src/lib/live/sync';
+import { clearProgramChannels } from '../src/lib/live/programChannels';
 
 export async function resetAppStore(repo = new MemoryRepository()): Promise<MemoryRepository> {
   setRepository(repo);
@@ -44,7 +45,10 @@ export function resetLiveStore(): void {
     mode: 'hidden',
     state: usePreviewChannelStore.getState().state,
     active: false,
+    previewSlot: 1,
+    channels: {},
   });
   useBibleWorkspaceStore.setState({ ...initialBibleWorkspaceState });
   resetLiveSyncClients();
+  clearProgramChannels();
 }

@@ -481,7 +481,7 @@ describe('OBS Studio Mode Preview scene safety', () => {
     expect(obs.inputs.get('ORIENS Presentation Preview 2')?.kind).toBe('browser_source');
     expect(
       (obs.inputs.get('ORIENS Presentation Preview 2')?.settings as Record<string, unknown>)?.url,
-    ).toBe('http://127.0.0.1:4173/#/output?view=preview');
+    ).toBe('http://127.0.0.1:4173/#/output?view=preview&channel=preview%3A2');
     expect(controller.getSnapshot().previewSceneName).toBe('ORIENS Preview 2');
     expect(controller.getSnapshot().previewSourceReady).toBe(true);
     // The original Program sources were never touched or replaced.

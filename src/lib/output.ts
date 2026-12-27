@@ -22,6 +22,19 @@ export function getPreviewOutputUrl(relayUrl?: string | null): string {
   return getOutputUrl(relayUrl, 'preview');
 }
 
+/** URL for an additional OBS Preview slot (slot 1 is the standard preview URL). */
+export function getPreviewOutputUrlForSlot(relayUrl?: string | null, slot = 1): string {
+  if (slot <= 1) return getPreviewOutputUrl(relayUrl);
+  const base = getPreviewOutputUrl(relayUrl);
+  const channel = `preview:${Math.floor(slot)}`;
+  if (base.includes('#')) {
+    const [beforeHash, hash] = base.split('#');
+    const separator = hash.includes('?') ? '&' : '?';
+    return `${beforeHash}#${hash}${separator}channel=${encodeURIComponent(channel)}`;
+  }
+  return base;
+}
+
 /**
  * Open the audience output in a separate window. When `fullscreen` is true
  * we attempt to enter fullscreen on the new window (same-origin); if the

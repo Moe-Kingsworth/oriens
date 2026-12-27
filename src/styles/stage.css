@@ -1387,13 +1387,50 @@
 }
 
 /* ------------------------------- Choir lyrics ----------------------------- */
+/* Choir Lyrics are a simple bottom-screen lyric liner (never a card): text
+   sits along the bottom over a translucent band with adjustable opacity. */
 
-.feature-choir .feature-content {
-  padding: 5.5cqw 8cqw 7.5cqw;
+.slide.feature-transparent-host {
+  background: transparent;
+  background-image: none;
+  color: inherit;
 }
 
-.feature-choir .feature-inner {
-  max-width: 88%;
+.slide.feature-choir-liner {
+  background: transparent;
+  container-type: inline-size;
+}
+
+.slide.feature-choir-liner .feature-content {
+  padding: 0;
+  justify-content: flex-end;
+  align-items: stretch;
+}
+
+.slide.feature-choir-liner .feature-inner {
+  max-width: 100%;
+  width: 100%;
+}
+
+.choir-liner {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  padding: 2.2cqw 6cqw 2.8cqw;
+  box-sizing: border-box;
+}
+
+.choir-liner .feature-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.choir-liner-content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
 }
 
 .ref-choir {
@@ -1402,7 +1439,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1.2cqw;
+  gap: 0.6cqw;
   text-align: var(--feature-align, center);
 }
 
@@ -1425,6 +1462,165 @@
   color: var(--feature-text-color, #fff);
   margin: 0;
   white-space: pre-line;
+  text-shadow: 0 0.12em 0.45em rgba(0, 0, 0, 0.55);
+}
+
+/* ---------------------- Urgent announcement lower third -------------------- */
+/* Broadcast-style breaking-news lower third: urgent indicator, headline,
+   announcement text and optional image holder. */
+
+.feature-announcements.feature-urgent-announcement {
+  background: transparent;
+}
+
+.feature-announcements.feature-urgent-announcement .feature-content {
+  padding: 0;
+  justify-content: flex-end;
+  align-items: stretch;
+}
+
+.feature-announcements.feature-urgent-announcement .feature-inner {
+  max-width: 100%;
+  width: 100%;
+}
+
+.urgent-lt {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 var(--urgent-bar-bottom, 5%);
+  box-sizing: border-box;
+}
+
+.feature-urgent-announcement[data-urgent-position='top'] .urgent-lt {
+  align-items: flex-start;
+  padding: 5% 0 0;
+}
+
+.urgent-lt-panel {
+  position: relative;
+  width: var(--urgent-bar-width, 86%);
+  overflow: hidden;
+  box-shadow: 0 1.8cqw 4.6cqw rgba(0, 0, 0, 0.55);
+  container-type: inline-size;
+}
+
+.urgent-lt-panel .feature-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.urgent-lt-content {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1cqw;
+  padding: 1.5cqw 2.4cqw 2cqw;
+  box-sizing: border-box;
+}
+
+.urgent-lt-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55em;
+  align-self: flex-start;
+  background: var(--grad, linear-gradient(90deg, #ff7a2f, #d41f2b));
+  color: #fff;
+  font-family: 'Space Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: max(0.62rem, 1.15cqw);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  padding: 0.45em 1em;
+  border-radius: 0.3em;
+  box-shadow: 0 0.6cqw 1.6cqw rgba(0, 0, 0, 0.35);
+}
+
+.urgent-lt-dot {
+  width: 0.65em;
+  height: 0.65em;
+  border-radius: 50%;
+  background: #fff;
+  animation: urgent-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes urgent-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.82);
+  }
+}
+
+.urgent-lt-body {
+  display: flex;
+  align-items: center;
+  gap: 2cqw;
+}
+
+.urgent-lt-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5cqw;
+  text-align: left;
+}
+
+.urgent-lt-headline {
+  font-family: var(--feature-heading-font, 'Anton', 'Arial Narrow', Impact, sans-serif);
+  font-size: calc(3.4cqw * var(--fg-scale, 1));
+  font-weight: 400;
+  line-height: 1.05;
+  letter-spacing: 0.02em;
+  text-transform: var(--feature-transform, none);
+  color: var(--feature-text-color, #fff);
+  margin: 0;
+}
+
+.urgent-lt-message {
+  font-family: var(--feature-body-font, 'Plus Jakarta Sans', sans-serif);
+  font-size: calc(max(0.85rem, 1.9cqw) * var(--fg-scale, 1));
+  font-weight: var(--feature-weight, 600);
+  line-height: var(--feature-line-height, 1.4);
+  letter-spacing: var(--feature-letter-spacing, 0);
+  color: var(--feature-text-color, #fff);
+  margin: 0;
+  opacity: 0.95;
+  white-space: pre-line;
+}
+
+.urgent-lt-image {
+  flex: none;
+  width: 18cqw;
+  height: 12cqw;
+  border-radius: 0.8cqw;
+  overflow: hidden;
+  border: 0.2cqw solid rgba(255, 255, 255, 0.35);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.urgent-lt-image img,
+.urgent-lt-image video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .urgent-lt-dot {
+    animation: none;
+  }
 }
 
 /* ------------------------------- Testimony -------------------------------- */
