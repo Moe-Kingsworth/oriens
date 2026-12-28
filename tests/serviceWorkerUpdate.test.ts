@@ -241,6 +241,36 @@ describe('Service worker lifecycle and safe update activation', () => {
     }
   });
 
+  it('E. blocks update activation when authoritative persisted projection is active despite a stale inactive snapshot', async () => {
+    await seedPersisted('Authoritative Active Projection', true);
+    // A stale snapshot in the localStorage mirror claims projection is inactive.
+    localStorage.setItem(
+      'oriens-output',
+      JSON.stringify({
+        state: sampleState('Stale Inactive Snapshot'),
+        order: {
+          session: 'control-session-a',
+          seq: 1,
+          ts: 1000,
+          messageId: 'control-session-a:1',
+        },
+        cleared: false,
+        updatedAt: 1000,
+        projectionActive: false,
+      }),
+    );
+    const sw = await setupFakeSw({ controller: true, waitingAtLoad: true });
+    try {
+      const result = await sw.handle.applyUpdate();
+      expect(result).toEqual({ applied: false, reason: 'projection-active' });
+      expect(sw.waiting.postMessage).not.toHaveBeenCalled();
+      expect(sw.reload).not.toHaveBeenCalled();
+      expect(sw.handle.getState().updateAvailable).toBe(true);
+    } finally {
+      sw.dispose();
+    }
+  });
+
   it('activates a waiting update safely when projection is inactive and reloads exactly once', async () => {
     await seedPersisted('Inactive Output', false);
     const sw = await setupFakeSw({ controller: true, waitingAtLoad: true });

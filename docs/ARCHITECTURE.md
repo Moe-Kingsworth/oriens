@@ -165,7 +165,10 @@ and preserve projection state/persisted output. Message ordering in `protocol.ts
 session-aware: sequence numbers are comparable only within a session; a different session takes
 authority only with a strictly newer timestamp. Duplicate message ids/sequences and stale
 messages are rejected consistently by displays, the store recovery path, sync restore and the
-relay.
+relay. `restore()` establishes snapshot authority before mutating any state, so stale content
+and its projection metadata are rejected together; persisted output/projection writes are
+serialized, and service-worker update checks fail closed when either persisted source reports
+projection active.
 
 ### 10. Themes and appearance
 

@@ -332,6 +332,7 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
 
 - `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test` and `npm run build`
   are all expected to pass locally and are enforced by GitHub Actions (`.github/workflows/ci.yml`).
+- **Current automated suites:** **367 Vitest unit tests across 33 files** (`npm test`) and **8 Playwright browser integration tests** (`npm run test:e2e`).
 - **Browser integration tests (Playwright):** `npm run test:e2e` builds the production app, starts
   the real local server/relay (`node server/index.mjs`) and runs `e2e/audience-output.spec.mjs` in
   Chromium using separate browser contexts. It verifies internal preview isolation, Project and

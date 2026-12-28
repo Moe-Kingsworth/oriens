@@ -202,34 +202,73 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
   restore: async () => {
     restoring = true;
     try {
-      const client = clientForCurrentSettings();
-      await client.restorePersistedState();
       const persisted = await loadPersistedAudienceOutput();
       if (!persisted) return;
-      set((current) => {
+      const current = get();
+      const order = persisted.order;
+      // Establish whether this persisted snapshot is authoritative before
+      // mutating ANY state (including projectionActive metadata).
+      let authoritative = false;
+      let contentApplies = false;
+      if (order) {
+        const disposition = classifyAudienceEnvelope(order, current.lastMessage);
+        if (disposition === 'stale') {
+          // Reject the stale content AND its projection metadata together.
+          return;
+        }
+        if (disposition === 'apply') {
+          authoritative = true;
+          contentApplies = true;
+        } else if (disposition === 'duplicate') {
+          // Same accepted message: content is already current; do not mutate
+          // projection metadata from a non-newer snapshot.
+          authoritative = true;
+        }
+      } else if (!current.lastMessage) {
+        // Projection-only snapshot with no accepted output yet.
+        authoritative = true;
+      } else {
+        // Orderless snapshot cannot override an accepted audience output.
+        return;
+      }
+      if (!authoritative) return;
+
+      // Only restore the client mirror from an authoritative snapshot (never
+      // from stale state).
+      const client = clientForCurrentSettings();
+      await client.restorePersistedState();
+
+      set((latest) => {
+        if (!contentApplies) return {};
+        // Re-check against the latest state in case a publish/stop happened
+        // while awaiting storage/client restoration.
+        if (order) {
+          const disposition = classifyAudienceEnvelope(order, latest.lastMessage);
+          if (disposition !== 'apply') return {};
+        } else if (latest.lastMessage) {
+          // An orderless projection-only snapshot must not override an output
+          // accepted while storage restoration was in flight.
+          return {};
+        }
         const projectionActive =
           typeof persisted.projectionActive === 'boolean'
             ? persisted.projectionActive
-            : current.projectionActive;
-        const order = persisted.order;
-        if (!order) return { projectionActive };
-        // Session-aware ordering: never let an older persisted snapshot
-        // overwrite a newer accepted state (including across sessions).
-        const disposition = classifyAudienceEnvelope(order, current.lastMessage);
-        if (disposition !== 'apply') return { projectionActive };
+            : latest.projectionActive;
         return {
           projectionActive,
-          publishedState: persisted.state ?? (persisted.cleared ? null : current.publishedState),
+          publishedState: persisted.state ?? (persisted.cleared ? null : latest.publishedState),
           outputCleared: persisted.cleared,
-          lastMessage: {
-            session: order.session,
-            seq: order.seq,
-            ts: order.ts,
-            messageId: order.messageId,
-          },
+          lastMessage: order
+            ? {
+                session: order.session,
+                seq: order.seq,
+                ts: order.ts,
+                messageId: order.messageId,
+              }
+            : latest.lastMessage,
         };
       });
-      if (persisted.state) syncPublishedMedia(persisted.state);
+      if (contentApplies && persisted.state) syncPublishedMedia(persisted.state);
     } finally {
       restoring = false;
     }

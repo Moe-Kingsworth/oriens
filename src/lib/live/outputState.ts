@@ -168,9 +168,31 @@ export function loadLegacyLiveState(): LiveState | null {
   }
 }
 
-let projectionWriteChain: Promise<void> = Promise.resolve();
+let writeChain: Promise<void> = Promise.resolve();
 
-/** Persist the latest valid audience output; never throws to callers. */
+function enqueueWrite(task: () => Promise<void>): Promise<void> {
+  writeChain = writeChain.then(task, task).catch(() => undefined);
+  return writeChain;
+}
+
+async function writeRecordToDb(record: PersistedAudienceOutput): Promise<boolean> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE, 'readwrite');
+    tx.objectStore(STORE).put(record, KEY);
+    await txComplete(tx);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Persist the latest valid audience output; never throws to callers.
+ * The localStorage mirror is written synchronously for immediate recovery;
+ * IndexedDB writes are serialized so projection metadata and output content
+ * cannot race and overwrite each other out of order.
+ */
 export async function savePersistedAudienceOutput(
   record: PersistedAudienceOutput,
 ): Promise<boolean> {
@@ -188,22 +210,18 @@ export async function savePersistedAudienceOutput(
   };
   // Local mirror first so a subsequent read after crash still sees something.
   writeLocalStorage(normalized);
-  try {
-    const db = await openDb();
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).put(normalized, KEY);
-    await txComplete(tx);
-    return true;
-  } catch {
-    return false;
-  }
+  let ok = false;
+  await enqueueWrite(async () => {
+    ok = await writeRecordToDb(normalized);
+  });
+  return ok;
 }
 
 /**
- * Persist only the projection-mode flag, preserving the last output state.
- * The localStorage mirror updates synchronously; the IndexedDB write is
- * serialized so callers can await flushProjectionStatePersistence() before
- * making an update-activation decision.
+ * Persist only the projection-mode flag, preserving the latest output state.
+ * The localStorage mirror updates synchronously; the IndexedDB merge runs in
+ * the shared write queue after any in-flight output publish/clear so stale
+ * content can never be written back by a projection metadata update.
  */
 export function persistProjectionActive(projectionActive: boolean): Promise<void> {
   const syncExisting = readLocalStorage() ?? {
@@ -213,29 +231,29 @@ export function persistProjectionActive(projectionActive: boolean): Promise<void
     updatedAt: Date.now(),
   };
   writeLocalStorage({ ...syncExisting, projectionActive });
-  const write = async () => {
-    const existing = (await loadPersistedAudienceOutput()) ?? syncExisting;
-    await savePersistedAudienceOutput({ ...existing, projectionActive });
-  };
-  projectionWriteChain = projectionWriteChain.then(write, write).catch(() => undefined);
-  return projectionWriteChain;
+  return enqueueWrite(async () => {
+    const existing = (await loadPersistedAudienceOutput()) ?? readLocalStorage() ?? syncExisting;
+    const merged: PersistedAudienceOutput = { ...existing, projectionActive };
+    writeLocalStorage(merged);
+    await writeRecordToDb(merged);
+  });
 }
 
-/** Wait for all queued projection-mode writes to reach IndexedDB. */
+/** Wait for all queued output/projection writes to reach IndexedDB. */
 export async function flushProjectionStatePersistence(): Promise<void> {
-  await projectionWriteChain;
+  await writeChain;
 }
 
 /**
- * Authoritative persisted projection-mode state (IndexedDB first, then the
- * localStorage mirror). Used before applying a service-worker update.
+ * Authoritative persisted projection-mode state (IndexedDB + localStorage
+ * mirror). Fails closed: if either persisted source reports projection active,
+ * service-worker update activation is blocked. Used before applying an update.
  */
 export async function isProjectionActivePersisted(): Promise<boolean> {
   await flushProjectionStatePersistence();
   const stored = await loadPersistedAudienceOutput();
-  if (stored && typeof stored.projectionActive === 'boolean') return stored.projectionActive;
   const syncStored = loadPersistedAudienceOutputSync();
-  return syncStored?.projectionActive === true;
+  return stored?.projectionActive === true || syncStored?.projectionActive === true;
 }
 
 /** Clear the persisted output (explicit clear operation). */
@@ -262,14 +280,16 @@ export async function resetPersistedAudienceOutput(): Promise<void> {
   } catch {
     /* ignore */
   }
-  try {
-    const db = await openDb();
-    const tx = db.transaction(STORE, 'readwrite');
-    tx.objectStore(STORE).delete(KEY);
-    await txComplete(tx);
-  } catch {
-    /* ignore */
-  }
+  await enqueueWrite(async () => {
+    try {
+      const db = await openDb();
+      const tx = db.transaction(STORE, 'readwrite');
+      tx.objectStore(STORE).delete(KEY);
+      await txComplete(tx);
+    } catch {
+      /* ignore */
+    }
+  });
 }
 
 /** Replace the in-memory DB handle for tests (not required in normal usage). */
