@@ -9,6 +9,7 @@ import {
   type SyncStatus,
 } from '../lib/live/sync';
 import { loadPersistedAudienceOutput, persistProjectionActive } from '../lib/live/outputState';
+import { classifyAudienceEnvelope } from '../lib/live/protocol';
 import { collectLiveMediaIds } from '../lib/live/buildLiveState';
 import { resetMediaRelayState, syncMediaToRelay } from '../lib/live/mediaRelay';
 import { useAppStore } from './appStore';
@@ -67,9 +68,10 @@ const initialAudienceState: AudienceOutputState = {
 };
 
 let initialized = false;
-let unsubscribed: (() => void) | null = null;
-let ackUnsubscribed: (() => void) | null = null;
+let settingsUnsubscribe: (() => void) | null = null;
+let clientCleanups: (() => void)[] = [];
 let relayUrlApplied: string | null = null;
+let syncGeneration = 0;
 let restoring = false;
 
 function clientForCurrentSettings() {
@@ -90,10 +92,13 @@ function handleAck(ack: DeliveryAck): void {
 }
 
 /** Sync media blobs used by the published output to the relay cache. */
-// Receive delivery acknowledgements through the protocol-level listener even
-// before initAudienceOutput() is called (e.g. in isolated tests or before app
-// bootstrap completes). handleAck is idempotent.
-onDeliveryAck(handleAck);
+// Receive delivery acknowledgements through the single protocol-level
+// listener even before initAudienceOutput() is called (e.g. in isolated tests
+// or before app bootstrap completes). Ack can arrive synchronously before the
+// publish action stores its lastMessage, so process it on the next microtask.
+onDeliveryAck((ack) => {
+  queueMicrotask(() => handleAck(ack));
+});
 
 function syncPublishedMedia(state: LiveState | null): void {
   if (!state) return;
@@ -201,22 +206,29 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
       await client.restorePersistedState();
       const persisted = await loadPersistedAudienceOutput();
       if (!persisted) return;
-      set((current) => ({
-        projectionActive:
+      set((current) => {
+        const projectionActive =
           typeof persisted.projectionActive === 'boolean'
             ? persisted.projectionActive
-            : current.projectionActive,
-        publishedState: persisted.state ?? (persisted.cleared ? null : current.publishedState),
-        outputCleared: persisted.cleared,
-        lastMessage: persisted.order
-          ? {
-              session: persisted.order.session,
-              seq: persisted.order.seq,
-              ts: persisted.order.ts,
-              messageId: persisted.order.messageId,
-            }
-          : current.lastMessage,
-      }));
+            : current.projectionActive;
+        const order = persisted.order;
+        if (!order) return { projectionActive };
+        // Session-aware ordering: never let an older persisted snapshot
+        // overwrite a newer accepted state (including across sessions).
+        const disposition = classifyAudienceEnvelope(order, current.lastMessage);
+        if (disposition !== 'apply') return { projectionActive };
+        return {
+          projectionActive,
+          publishedState: persisted.state ?? (persisted.cleared ? null : current.publishedState),
+          outputCleared: persisted.cleared,
+          lastMessage: {
+            session: order.session,
+            seq: order.seq,
+            ts: order.ts,
+            messageId: order.messageId,
+          },
+        };
+      });
       if (persisted.state) syncPublishedMedia(persisted.state);
     } finally {
       restoring = false;
@@ -242,7 +254,10 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
         // published while reconnect was in flight.
         const order = record.order;
         if (!order) return;
-        if (current.lastMessage && current.lastMessage.seq > order.seq) return;
+        // Session-aware ordering: sequence numbers are only comparable within
+        // one session. A newer valid persisted state from another session is
+        // allowed; an older session can never overwrite a newer accepted state.
+        if (classifyAudienceEnvelope(order, current.lastMessage) !== 'apply') return;
         set({
           publishedState: state,
           outputCleared: record.envelope.op === 'CLEAR',
@@ -262,58 +277,80 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
   setError: (error) => set({ error }),
 }));
 
-/** Wire the single audience-output channel to the current relay setting. */
-function attachOutputSync(): void {
+/** Clean up only the current relay client's subscriptions. */
+function detachClientSubscriptions(): void {
+  for (const cleanup of clientCleanups) cleanup();
+  clientCleanups = [];
+}
+
+/**
+ * Wire the single audience-output channel to the current relay setting.
+ * Only relay-client subscriptions are recreated; the application-settings
+ * subscription is owned separately by initAudienceOutput() and stays alive
+ * for the lifetime of the initialized store.
+ */
+function attachOutputSync(options: { restore?: boolean } = {}): void {
   const relayUrl = useAppStore.getState().data.settings.relayUrl || null;
   relayUrlApplied = relayUrl;
-  if (unsubscribed) unsubscribed();
-  if (ackUnsubscribed) ackUnsubscribed();
+  detachClientSubscriptions();
+  const generation = ++syncGeneration;
   const client = getLiveSync('operator', relayUrl);
+  // Reflect the new client's initial status immediately (the previous client
+  // has been cleaned up/closed).
+  const initialStatus = client.getStatus();
+  useAudienceOutputStore.setState({
+    relayConnected: initialStatus === 'connected',
+    status: initialStatus,
+  });
   const statusUnsubscribe = client.onStatus((status) => {
+    if (generation !== syncGeneration) return;
     useAudienceOutputStore.getState().setRelayConnected(status === 'connected');
   });
   const outputUnsubscribe = client.onOutput(() => {
     // Keep the published state consistent when another path (restore) updated
     // the client; never treat this as display acknowledgement.
   });
-  const localAckUnsubscribe = client.onAck((ack) => {
-    // Ack can arrive synchronously (same-browser BroadcastChannel) before the
-    // publish action stores its lastMessage; process on the next microtask.
-    queueMicrotask(() => handleAck(ack));
-  });
-  unsubscribed = () => {
-    statusUnsubscribe();
-    outputUnsubscribe();
-  };
-  ackUnsubscribed = localAckUnsubscribe;
-  void useAudienceOutputStore.getState().restore();
+  clientCleanups = [statusUnsubscribe, outputUnsubscribe];
+  if (options.restore) void useAudienceOutputStore.getState().restore();
 }
 
 /** Initialise audience-output sync and restart-safe restore. */
 export function initAudienceOutput(): void {
   if (initialized) return;
   initialized = true;
-  attachOutputSync();
-  void onDeliveryAck(handleAck);
-  const appUnsubscribe = useAppStore.subscribe((state) => {
+  attachOutputSync({ restore: true });
+  // Keep exactly one settings subscription for the lifetime of the store.
+  settingsUnsubscribe = useAppStore.subscribe((state, prev) => {
+    if (state.data.settings.relayUrl === prev.data.settings.relayUrl) return;
     const nextRelay = state.data.settings.relayUrl || null;
-    if (nextRelay !== relayUrlApplied) {
-      attachOutputSync();
-    }
+    if (nextRelay === relayUrlApplied) return;
+    // Recreate only the relay client; projection state and persisted output
+    // are preserved and the settings subscription stays attached.
+    attachOutputSync();
   });
-  const previousUnsubscribe = unsubscribed;
-  unsubscribed = () => {
-    previousUnsubscribe?.();
-    appUnsubscribe();
+}
+
+/** Test/diagnostic view of relay subscription lifecycle state. */
+export function getAudienceOutputSyncState(): {
+  initialized: boolean;
+  settingsSubscribed: boolean;
+  clientSubscriptionCount: number;
+  relayUrlApplied: string | null;
+} {
+  return {
+    initialized,
+    settingsSubscribed: settingsUnsubscribe !== null,
+    clientSubscriptionCount: clientCleanups.length,
+    relayUrlApplied,
   };
 }
 
-/** Re-wire after relay URL changes is handled by initAudienceOutput subscription. */
+/** Tear down sync wiring and reset store state (tests / teardown). */
 export function resetAudienceOutputStore(): void {
-  if (unsubscribed) unsubscribed();
-  if (ackUnsubscribed) ackUnsubscribed();
-  unsubscribed = null;
-  ackUnsubscribed = null;
+  syncGeneration += 1;
+  detachClientSubscriptions();
+  if (settingsUnsubscribe) settingsUnsubscribe();
+  settingsUnsubscribe = null;
   initialized = false;
   relayUrlApplied = null;
   useAudienceOutputStore.setState({ ...initialAudienceState });

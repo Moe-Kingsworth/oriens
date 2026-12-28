@@ -14,8 +14,9 @@
  *  - Navigation requests fall back to the cached app shell when offline; a
  *    missing uncached static asset returns a clear offline fallback response
  *    instead of a blank screen.
- *  - Updates activate safely (skipWaiting on message) and remove old caches so
- *    users are not left permanently on an outdated version.
+ *  - Updates wait until the page explicitly sends SKIP_WAITING (never during
+ *    active projection); activation removes old versioned caches so users are
+ *    not left permanently on an outdated version.
  */
 const CACHE_VERSION = '__ORIENS_SW_VERSION__';
 const SHELL_CACHE = `oriens-shell-${CACHE_VERSION}`;
@@ -117,9 +118,9 @@ self.addEventListener('install', (event) => {
           }
         }),
       );
-      // Do not force activation over an existing tab: the page sends
-      // SKIP_WAITING once it has shown the update notice / is safe to reload.
-      await self.skipWaiting();
+      // Updates NEVER activate themselves. The page checks authoritative
+      // projection state and sends SKIP_WAITING only after an explicit,
+      // safe activation decision (never during active projection).
     })(),
   );
 });

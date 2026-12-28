@@ -108,8 +108,15 @@ WebSocket relay + IndexedDB `oriens-output` database + localStorage mirror):
   so “sent” is never confused with “received”.
 - Every envelope carries a monotonic `seq` and `ts`; duplicate and stale
   messages are rejected so old content can never overwrite newer content.
+  Ordering is session-aware: `seq` is only compared within one session; a
+  different session takes authority only with a strictly newer timestamp.
 - State persists in IndexedDB (`oriens-output`, additive separate database) and
-  a localStorage mirror; existing application data in `shiloh-db` is untouched.
+  a localStorage mirror on both control panel and audience output; existing
+  application data in `shiloh-db` is untouched.
+- The service worker never auto-activates updates or auto-reloads during a
+  projection. The control panel offers **Apply update** only when projection is
+  inactive; the audience output stays visible and restores latest persisted
+  output after reload.
 
 ## OBS WebSocket vs local relay
 

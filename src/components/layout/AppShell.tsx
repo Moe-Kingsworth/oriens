@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, navigate } from '../../lib/router';
 import { openOutputWindow } from '../../lib/output';
 import { useAppStore } from '../../store/appStore';
@@ -24,6 +24,12 @@ import {
   quickActionsWorkspaceForPath,
 } from '../../lib/navigation';
 import { QuickActionsContext } from './QuickActionsContext';
+import {
+  applyServiceWorkerUpdate,
+  getServiceWorkerUpdateState,
+  subscribeServiceWorkerUpdate,
+} from '../../lib/offline/swRegistration';
+import { toast } from '../../store/uiStore';
 
 function useLiveShortcuts(enabled: boolean): void {
   useEffect(() => {
@@ -98,6 +104,11 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
   const outputCleared = useAudienceOutputStore((s) => s.outputCleared);
   const relayConnected = useAudienceOutputStore((s) => s.relayConnected);
   const outputError = useAudienceOutputStore((s) => s.error);
+  const swUpdate = useSyncExternalStore(
+    subscribeServiceWorkerUpdate,
+    getServiceWorkerUpdateState,
+    getServiceWorkerUpdateState,
+  );
 
   const [quickActionsOpen, setQuickActionsOpen] = useState(initialQuickActions);
   const [quickActionsContent, setQuickActionsContent] = useState<ReactNode | null>(null);
@@ -327,6 +338,39 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
                 Project
               </button>
             )}
+            {swUpdate.updateAvailable ? (
+              <button
+                type="button"
+                className={`dock-chip${projectionActive ? ' warn' : ' ok'}`}
+                disabled={projectionActive || swUpdate.applying}
+                onClick={() => {
+                  void applyServiceWorkerUpdate({
+                    isProjectionActive: () => useAudienceOutputStore.getState().projectionActive,
+                  }).then((result) => {
+                    if (result.applied) return;
+                    if (result.reason === 'projection-active') {
+                      toast(
+                        'Stop projection before applying the update. The audience output is preserved.',
+                        'error',
+                      );
+                    } else if (result.reason === 'timeout' || result.reason === 'error') {
+                      toast('The update could not be applied. Try again.', 'error');
+                    }
+                  });
+                }}
+                title={
+                  projectionActive
+                    ? 'Update ready — stop projection to apply the update safely'
+                    : 'Apply the downloaded update and reload the control panel safely'
+                }
+              >
+                {swUpdate.applying
+                  ? 'Updating…'
+                  : projectionActive
+                    ? 'Update ready · stop projection'
+                    : 'Apply update'}
+              </button>
+            ) : null}
             <IconButton
               icon="external"
               label="Open audience output window"

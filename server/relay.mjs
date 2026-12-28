@@ -97,7 +97,10 @@ export function attachLiveRelay(httpServer, options = {}) {
       if (env.seq < current.seq || env.ts < current.ts) return false;
       return env.seq > current.seq;
     }
-    return env.ts >= current.ts;
+    // Session-aware ordering: sequence numbers are only comparable within one
+    // session. A different session takes authority only with a strictly newer
+    // timestamp; equal/older timestamps are stale.
+    return env.ts > current.ts;
   }
 
   function outputEnvelopeForForward(env) {

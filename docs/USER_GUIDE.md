@@ -41,6 +41,11 @@ output**. The internal preview is never shown to the audience unless published.
 - **Delivery status**: ORIENS shows whether the audience display acknowledged a published message
   (for example “Published — waiting for audience display acknowledgement” vs “Delivered”). A
   message being sent is never reported as received without the display's acknowledgement.
+- **App updates**: a downloaded update waits in the background and never interrupts a service.
+  The control panel shows **Apply update** when one is ready. While projection mode is active the
+  button is disabled — stop projection first. Applying the update reloads only the control panel
+  once; the audience output keeps showing the current content and restores the latest persisted
+  output when reloaded. First installation happens automatically without a prompt.
 - **ORIENS never changes OBS scenes or triggers transitions.** OBS Studio is solely responsible
   for scene selection and transitions; ORIENS Project is not an OBS transition.
 - **Controls**: the internal preview and Home page offer **Project**, **Stop projection**,

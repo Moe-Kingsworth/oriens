@@ -101,7 +101,7 @@ function normalizeStored(raw: unknown): PersistedAudienceOutput | null {
     record.state && typeof record.state === 'object' ? (record.state as LiveState) : null;
   const order = isOutputOrder(record.order) ? record.order : null;
   const cleared = record.cleared === true;
-  if (!state && !cleared) return null;
+  if (!state && !cleared && typeof record.projectionActive !== 'boolean') return null;
   return {
     state,
     order,
@@ -168,18 +168,23 @@ export function loadLegacyLiveState(): LiveState | null {
   }
 }
 
+let projectionWriteChain: Promise<void> = Promise.resolve();
+
 /** Persist the latest valid audience output; never throws to callers. */
 export async function savePersistedAudienceOutput(
   record: PersistedAudienceOutput,
 ): Promise<boolean> {
+  const existing = readLocalStorage();
+  const projectionActive =
+    typeof record.projectionActive === 'boolean'
+      ? record.projectionActive
+      : existing?.projectionActive;
   const normalized: PersistedAudienceOutput = {
     state: record.state,
     order: record.order,
     cleared: record.cleared,
     updatedAt: record.updatedAt,
-    ...(typeof record.projectionActive === 'boolean'
-      ? { projectionActive: record.projectionActive }
-      : {}),
+    ...(typeof projectionActive === 'boolean' ? { projectionActive } : {}),
   };
   // Local mirror first so a subsequent read after crash still sees something.
   writeLocalStorage(normalized);
@@ -194,24 +199,56 @@ export async function savePersistedAudienceOutput(
   }
 }
 
-/** Persist only the projection-mode flag, preserving the last output state. */
-export async function persistProjectionActive(projectionActive: boolean): Promise<void> {
-  const existing = (await loadPersistedAudienceOutput()) ?? {
+/**
+ * Persist only the projection-mode flag, preserving the last output state.
+ * The localStorage mirror updates synchronously; the IndexedDB write is
+ * serialized so callers can await flushProjectionStatePersistence() before
+ * making an update-activation decision.
+ */
+export function persistProjectionActive(projectionActive: boolean): Promise<void> {
+  const syncExisting = readLocalStorage() ?? {
     state: null,
     order: null,
     cleared: false,
     updatedAt: Date.now(),
   };
-  await savePersistedAudienceOutput({ ...existing, projectionActive });
+  writeLocalStorage({ ...syncExisting, projectionActive });
+  const write = async () => {
+    const existing = (await loadPersistedAudienceOutput()) ?? syncExisting;
+    await savePersistedAudienceOutput({ ...existing, projectionActive });
+  };
+  projectionWriteChain = projectionWriteChain.then(write, write).catch(() => undefined);
+  return projectionWriteChain;
+}
+
+/** Wait for all queued projection-mode writes to reach IndexedDB. */
+export async function flushProjectionStatePersistence(): Promise<void> {
+  await projectionWriteChain;
+}
+
+/**
+ * Authoritative persisted projection-mode state (IndexedDB first, then the
+ * localStorage mirror). Used before applying a service-worker update.
+ */
+export async function isProjectionActivePersisted(): Promise<boolean> {
+  await flushProjectionStatePersistence();
+  const stored = await loadPersistedAudienceOutput();
+  if (stored && typeof stored.projectionActive === 'boolean') return stored.projectionActive;
+  const syncStored = loadPersistedAudienceOutputSync();
+  return syncStored?.projectionActive === true;
 }
 
 /** Clear the persisted output (explicit clear operation). */
 export async function persistAudienceClear(order: OutputOrder): Promise<boolean> {
+  const existing = readLocalStorage();
   return savePersistedAudienceOutput({
     state: null,
     order,
     cleared: true,
     updatedAt: order.ts,
+    ...(typeof existing?.projectionActive === 'boolean'
+      ? { projectionActive: existing.projectionActive }
+      : {}),
   });
 }
 

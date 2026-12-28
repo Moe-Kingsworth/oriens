@@ -27,12 +27,48 @@ The service worker (`/sw.js`, served with `Cache-Control: no-cache`):
   interfere with BroadcastChannel, IndexedDB or the local relay,
 - deletes old versioned caches on activation (`oriens-shell-*`,
   `oriens-assets-*`, `oriens-translations-*`) and the registration code uses
-  `updateViaCache: 'none'` and a single safe reload on `controllerchange` so
-  users are not left permanently on an outdated version.
+  `updateViaCache: 'none'` so users are not left permanently on an outdated
+  version.
+
+### Safe update lifecycle
+
+- **First installation** activates normally without reloading or showing an update prompt.
+- **Subsequent updates** download and stay **waiting**. The service worker never
+  calls `self.skipWaiting()` during install and the page never posts
+  `SKIP_WAITING` or reloads automatically.
+- The control panel shows an **Apply update** chip when a new worker is waiting.
+  While projection mode is active the chip is disabled and activation is refused
+  (authoritative persisted projection state is checked in IndexedDB with the
+  localStorage mirror and runtime state). Stop projection first.
+- Applying an update when projection is inactive activates the waiting worker
+  and reloads the control panel exactly once through a guarded
+  `controllerchange` handler. Repeated controller-change events cannot cause a
+  reload loop.
+- The audience output never auto-reloads. It keeps displaying the current
+  output throughout the update and, when reloaded after the approved update,
+  restores the latest persisted audience output. Projection state and persisted
+  output are preserved across the update.
 
 The browser registers `/sw.js` for both the control panel and `/#/output`
 audience output after the first online load. Routes and hash navigation require
 no server requests; the app shell and data stay available offline.
+
+## Browser integration tests
+
+```bash
+npx playwright install chromium   # once per machine
+npm run test:e2e
+```
+
+`npm run test:e2e` builds the production app and runs
+`e2e/audience-output.spec.mjs` against the real `node server/index.mjs`
+process (static files + local WebSocket relay) using separate Chromium browser
+contexts. It covers projection workflow, reload recovery, duplicate/stale
+rejection, relay interruption/restart recovery, and offline shell/output/all-13-
+translations/local data/local relay operation. The Playwright suite is
+reproducible and does not silently skip critical tests. Vitest unit tests are
+separate (`npm test`); mocked unit tests are not substitutes for these browser
+checks or for real OBS Studio verification.
 
 ## OBS Studio URLs on Vercel
 

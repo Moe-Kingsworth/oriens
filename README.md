@@ -171,6 +171,13 @@ inherently external services (e.g. external links) require internet. The product
 service worker cache the app shell, built assets and fonts locally; see
 [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
 
+**Safe app updates:** a newly downloaded service worker waits; it is never auto-activated and
+the control panel/audience output are never auto-reloaded. When an update is waiting, the control
+panel shows **Apply update**. It is disabled while projection mode is active (stop projection
+first); applying it checks authoritative persisted projection state, activates the waiting worker
+and reloads the control panel once. The audience output stays visible and restores the latest
+persisted content on its next reload. First installation activates normally with no prompt.
+
 ## OBS integration in one minute
 
 You need exactly two OBS URLs:
@@ -325,6 +332,15 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
 
 - `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test` and `npm run build`
   are all expected to pass locally and are enforced by GitHub Actions (`.github/workflows/ci.yml`).
+- **Browser integration tests (Playwright):** `npm run test:e2e` builds the production app, starts
+  the real local server/relay (`node server/index.mjs`) and runs `e2e/audience-output.spec.mjs` in
+  Chromium using separate browser contexts. It verifies internal preview isolation, Project and
+  automatic category updates, stop/clear behaviour, output/control-panel reload recovery,
+  duplicate/stale rejection, real local WebSocket relay communication and relay restart recovery,
+  and offline app-shell/output/translation/local-data operation. Playwright browsers must be
+  installed (`npx playwright install chromium`) once. Use `npm run test:e2e:headed` to watch.
+  These browser tests are separate from the Vitest unit suite; mocked unit tests are not reported
+  as browser or OBS verification.
 - The test suite covers slide generation and navigation/state transitions, ticker composition,
   Bible metadata/reference parsing, bundled translation catalogue/files/loading, KJV default and
   translation switching, verse retrieval, full-text search, translation-labelled slide projection,

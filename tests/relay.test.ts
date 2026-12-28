@@ -352,6 +352,52 @@ describe('live relay', () => {
     output.ws.close();
   });
 
+  it('uses session-aware ordering: different sessions need a strictly newer timestamp', async () => {
+    const output = await connectWs('output');
+    const operator = await connectWs('operator');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    operator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'PROJECT',
+          { ...sampleState, revision: 20 },
+          { session: 'control-A', seq: 70, ts: 8000, messageId: 'control-A:70' },
+        ),
+      }),
+    );
+    let msg = await output.next();
+    while ((msg.state as { revision?: number } | undefined)?.revision !== 20) {
+      msg = await output.next();
+    }
+    // A different session with an equal timestamp is stale (no overwrite).
+    operator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'UPDATE',
+          { ...sampleState, revision: 21 },
+          { session: 'control-B', seq: 1, ts: 8000, messageId: 'control-B:1' },
+        ),
+      }),
+    );
+    // A different session with a lower sequence but strictly newer timestamp is accepted.
+    operator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'UPDATE',
+          { ...sampleState, revision: 22 },
+          { session: 'control-B', seq: 2, ts: 8001, messageId: 'control-B:2' },
+        ),
+      }),
+    );
+    let next = await output.next();
+    while ((next.state as { revision?: number } | undefined)?.revision !== 22) {
+      next = await output.next();
+    }
+    expect((next.state as typeof sampleState).revision).toBe(22);
+    operator.ws.close();
+    output.ws.close();
+  });
+
   it('caches media blobs for OBS browser sources', async () => {
     const base = `http://127.0.0.1:${port}`;
     const ping = await fetch(`${base}/live/media/_ping`, { method: 'HEAD' });

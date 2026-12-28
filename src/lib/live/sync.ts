@@ -135,6 +135,11 @@ export async function restoreLatestOutputFromStorage(): Promise<OutputEnvelopeRe
       messageId: envelope.messageId ?? '',
     },
   };
+  // Never let older persisted state replace a newer in-memory accepted state.
+  if (latestPublishedEnvelope) {
+    const disposition = classifyAudienceEnvelope(record.order, latestPublishedEnvelope.order);
+    if (disposition !== 'apply') return latestPublishedEnvelope;
+  }
   latestPublishedEnvelope = record;
   return record;
 }
@@ -394,14 +399,23 @@ export class LiveSyncClient {
   async restorePersistedState(): Promise<void> {
     const record = await restoreLatestOutputFromStorage();
     if (!record) return;
-    // Adopt persisted ordering so the next publish stays monotonic even across
-    // a control-panel reload. New publishes use a fresh session (same-session
-    // ordering would otherwise require incremented sequence).
-    if (!this.lastPublishedEnvelope) {
+    // Adopt the persisted state only when no newer accepted envelope exists.
+    const current = this.lastPublishedEnvelope;
+    const shouldAdopt =
+      !current ||
+      classifyAudienceEnvelope(record.order, {
+        session: current.session,
+        seq: current.seq,
+        ts: current.ts,
+        messageId: current.messageId,
+      }) === 'apply';
+    if (shouldAdopt) {
       this.lastReceivedEnvelope = record.envelope;
       this.lastReceivedState = record.envelope.state ?? null;
       this.lastAcceptedOrder = record.order;
       this.lastPublishedEnvelope = record.envelope;
+      // Only same-session sequences are comparable; a new session keeps its
+      // own monotonic counter and relies on the newer timestamp for authority.
       this.seq = Math.max(this.seq, record.order.session === this.session ? record.order.seq : 0);
     }
   }
@@ -856,9 +870,22 @@ export class LiveSyncClient {
       // display acknowledgement.
       return;
     }
-    // Audience display: apply and acknowledge receipt.
+    // Audience display: persist the accepted latest valid output (its own
+    // storage context in OBS Browser Sources) so reload/reconnect offline
+    // restores it, then notify and acknowledge receipt.
     displayLatestState = state;
     displayLatestEnvelope = envelope;
+    void savePersistedAudienceOutput({
+      state,
+      order: {
+        session: envelope.session,
+        seq: envelope.seq,
+        ts: envelope.ts,
+        messageId: envelope.messageId ?? messageIdFor(envelope.session, envelope.seq),
+      },
+      cleared: envelope.op === 'CLEAR',
+      updatedAt: envelope.ts,
+    });
     for (const listener of this.listeners) {
       if (state) listener(state);
     }

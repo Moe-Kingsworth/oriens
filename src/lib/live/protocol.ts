@@ -158,23 +158,23 @@ export interface EnvelopeOrder {
 export type EnvelopeDisposition = 'apply' | 'duplicate' | 'stale';
 
 /**
- * Decide whether an incoming audience-state envelope should be applied.
- *  - Same session: sequence must increase (equal = duplicate, lower = stale)
- *    and timestamps must not move backwards.
- *  - Different session: timestamp must not be older than the accepted message;
- *    an identical message id is a duplicate.
+ * Authoritative session-aware ordering rule for audience-state envelopes.
+ *
+ *  - Identical message id -> duplicate.
+ *  - Same session: sequence must strictly increase and timestamps must not
+ *    move backwards; equal sequence = duplicate, lower = stale.
+ *  - Different session: sequence numbers are NOT comparable across sessions.
+ *    A different session takes authority only when its timestamp is strictly
+ *    newer than the accepted state; equal or older timestamps are stale. This
+ *    prevents an old session from overwriting a newer accepted state and makes
+ *    recovery deterministic after control-panel reload.
  */
 export function classifyAudienceEnvelope(
   incoming: EnvelopeOrder,
   current: EnvelopeOrder | null | undefined,
 ): EnvelopeDisposition {
   if (!current) return 'apply';
-  if (
-    incoming.messageId &&
-    current.messageId &&
-    incoming.messageId === current.messageId &&
-    incoming.session === current.session
-  ) {
+  if (incoming.messageId && current.messageId && incoming.messageId === current.messageId) {
     return 'duplicate';
   }
   if (incoming.session === current.session) {
@@ -182,7 +182,7 @@ export function classifyAudienceEnvelope(
     if (incoming.seq === current.seq) return 'duplicate';
     return 'apply';
   }
-  if (incoming.ts < current.ts) return 'stale';
+  if (incoming.ts <= current.ts) return 'stale';
   return 'apply';
 }
 

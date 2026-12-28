@@ -152,9 +152,22 @@ owns scene selection/transitions. There are no programmatic OBS scene/transition
 cache manifest `sw-assets.json`) precaches the app shell, built JS/CSS, local fonts and all 13
 bundled translations. Navigations are network-first with cached shell/`offline.html` fallback;
 fingerprinted assets are cache-first. Relay/API endpoints, non-GET and range requests are never
-cached. Old versioned caches are removed on activation and updates reload safely once.
+cached. Old versioned caches are removed on activation. Updates wait until an explicit
+`SKIP_WAITING` message: `src/lib/offline/swRegistration.ts` never auto-activates or auto-reloads,
+checks authoritative persisted projection state (IndexedDB + mirror + runtime) before an explicit
+Apply update, reloads the control panel at most once, and never reloads audience output pages.
 
-### 9. Themes and appearance
+### 9. Relay subscriptions and session-aware ordering
+
+`audienceOutputStore` owns one long-lived application-settings subscription; relay URL changes
+recreate only the single operator relay client (closing the previous client and its listeners)
+and preserve projection state/persisted output. Message ordering in `protocol.ts` is
+session-aware: sequence numbers are comparable only within a session; a different session takes
+authority only with a strictly newer timestamp. Duplicate message ids/sequences and stale
+messages are rejected consistently by displays, the store recovery path, sync restore and the
+relay.
+
+### 10. Themes and appearance
 
 Six presets (Midnight Worship, Sanctuary Blue, Grace & Gold, Emerald Hope, Royal Purple,
 Daylight Serif) define colours, fonts, lower-third and ticker appearance. Editing any value marks
