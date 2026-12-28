@@ -34,7 +34,7 @@ import {
 import { MediaVisual } from '../components/presentation/MediaVisual';
 import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
 import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
-import { useLiveStore } from '../store/liveStore';
+import { useAudienceOutputStore } from '../store/audienceOutputStore';
 import {
   buildUrgentAnnouncementSlide,
   urgentScrollText as urgentText,
@@ -278,7 +278,7 @@ export function AnnouncementsPage() {
       presentationKey: key,
       deck: [slide],
     });
-    toast('Urgent announcement prepared in OBS Preview.');
+    toast('Urgent announcement prepared in the internal preview.');
   };
 
   const addToProgramme = (ann: Announcement) => {
@@ -303,10 +303,10 @@ export function AnnouncementsPage() {
     : undefined;
 
   const previewState = usePreviewStore();
-  const liveState = useLiveStore();
+  const publishedKey = useAudienceOutputStore((s) => s.publishedState?.presentationKey);
   const selectedParts = selected ? announcementsToFeatureSlides([selected]) : [];
   const urgentSlide = buildUrgentAnnouncementSlide(announcements);
-  const activeUrgentOnAir = liveState.presentationKey === 'announcement:urgent';
+  const activeUrgentOnAir = publishedKey === 'announcement:urgent';
   useWorkspaceQuickActions(
     <div className="col" style={{ gap: 10 }}>
       {selected && (
@@ -485,7 +485,7 @@ export function AnnouncementsPage() {
     <div className="page">
       <PageHeader
         title="Announcements"
-        subtitle="Select an announcement to prepare it in OBS Preview. Tick slides in the list to send a selection."
+        subtitle="Select an announcement to prepare it in the internal preview. Tick slides in the list to send a selection."
         actions={
           <>
             <Button icon="upload" onClick={() => setImportOpen(true)}>

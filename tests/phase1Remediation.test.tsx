@@ -3,13 +3,13 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { App } from '../src/App';
-import { preparePreview, syncPreviewToChannel } from '../src/lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../src/lib/live/previewBridge';
 import { createSlide } from '../src/lib/slides/generate';
 import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { useObsStore } from '../src/store/obsStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import { usePreviewStore } from '../src/store/previewStore';
 import { resetAppStore, resetLiveStore } from './helpers';
 
@@ -24,7 +24,8 @@ function resetObsState() {
     obsVersion: null,
     studioModeEnabled: null,
     previewSceneName: null,
-    previewSourceReady: false,
+    outputSourceFound: false,
+    outputSourceNames: [],
     lastMessage: null,
   });
 }
@@ -91,23 +92,18 @@ beforeEach(async () => {
   document.documentElement.dataset.uiTheme = 'dark';
 });
 
-describe('Dock remediation (Preview-only)', () => {
+describe('Dock remediation (direct audience output)', () => {
   it('removes the legacy LiveControls workflow and never mutates Live from Dock actions', async () => {
-    const ensurePreviewSource = vi.fn(async () => true);
-    const refreshPreviewSource = vi.fn(async () => true);
-    const disconnect = vi.fn(async () => undefined);
     useObsStore.setState({
       status: 'connected',
       error: null,
       sceneName: 'Program Scene',
       obsVersion: '30.2.0',
       studioModeEnabled: true,
-      previewSceneName: 'ORIENS Preview',
-      previewSourceReady: true,
+      previewSceneName: 'Program Scene',
+      outputSourceFound: true,
+      outputSourceNames: ['ORIENS Audience Output'],
       lastMessage: null,
-      ensurePreviewSource,
-      refreshPreviewSource,
-      disconnect,
     });
 
     const liveBefore = seedLiveProgram();
@@ -130,22 +126,22 @@ describe('Dock remediation (Preview-only)', () => {
     }
     expect(screen.queryByText('Live presentation controls')).toBeNull();
 
-    // Preview-only OBS controls exist and call the safe Preview operations.
-    fireEvent.click(screen.getByRole('button', { name: 'Update OBS Preview' }));
-    expect(ensurePreviewSource).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh Preview' }));
-    expect(refreshPreviewSource).toHaveBeenCalledTimes(1);
+    // Projection controls exist and use the single persistent audience output.
+    expect(screen.getAllByRole('button', { name: 'Project' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Stop projection' }).length).toBeGreaterThan(0);
 
     // No legacy OBS store methods remain exposed.
     const obsState = useObsStore.getState();
     expect('ensureSource' in obsState).toBe(false);
     expect('setSourceVisible' in obsState).toBe(false);
     expect('refreshSource' in obsState).toBe(false);
+    expect('ensurePreviewSource' in obsState).toBe(false);
+    expect('refreshPreviewSource' in obsState).toBe(false);
 
     expectLiveUnchanged(liveBefore);
   });
 
-  it('clears only Preview from the Dock, never Live/Program status', async () => {
+  it('clears only the internal preview from the Dock, never the audience output or Live', async () => {
     const liveBefore = seedLiveProgram();
     window.location.hash = '#/';
     render(<App />);
@@ -155,32 +151,30 @@ describe('Dock remediation (Preview-only)', () => {
         title: 'Prepared',
         feature: 'prayers',
       });
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
-    expect(await screen.findByText(/Preview · not live/)).toBeInTheDocument();
+    expect(await screen.findByText(/Preview only · not published/)).toBeInTheDocument();
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear preview' }));
     expect(usePreviewStore.getState().slides).toHaveLength(0);
-    expect(usePreviewChannelStore.getState().active).toBe(false);
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
     expectLiveUnchanged(liveBefore);
   });
 });
 
 describe('Settings OBS remediation', () => {
-  it('removes legacy ensureSource/setSourceVisible/refreshSource controls and uses Preview-only operations', () => {
-    const ensurePreviewSource = vi.fn(async () => true);
-    const refreshPreviewSource = vi.fn(async () => true);
+  it('shows the two OBS URLs and optional read-only diagnostics instead of scene/Preview controls', () => {
     useObsStore.setState({
       status: 'connected',
       error: null,
       sceneName: 'Program Scene',
       obsVersion: '30.2.0',
       studioModeEnabled: true,
-      previewSceneName: 'ORIENS Preview',
-      previewSourceReady: true,
+      previewSceneName: 'Program Scene',
+      outputSourceFound: true,
+      outputSourceNames: ['ORIENS Audience Output'],
       lastMessage: null,
-      ensurePreviewSource,
-      refreshPreviewSource,
     });
 
     window.location.hash = '#/settings';
@@ -194,20 +188,25 @@ describe('Settings OBS remediation', () => {
       /^Hide in OBS$/i,
       /^Refresh source$/i,
       /^Send to OBS$/i,
+      /Set up OBS Preview source/i,
+      /Update OBS Preview source/i,
+      /Refresh OBS Preview source/i,
     ]) {
       expect(screen.queryByRole('button', { name })).toBeNull();
     }
 
-    fireEvent.click(screen.getByRole('button', { name: 'Update OBS Preview source' }));
-    expect(ensurePreviewSource).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Refresh OBS Preview source' }));
-    expect(refreshPreviewSource).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByText(/ORIENS Control Panel/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Audience Output/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Copy Output URL/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Connect diagnostics/i })).toBeInTheDocument();
+    expect(screen.getByText(/never calls SetCurrentProgramScene/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/#\/output/).length).toBeGreaterThan(0);
 
     const obsState = useObsStore.getState();
     expect('ensureSource' in obsState).toBe(false);
     expect('setSourceVisible' in obsState).toBe(false);
     expect('refreshSource' in obsState).toBe(false);
-    expect(screen.getByText(/ORIENS never changes the\s+Program scene/i)).toBeInTheDocument();
+    expect('ensurePreviewSource' in obsState).toBe(false);
   });
 });
 
@@ -226,27 +225,25 @@ describe('Keyboard shortcuts remediation', () => {
         title: 'Preview Deck',
         feature: 'prayers',
       });
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
 
     fireEvent.keyDown(document.body, { key: 'ArrowRight' });
     expect(usePreviewStore.getState().index).toBe(1);
-    expect(usePreviewChannelStore.getState().state.index).toBe(1);
+
     fireEvent.keyDown(document.body, { key: 'PageDown' });
     expect(usePreviewStore.getState().index).toBe(2);
-    expect(usePreviewChannelStore.getState().state.index).toBe(2);
+
     fireEvent.keyDown(document.body, { key: 'ArrowLeft' });
     expect(usePreviewStore.getState().index).toBe(1);
-    expect(usePreviewChannelStore.getState().state.index).toBe(1);
+
     fireEvent.keyDown(document.body, { key: 'PageUp' });
     expect(usePreviewStore.getState().index).toBe(0);
-    expect(usePreviewChannelStore.getState().state.index).toBe(0);
 
-    // Enter publishes the selected content to OBS Preview only.
-    const revisionBeforeEnter = usePreviewChannelStore.getState().state.revision;
+    // Enter projects the selected content to the audience output (not an OBS transition).
     fireEvent.keyDown(document.body, { key: 'Enter' });
-    expect(usePreviewChannelStore.getState().state.revision).toBeGreaterThan(revisionBeforeEnter);
-    expect(usePreviewChannelStore.getState().state.slide?.title).toBe('Preview One');
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.title).toBe('Preview One');
 
     // B and H must not blank, hide, or otherwise modify Program/Live.
     for (const key of ['b', 'B', 'h', 'H']) {
@@ -264,7 +261,7 @@ describe('Keyboard shortcuts remediation', () => {
     const input = screen.getByPlaceholderText('e.g. Faith pleases God');
     await waitFor(() => expect(usePreviewStore.getState().slides.length).toBeGreaterThan(0));
     const previewIndexBefore = usePreviewStore.getState().index;
-    const channelRevisionBefore = usePreviewChannelStore.getState().state.revision;
+    const publicationBefore = useAudienceOutputStore.getState().lastMessage;
 
     for (const key of ['ArrowRight', 'ArrowLeft', 'PageDown', 'PageUp', 'b', 'h']) {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
@@ -280,7 +277,7 @@ describe('Keyboard shortcuts remediation', () => {
     expect(enter.defaultPrevented).toBe(false);
 
     expect(usePreviewStore.getState().index).toBe(previewIndexBefore);
-    expect(usePreviewChannelStore.getState().state.revision).toBe(channelRevisionBefore);
+    expect(useAudienceOutputStore.getState().lastMessage).toEqual(publicationBefore);
     expectLiveUnchanged(liveBefore);
   });
 
@@ -303,34 +300,33 @@ describe('Keyboard shortcuts remediation', () => {
         'active',
       );
 
-      // Track publishes to confirm Enter only accepted the suggestion; the
+      // Track publications to confirm Enter only accepted the suggestion; the
       // global Enter shortcut must not execute a second publish action.
-      const originalPublish = usePreviewChannelStore.getState().publish;
-      const publishSpy = vi.fn((state: Parameters<typeof originalPublish>[0]) => {
-        originalPublish(state);
-      });
-      usePreviewChannelStore.setState({ publish: publishSpy });
+      const originalProject = useAudienceOutputStore.getState().project;
+      const projectSpy = vi.fn((state: Parameters<typeof originalProject>[0]) =>
+        originalProject(state),
+      );
+      useAudienceOutputStore.setState({ project: projectSpy });
       try {
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(input.value).toBe('John ');
         expect(document.querySelector('.ref-stage-chip.active')?.textContent).toContain('Chapter');
-        expect(publishSpy.mock.calls.length).toBeLessThanOrEqual(1);
+        expect(projectSpy.mock.calls.length).toBeLessThanOrEqual(1);
         expect(screen.queryByText(/^Selected /)).toBeNull();
         expect(useLiveStore.getState().queue).toHaveLength(0);
       } finally {
-        usePreviewChannelStore.setState({ publish: originalPublish });
+        useAudienceOutputStore.setState({ project: originalProject });
       }
 
-      // Resolve the reference and press Enter: prepares and publishes to OBS Preview.
+      // Resolve the reference and press Enter: prepares the internal preview only.
       fireEvent.change(input, { target: { value: '3' } });
       fireEvent.keyDown(input, { key: ' ' });
       fireEvent.change(input, { target: { value: '16' } });
-      const revisionBefore = usePreviewChannelStore.getState().state.revision;
       fireEvent.keyDown(input, { key: 'Enter' });
       await waitFor(() => {
-        expect(usePreviewChannelStore.getState().state.slide?.reference).toBe('John 3:16');
+        expect(usePreviewStore.getState().slides[0]?.reference).toBe('John 3:16');
       });
-      expect(usePreviewChannelStore.getState().state.revision).toBeGreaterThan(revisionBefore);
+      expect(useAudienceOutputStore.getState().publishedState).toBeNull();
       expect(useLiveStore.getState().queue).toHaveLength(0);
     } finally {
       globalThis.fetch = originalFetch;
@@ -353,16 +349,14 @@ describe('Speakers remediation', () => {
     expect(screen.queryByRole('button', { name: /Hide on output/i })).toBeNull();
     expect(screen.queryByText(/Showing:/i)).toBeNull();
 
-    // Selecting the speaker prepares the shared Preview and OBS Preview channel.
+    // Selecting the speaker prepares the internal preview only until Project.
     const listItem = document.querySelector('.list-item') as HTMLElement;
     fireEvent.click(listItem);
     await waitFor(() => {
       expect(usePreviewStore.getState().speakerCard?.name).toBe('Pastor Ada');
     });
     expect(usePreviewStore.getState().sourceId).toBe(speaker.id);
-    expect(usePreviewChannelStore.getState().active).toBe(true);
-    expect(usePreviewChannelStore.getState().state.lowerThird.kind).toBe('speaker');
-    expect(usePreviewChannelStore.getState().state.lowerThird.name).toBe('Pastor Ada');
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
     expectLiveUnchanged(liveBefore);
 
     // The Preview lower-third button prepares the same Preview-only card.
@@ -370,20 +364,20 @@ describe('Speakers remediation', () => {
     expect(usePreviewStore.getState().speakerCard?.name).toBe('Pastor Ada');
     expectLiveUnchanged(liveBefore);
 
-    // Editing the prepared speaker refreshes Preview/OBS Preview only.
+    // Editing the prepared speaker refreshes the internal preview only.
     fireEvent.change(screen.getByPlaceholderText('e.g. Pastor John Adewale'), {
       target: { value: 'Pastor Grace' },
     });
     await waitFor(() => {
       expect(usePreviewStore.getState().speakerCard?.name).toBe('Pastor Grace');
     });
-    expect(usePreviewChannelStore.getState().state.lowerThird.name).toBe('Pastor Grace');
+
     expectLiveUnchanged(liveBefore);
   });
 });
 
-describe('Shared Preview channel regression protection', () => {
-  it('publishes every production workspace through the shared Preview channel', () => {
+describe('Shared internal preview regression protection', () => {
+  it('prepares every production workspace in the shared internal preview without publishing', () => {
     const liveBefore = seedLiveProgram();
     const features = ['bible', 'prayers', 'announcements', 'hymns', 'notes', 'testimony'] as const;
     for (const feature of features) {
@@ -394,26 +388,20 @@ describe('Shared Preview channel regression protection', () => {
           feature,
         });
       });
-      const channel = usePreviewChannelStore.getState();
-      expect(channel.active).toBe(true);
-      expect(channel.state.sourceTitle).toBe(`Preview ${feature}`);
-      const renderedTitle =
-        channel.state.slide?.title ??
-        channel.state.lowerThird.noteHeading ??
-        channel.state.lowerThird.name;
-      expect(renderedTitle).toBe(`Preview ${feature}`);
+      expect(usePreviewStore.getState().title).toBe(`Preview ${feature}`);
       expect(usePreviewStore.getState().feature).toBe(feature);
+      expect(useAudienceOutputStore.getState().publishedState).toBeNull();
       expectLiveUnchanged(liveBefore);
       act(() => {
         usePreviewStore.getState().clearPreview();
-        syncPreviewToChannel();
+        syncPreviewOutput();
       });
     }
   });
 });
 
 describe('Studio Mode requirement (UI)', () => {
-  it('shows an actionable enable-Studio-Mode message in Settings and Dock when Studio Mode is off', () => {
+  it('does not require Studio Mode or any OBS Preview scene', () => {
     useObsStore.setState({
       status: 'connected',
       error: null,
@@ -421,7 +409,8 @@ describe('Studio Mode requirement (UI)', () => {
       obsVersion: '30.2.0',
       studioModeEnabled: false,
       previewSceneName: null,
-      previewSourceReady: false,
+      outputSourceFound: true,
+      outputSourceNames: ['ORIENS Audience Output'],
       lastMessage: null,
     });
 
@@ -429,13 +418,11 @@ describe('Studio Mode requirement (UI)', () => {
     const { unmount } = render(<App />);
     const nav = document.querySelector('.settings-nav') as HTMLElement;
     fireEvent.click(within(nav).getByRole('tab', { name: 'OBS & output' }));
-    expect(screen.getByText(/Enable Studio Mode in OBS Studio/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Studio Mode required/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Studio Mode is off. That is fine/i)).toBeInTheDocument();
     unmount();
 
     window.location.hash = '#/';
     render(<App />);
-    expect(screen.getByText(/Enable Studio Mode in OBS Studio/i)).toBeInTheDocument();
-    expect(screen.getByText(/enable Studio Mode in OBS for Preview/i)).toBeInTheDocument();
+    expect(screen.getByText(/ORIENS never changes OBS scenes/i)).toBeInTheDocument();
   });
 });

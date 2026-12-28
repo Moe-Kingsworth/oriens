@@ -93,7 +93,7 @@ export function FeatureStyleEditor({ feature }: { feature: FeatureKey }) {
     <div className="col col-gap-lg">
       <Card
         title={`${featureLabel} presentation appearance`}
-        description="Changes apply to Preview and OBS Preview immediately. Editing never changes what is already on air in OBS Studio."
+        description="Changes apply to the internal preview immediately. Press Project to publish to the audience output; editing never changes an output already published unless projection mode is active."
         actions={
           <Button
             size="sm"

@@ -14,15 +14,10 @@ import type {
 import { defaultData } from '../lib/defaults';
 import { buildLiveState, collectLiveMediaIds } from '../lib/live/buildLiveState';
 import { resetMediaRelayState, syncMediaToRelay } from '../lib/live/mediaRelay';
-import { getLiveSync, type SyncStatus } from '../lib/live/sync';
-import {
-  publishProgramLiveState,
-  registerPresentationDeck,
-  updatePreviewSafety,
-} from '../lib/live/programChannels';
+import { getLiveSync } from '../lib/live/sync';
+import { useAudienceOutputStore } from './audienceOutputStore';
 import { snapshotSlidesForLive } from '../lib/slides/features';
 import { useAppStore } from './appStore';
-import { useObsStore } from './obsStore';
 
 export interface ActiveBibleLowerThird {
   /** Frozen slide snapshot (includes dual translation identities). */
@@ -177,8 +172,15 @@ function computeState(partial: {
   });
 }
 
+/**
+ * Publish live-store changes to the persistent audience output ONLY while
+ * projection mode is active. This preserves the legacy programmatic LiveStore
+ * API while guaranteeing that selections before Project (or after stopping
+ * projection) never reach the audience output.
+ */
 function publishLiveState(state: LiveState): void {
-  publishProgramLiveState(state, useAppStore.getState().data.settings.relayUrl || null);
+  if (!useAudienceOutputStore.getState().projectionActive) return;
+  useAudienceOutputStore.getState().updateProjected(state);
   void syncMediaToRelay(collectLiveMediaIds(state));
 }
 
@@ -264,7 +266,6 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         useAppStore.getState().data.settings.featureStyles,
       );
       const key = presentationKey ?? (presentationId ? `presentation:${presentationId}` : null);
-      registerPresentationDeck(key, snapshot);
       commit({
         queue: snapshot,
         index,
@@ -336,7 +337,6 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         useAppStore.getState().data.settings.featureStyles,
       );
       const safeIndex = Math.max(0, Math.min(input.index, snapshot.length - 1));
-      registerPresentationDeck(input.presentationKey, snapshot);
       commit({
         queue: snapshot,
         index: safeIndex,
@@ -498,41 +498,35 @@ export const useLiveStore = create<LiveStore>((set, get) => {
 let unsubscribed: (() => void) | null = null;
 let statusUnsubscribed: (() => void) | null = null;
 let relayUrlApplied: string | null = null;
+let liveInitialized = false;
 
 function attachOperatorSync(): void {
   const relayUrl = useAppStore.getState().data.settings.relayUrl || null;
   relayUrlApplied = relayUrl;
   if (statusUnsubscribed) statusUnsubscribed();
   const client = getLiveSync('operator', relayUrl);
-  statusUnsubscribed = client.onStatus((status: SyncStatus) => {
-    useLiveStore.setState({ relayConnected: status === 'connected' });
-    updatePreviewSafety({ relayConnected: status === 'connected' });
-    if (status === 'connected') {
+  statusUnsubscribed = client.onStatus((status) => {
+    const connected = status === 'connected';
+    useLiveStore.setState({ relayConnected: connected });
+    if (connected) {
       // The relay may have restarted (clearing its media cache); push the
-      // media referenced by the current live state again.
+      // media referenced by the current published state again.
       resetMediaRelayState();
-      useLiveStore.getState().refresh();
+      const published = useAudienceOutputStore.getState().publishedState;
+      if (published) void syncMediaToRelay(collectLiveMediaIds(published));
     }
   });
 }
 
 /**
- * Wire the live store to application settings so theme, ticker, lower-third,
- * urgent announcement and live relay changes propagate to output immediately.
+ * Wire the live store to application settings and the single audience-output
+ * channel. Settings changes refresh the published snapshot only while
+ * projection mode is active.
  */
 export function initLive(): void {
-  // Initialise routing safety from persisted OBS state (standalone mode by
-  // default; once OBS connects, verification updates it via OBS store).
-  const obs = useObsStore.getState();
-  updatePreviewSafety({
-    obsStatus: obs.status,
-    programChannel: obs.programOutputChannel,
-    programChannelVerified: obs.programChannelVerified,
-    previewTargetSlot: obs.previewTargetSlot,
-    previewUnavailableSlots: obs.previewUnavailableSlots ?? [],
-  });
+  if (liveInitialized) return;
+  liveInitialized = true;
   attachOperatorSync();
-  useLiveStore.getState().refresh();
   if (unsubscribed) unsubscribed();
   unsubscribed = useAppStore.subscribe((state, prev) => {
     if (
@@ -552,5 +546,6 @@ export function teardownLive(): void {
   if (statusUnsubscribed) statusUnsubscribed();
   statusUnsubscribed = null;
   relayUrlApplied = null;
+  liveInitialized = false;
   useLiveStore.setState({ relayConnected: false });
 }

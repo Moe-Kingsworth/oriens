@@ -64,6 +64,16 @@ const sampleState = {
   slide: { id: 's1', layout: 'title', title: 'Hello' },
 };
 
+const envelope = (op: string, state: unknown, overrides: Record<string, unknown> = {}) => ({
+  op,
+  session: 'control-1',
+  seq: 1,
+  ts: 1000,
+  messageId: 'control-1:1',
+  state,
+  ...overrides,
+});
+
 describe('live relay', () => {
   beforeAll(async () => {
     server = http.createServer((req, res) => {
@@ -82,86 +92,264 @@ describe('live relay', () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
-  it('forwards live state from the operator to outputs', async () => {
+  it('forwards PROJECT/UPDATE from the operator to the single audience output', async () => {
     const output = await connectWs('output');
     const operator = await connectWs('operator');
-    operator.ws.send(JSON.stringify({ type: 'state', state: sampleState }));
+    operator.ws.send(JSON.stringify(envelope('PROJECT', sampleState, { seq: 1, ts: 1001 })));
     const msg = await output.next();
-    expect(msg.type).toBe('state');
+    expect(msg.op).toBe('PROJECT');
     expect((msg.state as typeof sampleState).slide.title).toBe('Hello');
+    expect(msg.session).toBe('control-1');
+    expect(msg.messageId).toBe('control-1:1');
 
     operator.ws.close();
     output.ws.close();
   });
 
-  it('sends the latest state to late-connecting outputs and on request', async () => {
+  it('sends the latest state to late-connecting outputs and on DISPLAY_HELLO', async () => {
     const operator = await connectWs('operator');
-    operator.ws.send(JSON.stringify({ type: 'state', state: { ...sampleState, revision: 2 } }));
+    operator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'PROJECT',
+          { ...sampleState, revision: 2 },
+          { seq: 2, ts: 1002, messageId: 'control-1:2' },
+        ),
+      }),
+    );
     await new Promise((resolve) => setTimeout(resolve, 40));
 
     const lateOutput = await connectWs('output');
     const initial = await lateOutput.next();
+    expect(initial.op).toBe('STATE_SYNC');
     expect((initial.state as typeof sampleState).revision).toBe(2);
 
-    lateOutput.ws.send(JSON.stringify({ type: 'request-state' }));
+    lateOutput.ws.send(
+      JSON.stringify({
+        op: 'DISPLAY_HELLO',
+        session: 'display-1',
+        seq: 0,
+        ts: Date.now(),
+        messageId: 'display-1:0',
+        displayId: 'display-1',
+      }),
+    );
     const response = await lateOutput.next();
+    expect(response.op).toBe('STATE_SYNC');
     expect((response.state as typeof sampleState).revision).toBe(2);
 
     operator.ws.close();
     lateOutput.ws.close();
   });
 
-  it('ignores malformed frames without dropping the connection', async () => {
+  it('ignores malformed and duplicate/stale frames without dropping the connection', async () => {
     const output = await connectWs('output');
     const operator = await connectWs('operator');
-    // Drain any state sent to the newly connected output from previous tests.
     await new Promise((resolve) => setTimeout(resolve, 20));
     operator.ws.send('not-json');
-    operator.ws.send(JSON.stringify({ type: 'state', state: { ...sampleState, revision: 3 } }));
+    operator.ws.send(JSON.stringify({ type: 'state', state: sampleState }));
+    operator.ws.send(
+      JSON.stringify(
+        envelope(
+          'PROJECT',
+          { ...sampleState, revision: 3 },
+          { seq: 10, ts: 2000, messageId: 'control-1:10' },
+        ),
+      ),
+    );
     let msg = await output.next();
     while ((msg.state as { revision?: number } | undefined)?.revision !== 3) {
       msg = await output.next();
     }
     expect((msg.state as typeof sampleState).revision).toBe(3);
+    // Duplicate and stale messages are rejected by the relay ordering guard.
+    operator.ws.send(
+      JSON.stringify(
+        envelope(
+          'PROJECT',
+          { ...sampleState, revision: 4 },
+          { seq: 10, ts: 2100, messageId: 'control-1:10' },
+        ),
+      ),
+    );
+    operator.ws.send(
+      JSON.stringify(
+        envelope(
+          'PROJECT',
+          { ...sampleState, revision: 5 },
+          { seq: 9, ts: 2200, messageId: 'control-1:9' },
+        ),
+      ),
+    );
+    // Nova: a newer sequence is forwarded and proves the connection is still alive.
+    operator.ws.send(
+      JSON.stringify(
+        envelope(
+          'UPDATE',
+          { ...sampleState, revision: 6 },
+          { seq: 11, ts: 2300, messageId: 'control-1:11' },
+        ),
+      ),
+    );
+    let next = await output.next();
+    while ((next.state as { revision?: number } | undefined)?.revision !== 6) {
+      next = await output.next();
+    }
+    expect((next.state as typeof sampleState).revision).toBe(6);
     operator.ws.close();
     output.ws.close();
   });
 
-  it('keeps the preview channel independent from live', async () => {
-    const liveOutput = await connectWs('output');
-    const previewOutput = await connectWsWithChannel('output', 'preview');
+  it('does not forward internal PREVIEW operations and never stores them as audience output', async () => {
+    const output = await connectWs('output');
     const operator = await connectWs('operator');
     await new Promise((resolve) => setTimeout(resolve, 20));
     operator.ws.send(
       JSON.stringify({
-        type: 'state',
-        channel: 'live',
-        state: { ...sampleState, revision: 10, slide: { id: 'live', title: 'Live' } },
+        op: 'PREVIEW_UPDATE',
+        session: 'control-1',
+        seq: 99,
+        ts: 9999,
+        state: { ...sampleState, slide: { id: 'preview-only', title: 'Internal Preview' } },
       }),
     );
     operator.ws.send(
       JSON.stringify({
-        type: 'state',
-        channel: 'preview',
-        state: { ...sampleState, revision: 11, slide: { id: 'prev', title: 'Preview' } },
+        op: 'UPDATE',
+        session: 'control-1',
+        seq: 20,
+        ts: 3000,
+        messageId: 'control-1:20',
+        state: { ...sampleState, revision: 7, slide: { id: 'live', title: 'Published' } },
       }),
     );
-    let liveMsg = await liveOutput.next();
-    while ((liveMsg.state as { revision?: number } | undefined)?.revision !== 10) {
-      liveMsg = await liveOutput.next();
+    let msg = await output.next();
+    while (
+      (msg.state as { slide?: { title?: string } } | undefined)?.slide?.title !== 'Published'
+    ) {
+      msg = await output.next();
     }
-    expect((liveMsg.state as { slide: { title: string } }).slide.title).toBe('Live');
-    const previewMsg = await previewOutput.next();
-    expect((previewMsg.state as { slide: { title: string } }).slide.title).toBe('Preview');
-    expect(previewMsg.channel).toBe('preview');
-    // A late preview output receives the preview snapshot, not the live one.
-    const latePreview = await connectWsWithChannel('output', 'preview');
-    const initial = await latePreview.next();
-    expect((initial.state as { slide: { title: string } }).slide.title).toBe('Preview');
-    liveOutput.ws.close();
-    previewOutput.ws.close();
-    latePreview.ws.close();
+    expect((msg.state as { slide: { title: string } }).slide.title).toBe('Published');
+
+    const lateOutput = await connectWs('output');
+    const initial = await lateOutput.next();
+    expect((initial.state as { slide: { title: string } }).slide.title).toBe('Published');
+    output.ws.close();
+    lateOutput.ws.close();
     operator.ws.close();
+  });
+
+  it('forwards CLEAR explicitly and DELIVERY_ACK from displays to operators', async () => {
+    const operator = await connectWs('operator');
+    const output = await connectWs('output');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    operator.ws.send(
+      JSON.stringify(envelope('CLEAR', null, { seq: 30, ts: 4000, messageId: 'control-1:30' })),
+    );
+    let clearMsg = await output.next();
+    while (clearMsg.op !== 'CLEAR') clearMsg = await output.next();
+    expect(clearMsg.state).toBeNull();
+
+    output.ws.send(
+      JSON.stringify({
+        op: 'DELIVERY_ACK',
+        session: 'control-1',
+        seq: 30,
+        ts: 4001,
+        messageId: 'control-1:30',
+        replyTo: 'control-1:30',
+        displayId: 'display-1',
+      }),
+    );
+    let ack = await operator.next();
+    while (ack.op !== 'DELIVERY_ACK') ack = await operator.next();
+    expect(ack.replyTo).toBe('control-1:30');
+    expect(ack.displayId).toBe('display-1');
+    operator.ws.close();
+    output.ws.close();
+  });
+
+  it('forwards an identical STATE_SYNC replay for re-acknowledgement but rejects older replays', async () => {
+    // Identity replay of the existing latest (e.g. control-panel reload).
+    const replayOutput = await connectWs('output');
+    const replayOperator = await connectWs('operator');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    replayOperator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'PROJECT',
+          { ...sampleState, revision: 12 },
+          { seq: 50, ts: 6000, messageId: 'control-2:50', session: 'control-2' },
+        ),
+      }),
+    );
+    let replayMsg = await replayOutput.next();
+    while ((replayMsg.state as { revision?: number } | undefined)?.revision !== 12) {
+      replayMsg = await replayOutput.next();
+    }
+    replayOperator.ws.send(
+      JSON.stringify({
+        op: 'STATE_SYNC',
+        session: 'control-2',
+        seq: 50,
+        ts: 6000,
+        messageId: 'control-2:50',
+        state: { ...sampleState, revision: 12 },
+      }),
+    );
+    const echoed = await replayOutput.next();
+    expect(echoed.op).toBe('STATE_SYNC');
+    expect((echoed.state as typeof sampleState).revision).toBe(12);
+    replayOperator.ws.close();
+    replayOutput.ws.close();
+  });
+
+  it('accepts operator STATE_SYNC replays only when not older than the relay latest', async () => {
+    const output = await connectWs('output');
+    const operator = await connectWs('operator');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    operator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'PROJECT',
+          { ...sampleState, revision: 10 },
+          { seq: 60, ts: 7000, messageId: 'control-2:60' },
+        ),
+      }),
+    );
+    let msg = await output.next();
+    while ((msg.state as { revision?: number } | undefined)?.revision !== 10)
+      msg = await output.next();
+
+    // Older STATE_SYNC is ignored.
+    operator.ws.send(
+      JSON.stringify({
+        op: 'STATE_SYNC',
+        session: 'control-2',
+        seq: 59,
+        ts: 6999,
+        messageId: 'control-1:39',
+        state: { ...sampleState, revision: 9 },
+      }),
+    );
+    // Newer replay (e.g. after relay restart) is forwarded.
+    operator.ws.send(
+      JSON.stringify({
+        op: 'STATE_SYNC',
+        session: 'control-2',
+        seq: 61,
+        ts: 7001,
+        messageId: 'control-1:41',
+        state: { ...sampleState, revision: 11 },
+      }),
+    );
+    let replay = await output.next();
+    while ((replay.state as { revision?: number } | undefined)?.revision !== 11) {
+      replay = await output.next();
+    }
+    expect(replay.op).toBe('STATE_SYNC');
+    operator.ws.close();
+    output.ws.close();
   });
 
   it('caches media blobs for OBS browser sources', async () => {

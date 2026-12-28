@@ -11,7 +11,7 @@ import {
 } from '../lib/importExport';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import { navigate } from '../lib/router';
 import {
@@ -103,7 +103,7 @@ export function HymnsPage() {
   }, []);
 
   // Editing hymn content refreshes the prepared deck while keeping the active
-  // slide. Updates Live immediately when this hymn's presentation is on air.
+  // slide. While projection mode is active, updates the audience output automatically.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'hymns' || preview.slides.length === 0) return;
@@ -168,7 +168,7 @@ export function HymnsPage() {
       deck: slides,
     });
     toast(
-      `Prepared ${slides.length} selected slide${slides.length === 1 ? '' : 's'} in OBS Preview.`,
+      `Prepared ${slides.length} selected slide${slides.length === 1 ? '' : 's'} in internal preview.`,
     );
   };
 
@@ -873,7 +873,7 @@ export function HymnsPage() {
               const preview = usePreviewStore.getState();
               if (preview.feature === 'hymns') {
                 preview.clearPreview();
-                syncPreviewToChannel();
+                syncPreviewOutput();
               }
             }
             toast('Hymn deleted.');

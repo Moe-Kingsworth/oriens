@@ -3,7 +3,7 @@ import type { ChoirLyrics } from '../types';
 import { choirLyricsToSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import { buildImportedRecord, type ChoirImportDraft } from '../lib/import/contentImport';
 import { toast } from '../store/uiStore';
 import {
@@ -64,7 +64,7 @@ export function ChoirLyricsPage() {
     const slides = choirLyricsToSlides(item);
     if (slides.length === 0) {
       usePreviewStore.getState().clearPreview();
-      syncPreviewToChannel();
+      syncPreviewOutput();
       return;
     }
     preparePreview({
@@ -232,7 +232,7 @@ export function ChoirLyricsPage() {
     <div className="page">
       <PageHeader
         title="Choir Lyrics"
-        subtitle="One lyric line per presentation step. Select a set, then use Previous line / Next line to prepare each line in OBS Preview."
+        subtitle="One lyric line per presentation step. Select a set, then use Previous line / Next line to prepare each line in internal preview."
         actions={
           <>
             <Button icon="upload" onClick={() => setImportOpen(true)}>
@@ -496,7 +496,7 @@ export function ChoirLyricsPage() {
             const preview = usePreviewStore.getState();
             if (preview.feature === 'choir') {
               preview.clearPreview();
-              syncPreviewToChannel();
+              syncPreviewOutput();
             }
             toast('Choir lyrics deleted.');
           }

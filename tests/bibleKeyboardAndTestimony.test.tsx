@@ -11,7 +11,7 @@ import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Testimony } from '../src/types';
 
@@ -286,34 +286,24 @@ describe('Testimony production feature', () => {
         null,
       ).slide?.feature,
     ).toBe('testimony');
-    // Nothing is sent to Live/Program by previewing; content is published to OBS Preview only.
+    // Nothing is published by previewing; content stays in the internal preview.
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(useLiveStore.getState().mode).toBe('hidden');
-    expect(usePreviewChannelStore.getState().active).toBe(true);
-    expect(usePreviewChannelStore.getState().state.slide?.feature).toBe('testimony');
-    expect(usePreviewChannelStore.getState().state.slide?.slideNumber).toBe('01');
+    expect(usePreviewStore.getState().feature).toBe('testimony');
+    expect(usePreviewStore.getState().slides[0]?.slideNumber).toBe('01');
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
     expect(screen.queryByRole('button', { name: /Send to Live/i })).toBeNull();
 
-    // Enter publishes the selected testimony to OBS Preview only.
+    // Enter projects the selected testimony to the audience output.
     fireEvent.keyDown(document.body, { key: 'Enter' });
-    expect(usePreviewChannelStore.getState().state.slide?.feature).toBe('testimony');
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.feature).toBe('testimony');
     expect(useLiveStore.getState().queue).toHaveLength(0);
 
-    // Clearing Preview never clears Live; clearing Live never clears Preview.
-    act(() => {
-      usePreviewStore.getState().setPreview({
-        slides: testimonyToFeatureSlides({ ...created, title: 'Preview only' }),
-        title: 'Testimony',
-        feature: 'testimony',
-      });
-      const current = useAppStore.getState().data.testimonies.find((t) => t.id === created.id)!;
-      useLiveStore
-        .getState()
-        .presentSlides(testimonyToFeatureSlides({ ...current, title: 'Program' }), 'Program');
-    });
+    // Clearing the internal preview never clears the published audience output.
     fireEvent.click(screen.getByRole('button', { name: 'Clear preview' }));
     expect(usePreviewStore.getState().slides).toHaveLength(0);
-    expect(useLiveStore.getState().queue.length).toBeGreaterThan(1);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.feature).toBe('testimony');
 
     act(() => {
       usePreviewStore.getState().setPreview({
@@ -322,10 +312,9 @@ describe('Testimony production feature', () => {
         feature: 'testimony',
       });
     });
-    // No application-level Live controls exist: Preview actions never clear Program.
+    // No application-level Live controls exist: Preview actions never clear the audience output.
     expect(screen.queryByRole('button', { name: 'Clear live' })).toBeNull();
-    expect(useLiveStore.getState().queue.length).toBeGreaterThan(1);
-    expect(usePreviewStore.getState().slides.length).toBeGreaterThan(0);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.feature).toBe('testimony');
 
     // Search, duplicate and delete work in the production panel.
     fireEvent.change(screen.getByLabelText('Search testimonies'), {

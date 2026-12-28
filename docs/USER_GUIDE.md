@@ -4,55 +4,55 @@ This guide is for operators running a service. No programming knowledge is requi
 
 ## Getting ready
 
-1. Start ORIENS (see the README). Open the operator dashboard in your browser.
-2. For OBS workflows, enable **Studio Mode** in OBS Studio (it has its own Preview and Program
-   panes) and set up the OBS Preview source in **Settings → OBS & output** (see
-   [OBS_INTEGRATION.md](OBS_INTEGRATION.md)). For browser-only workflows, click **Output** (or
-   **Full screen**) to open the audience screen in a second window.
-3. Check the status chips in the dock header: the broadcast/output status of OBS Program, the
-   audience output status and the OBS connection status (shows **OBS On** when connected).
+1. Start ORIENS (see the README) and open the Control Panel URL in your browser.
+2. For OBS workflows, add **one Browser Source** in OBS Studio pointing at the Audience Output URL
+   (`/#/output`; on Vercel append `?relay=ws%3A%2F%2F127.0.0.1%3A4173` — Settings → OBS & output
+   generates the exact URL). No OBS WebSocket connection or OBS Studio scene controls is needed. For
+   browser-only workflows, click **Output** (or **Full screen**) to open the audience screen in a
+   second window.
+3. On first online load, allow the service worker to install. After that, refreshing or opening
+   ORIENS and the audience output works offline; bundled translations, local data and the local
+   relay continue working without internet.
+4. Check the status chips in the header: projection mode (Preview only / Projection on), audience
+   display delivery status, local relay status and optional OBS diagnostics status.
 
 All changes are saved automatically on this device (browser storage). Use **Settings → Data &
 backup → Export backup** regularly to keep a copy.
 
-## Preparing a live service
+## Internal preview and projection
 
-ORIENS prepares content and publishes it to **OBS Studio Preview**. OBS Studio's native Studio
-Mode transition is what takes content from Preview to Program (Live). ORIENS never sends content
-directly to Live, never changes the OBS Program scene or its sources, and never triggers an OBS
-transition.
+ORIENS has **one internal preview** inside the control panel and **one persistent audience
+output**. The internal preview is never shown to the audience unless published.
 
-- **Operator layout**: primary workspaces sit on the left (Production: Bible, Hymns & Songs,
-  Choir Lyrics, Prayers, Announcements, Notes, Testimonies), supporting workspaces below
-  (Programme, Custom Presentations, Speakers, Media Library, Settings), the active workspace is in
-  the centre and contextual **Quick Actions** occupy a reserved column on the right (on narrower
-  screens the navigation becomes an icon rail and Quick Actions move above the workspace — they
-  never cover it). The Home page (`/`) shows compact status for OBS Program, the prepared OBS
-  Preview, OBS Studio connection and the active service programme.
-- **Preview and Program routing**: selecting content for a presentation that is not on air
-  prepares **OBS Preview only**. Selecting another verse, section, part, lyric line or slide
-  within the presentation already displayed in OBS Program updates the live Browser Source
-  content immediately — without an OBS transition. A different presentation never overwrites the
-  current Program content; OBS Studio's Studio Mode transition remains the only way Preview goes
-  to Program.
-- **Controls**: `Previous` / `Next` (Quick Actions), `OBS Preview` (publish the prepared Preview
-  to OBS Studio Preview), `Clear preview` (clears only Preview), `Output` (open window) and
-  `Full screen`. There are no app-level Blank, Hide, Show, Clear Live or Send to Live controls.
-- **Keyboard shortcuts** (when not typing in a field): `→`/`PageDown` next Preview slide,
-  `←`/`PageUp` previous Preview slide, `Enter` publish the selected Preview content to OBS
-  Studio Preview, `F` full-screen output. Arrow and page keys publish the resulting selection to
-  OBS Preview. `B` and `H` do nothing — no shortcut modifies Live or OBS Program.
+- **Before projection**: selecting Bible verses, hymns, choir lyrics, prayers, announcements,
+  notes, testimonies, speakers, programme items or custom presentations updates only the internal
+  preview. Nothing is sent to the audience output.
+- **Project**: press **Project** (or `Enter` when not typing) to publish the currently selected
+  content to the persistent audience output and enable projection mode. The OBS Browser Source
+  displays it.
+- **While projection is active**: selecting another item — including switching categories (for
+  example Bible → Hymns) or selecting another verse, part or lyric line — automatically updates
+  the same persistent audience output. No extra Browser Source, scene or Project press is needed.
+- **Stop projection**: stops automatic audience-output updates but preserves the last published
+  audience output on screen. Later selections update only the internal preview. Press **Project**
+  again to publish the current selection and reactivate projection mode.
+- **Clear output**: explicitly clears/blanks the audience output. This is separate from stopping
+  projection.
+- **Delivery status**: ORIENS shows whether the audience display acknowledged a published message
+  (for example “Published — waiting for audience display acknowledgement” vs “Delivered”). A
+  message being sent is never reported as received without the display's acknowledgement.
+- **ORIENS never changes OBS scenes or triggers transitions.** OBS Studio is solely responsible
+  for scene selection and transitions; ORIENS Project is not an OBS transition.
+- **Controls**: the internal preview and Home page offer **Project**, **Stop projection**,
+  **Clear output** and **Clear preview** (internal preview only). Quick Actions offer `Previous` /
+  `Next`, Fullscreen / Lower Third and the same projection controls, plus **Output** / **Full
+  screen**. There are no app-level Blank, Hide, Show, Clear Live or Send to Live controls.
+- **Keyboard shortcuts** (when not typing in a field): `→`/`PageDown` next slide, `←`/`PageUp`
+  previous slide, `Space` next slide, `Enter` Project the selected content, `F` full-screen
+  output. `B` and `H` do nothing and never modify the audience output or OBS scenes.
 - **Enter and Bible entry**: in Bible autocomplete, `Enter` first accepts the highlighted
   suggestion and performs no second action. Once the Bible reference is resolved and selected,
-  `Enter` prepares and publishes that passage to OBS Studio Preview. `Enter` never sends content
-  directly to Program.
-- **Taking content Live**: review the prepared content in OBS Studio's Preview pane, then use
-  OBS Studio's own Studio Mode transition to move it to Program.
-- **Studio Mode is required for OBS Preview**: ORIENS only sets up, updates, refreshes or assigns
-  its OBS Preview source while OBS Studio Mode is enabled. If Studio Mode is disabled in OBS
-  Studio, ORIENS refuses the operation without changing any scene or source and shows a message
-  asking you to enable Studio Mode in OBS Studio. ORIENS never enables Studio Mode itself and
-  never falls back to the old current-scene Browser Source workflow.
+  `Enter` opens it in the internal preview; press Project to publish it.
 
 ## Service programme
 
@@ -60,10 +60,10 @@ Create a programme for a Sunday service, midweek service, prayer meeting, specia
 conference, convention or custom type. Set the title, date and start time, then add items:
 service sections, hymns, Bible readings, prayer points, sermons, announcements, testimonies,
 speakers, the announcement ticker, or custom text. Drag items (or use the arrows) to reorder.
-Click **Preview** on an item to prepare it in OBS Preview. For speaker items you can also prepare
+Click **Preview** on an item to select it in the internal preview. For speaker items you can also prepare
 the lower-third card; for the ticker item you can start/stop the ticker. Mark one programme as
 **Active** so the Dashboard and add-to-programme buttons use it. ORIENS never sends programme
-items directly to Live; take approved content Live with OBS Studio's Studio Mode transition.
+items directly to Live; take approved content Live with OBS Studio's OBS Studio scene controls.
 
 ## Bible
 
@@ -80,7 +80,7 @@ items directly to Live; take approved content Live with OBS Studio's Studio Mode
   `Enter` first accepts the highlighted suggestion and performs no second action. Then type the
   chapter number and press **Space** to move to verse entry, type the verse number and press
   **Space** to move to ending-verse entry (for a range), type the ending verse, and press
-  **Enter** to prepare and publish the passage to OBS Studio Preview — e.g. `John 3:16` or
+  **Enter** to prepare and publish the passage to the internal preview — e.g. `John 3:16` or
   `John 3:16-17`. Space never inserts a stray space during the workflow; you can still paste or
   type a full reference like `John 3:16-18` or `Psalm 23`. Use the horizontal book strip below the
   input to pick a book without typing its full name. Select chapter, **From verse** and **To
@@ -88,7 +88,7 @@ items directly to Live; take approved content Live with OBS Studio's Studio Mode
 - **Search text**: switch to the **Search text** tab to search the full text of the active
   translation. All words must match (case-insensitive); wrap a phrase in double quotes for exact
   wording (e.g. `"still waters"`). Each result shows its reference and text with **Open** (jumps to
-  the passage) and **Present** (prepares that verse in OBS Preview immediately).
+  the passage) and **Present** (prepares that verse in internal preview immediately).
 - Styling (reference highlighting and position, typography, background image/video with opacity,
   blur, scaling, positioning, overlay and video controls, plus animation) is configured in
   **Settings → Bible** so the production panel stays uncluttered.
@@ -106,8 +106,8 @@ items directly to Live; take approved content Live with OBS Studio's Studio Mode
   **Refrain**, **Bridge** …) kept in the exact order written.
 - Tick the verses/sections to include, whether to include the refrain, and whether to include a
   title slide showing credits. Long verses split across slides automatically.
-- Click **Present selected** or a slide preview to prepare it in OBS Preview. Selecting a hymn or
-  navigating its lyric sections updates OBS Studio Preview only — OBS Studio's own Studio Mode
+- Click **Present selected** or a slide preview to prepare it in internal preview. Selecting a hymn or
+  navigating its lyric sections updates the internal preview only — OBS Studio's own OBS Studio scene controls
   transition controls when it goes Live.
 - Multi-part hymns show an outlined **part indicator** (e.g. `3/6`) at the bottom-right of the
   audience presentation; single-part hymns do not. Navigation is always operator-controlled — there
@@ -124,7 +124,7 @@ Songs. It is intended for choir operators displaying lyrics during a performance
 
 - Create a choir lyric set with a title and one lyric line per row (or import a .docx/.txt file;
   every line break becomes a separate presentation line).
-- Selecting a set prepares the first line in OBS Studio Preview. Use **Previous line** and
+- Selecting a set prepares the first line in the internal preview. Use **Previous line** and
   **Next line** to move one line at a time; only the currently selected line is displayed in the
   audience output.
 - There is no automatic progression, no scrolling ticker, no auto-cycling animation and no
@@ -138,13 +138,13 @@ Songs. It is intended for choir operators displaying lyrics during a performance
 - Create and manage prayer items with a title, prayer text, optional explicit **prayer parts**
   (separate parts with a blank line), scripture reference and Bible text. Edit existing prayers,
   duplicate, reorder, search, delete and preserve all records.
-- Selecting a prayer prepares it in OBS Studio Preview; **Save & preview** in the editor does both
+- Selecting a prayer prepares it in the internal preview; **Save & preview** in the editor does both
   at once. Long or multi-part prayers split into slides automatically when no explicit parts are
   given.
 - Multi-part prayers show an outlined **part indicator** (e.g. `1/4`, `2/4`, `3/4`, `4/4`) at the
   bottom-right of the audience presentation. Single-part prayers show no indicator.
 - When a prayer is prepared, the Selected prayer card shows the current part and **Previous part**
-  / **Next part** controls. Navigation always updates OBS Studio Preview only; there is no
+  / **Next part** controls. Navigation always updates the internal preview only; there is no
   automatic progression and no Send to Live control.
 - Supports **Fullscreen** and **Lower Third** modes; use **Add to programme** to include a prayer
   in the active service programme. **Import (.docx / .txt)** is available for prayer documents.
@@ -153,7 +153,7 @@ Songs. It is intended for choir operators displaying lyrics during a performance
 
 - Create announcements with a title, description, date, optional expiry date, image, optional
   explicit **parts** (each part is its own slide) and optional **urgent scrolling text**.
-- Selecting an announcement prepares it in OBS Studio Preview; navigating its parts updates OBS
+- Selecting an announcement prepares it in the internal preview; navigating its parts updates OBS
   Preview only. Multi-part announcements show an outlined part indicator (e.g. `2/5`) at the
   bottom-right; single-slide announcements do not.
 - **Urgent Announcement** and **Scrolling Text** are integrated: an urgent announcement's scrolling
@@ -171,7 +171,7 @@ Songs. It is intended for choir operators displaying lyrics during a performance
 
 Add a speaker with name, title/position, optional description and a photo (upload or choose from
 the media library). Selecting a speaker or clicking **Preview lower third** prepares the speaker
-card in the shared Preview and publishes it to OBS Studio Preview only. **Clear preview** removes
+card in the shared Preview and publishes it to the internal preview only. **Clear preview** removes
 it from Preview. There are no lower-third actions that modify Live or OBS Program.
 
 Under **Elements & layout**, use presets (**Pastor name only**, **Photograph only**, **Name and
@@ -207,7 +207,7 @@ note contains **exactly four content sections**:
    typography, colour and alignment controls in **Settings → Notes → Notes section styles**.
    Changing one section never alters the other two.
 
-Selecting a note prepares it in OBS Studio Preview; editing refreshes Preview and OBS Preview
+Selecting a note prepares it in the internal preview; editing refreshes Preview and internal preview
 without ever modifying Program. Notes support **Lower Third** (default) and **Fullscreen** modes
 via the Preview format switch. Use **Import (.docx / .txt)** to import notes preserving heading,
 notes and references.
@@ -216,7 +216,7 @@ notes and references.
 
 The **Sermon notes** tab inside Notes provides the full Sermon Notes workflow: create a sermon
 with title, speaker and date, add sections with headings, formatted notes and Bible references,
-choose which sections to present, prepare them in OBS Preview and add them to the active
+choose which sections to present, prepare them in the internal preview and add them to the active
 programme. Formatting supports `**bold**`, `*italic*`, `# Heading` and `- bullet`; Bible
 references typed in the text are detected and shown in the configured reference colour. Existing
 Sermon records are preserved. Sermon notes are opened from the **Sermon notes** tab inside Notes;
@@ -233,7 +233,7 @@ Testimony is a full production feature alongside Bible, Prayers, Announcements, 
   slides) with the reference outlined slide number at the bottom right.
 - Selecting a testimony previews only that testimony; editing it updates the same Preview deck and
   keeps the active slide. Select individual slides, preview them in **Testimony Preview**, then
-  press **Enter** or **OBS Preview** to publish them to OBS Studio Preview. OBS Studio's Studio
+  press **Enter** or **internal preview** to publish them to the internal preview. OBS Studio's Studio
   Mode controls when content goes Live.
 - Each row's **Add to programme** action adds that specific testimony to the active programme.
 - Search, duplicate, reorder and delete testimonies from the list. **Add to programme** inserts the
@@ -258,7 +258,7 @@ slide editors and theme backgrounds.
 - **Add from library** generates slides automatically from a hymn (choose verses/refrain/title), a
   Bible passage (from your loaded translation or pasted text), a prayer point, an announcement,
   sermon sections, a testimony (privacy rules apply) or a speaker.
-- Click **Present** to prepare the deck in OBS Preview from the selected slide, or **Present this
+- Click **Present** to prepare the deck in internal preview from the selected slide, or **Present this
   slide** in the preview.
 - Each slide can override alignment, vertical position, font, colours and background. Text bodies
   support the same formatting as sermon notes.
@@ -284,14 +284,14 @@ slide editors and theme backgrounds.
   easing and whether the animation applies to every slide or only when presentation content
   changes.
 - **General** also contains display resolution/aspect ratio and the default slide layout.
-- **OBS output** — OBS Studio connection (connection details and Preview-source setup/status
-  only; no Program-scene source controls), OBS Preview output URL, optional live relay URL for
-  static hosting such as Vercel, and the connection guide.
+- **OBS output** — the two OBS URLs (Control Panel and single Audience Output Browser Source),
+  optional read-only OBS WebSocket diagnostics (never used for publishing), optional local relay
+  URL for static hosting such as Vercel, and the two-URL setup guide.
 - **Ticker** — ticker appearance settings (speaker lower-third appearance and sizing are in Pastor Card).
 - **Data & backup** — library overview, export/import full backup, restore default settings.
 
-The preview panel shows the current output, the selected feature’s live Preview content, or a
-sample slide using the current theme.
+The internal preview shows the currently selected content using the current theme; the audience
+output changes only when Project is pressed or projection mode is active.
 
 ## Backups and portability
 

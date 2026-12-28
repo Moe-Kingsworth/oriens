@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#15100f" />
+    <title>ORIENS — Offline</title>
+    <style>
+      :root {
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #15100f;
+        color: #f3ece3;
+        font-family: system-ui, sans-serif;
+        padding: 24px;
+      }
+      main {
+        max-width: 460px;
+        text-align: center;
+      }
+      .mark {
+        width: 48px;
+        height: 48px;
+        margin: 0 auto 14px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        background: linear-gradient(135deg, #ff7a2f, #d41f2b);
+        font-weight: 800;
+        font-size: 26px;
+      }
+      h1 {
+        font-size: 20px;
+        margin: 0 0 8px;
+      }
+      p {
+        color: #b3a89d;
+        line-height: 1.55;
+        font-size: 14px;
+        margin: 0 0 16px;
+      }
+      a {
+        display: inline-block;
+        padding: 9px 16px;
+        border-radius: 8px;
+        background: #ff7a2f;
+        color: #15100f;
+        font-weight: 700;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="mark" aria-hidden="true">O</div>
+      <h1>ORIENS is offline</h1>
+      <p>
+        This page was not cached yet. Connect to the internet once and load ORIENS so the service
+        worker can cache the control panel, the audience output and all bundled Bible translations.
+        Local content already on this device remains in IndexedDB.
+      </p>
+      <a href="/#/">Return to ORIENS</a>
+    </main>
+  </body>
+</html>

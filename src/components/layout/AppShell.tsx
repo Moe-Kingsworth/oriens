@@ -2,19 +2,20 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, navigate } from '../../lib/router';
 import { openOutputWindow } from '../../lib/output';
 import { useAppStore } from '../../store/appStore';
-import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
 import { hasPreviewContent, usePreviewStore } from '../../store/previewStore';
+import { useAudienceOutputStore } from '../../store/audienceOutputStore';
 import {
   initPreviewChannelBridge,
   navigatePrepared,
-  publishPreviewToObs,
+  projectSelected,
+  stopProjection,
 } from '../../lib/live/previewBridge';
-import { initPresentationRecovery } from '../../lib/live/presentationRouting';
-import { usePreviewChannelStore } from '../../store/previewChannelStore';
+import { initAudienceOutput } from '../../store/audienceOutputStore';
+import { restoreControlPanelState } from '../../lib/live/presentationRouting';
 import { Icon } from '../ui/Icon';
 import { IconButton, ToastHost } from '../ui';
-import { modeLabel } from '../../lib/live/labels';
+import { InternalPreview } from '../presentation/InternalPreview';
 import {
   NAV_GROUPS,
   featureForPath,
@@ -49,8 +50,8 @@ function useLiveShortcuts(enabled: boolean): void {
         case 'PageDown':
           if (!hasPreview) break;
           event.preventDefault();
-          // Navigation updates Live when this presentation is on air,
-          // otherwise it updates Preview only.
+          // Navigation updates internal preview; while projection is active the
+          // same change updates the persistent audience output.
           navigatePrepared(1);
           break;
         case 'ArrowLeft':
@@ -66,12 +67,11 @@ function useLiveShortcuts(enabled: boolean): void {
           }
           break;
         case 'Enter':
-          // Enter sends the selected content to OBS Studio Preview only (or
-          // updates the already-on-air presentation). It never triggers an
-          // OBS transition.
+          // Enter projects the selected content (or updates the active
+          // projection). It is not an OBS scene transition.
           if (hasPreview && !interactive) {
             event.preventDefault();
-            publishPreviewToObs();
+            projectSelected();
           }
           break;
         case 'f':
@@ -88,31 +88,29 @@ function useLiveShortcuts(enabled: boolean): void {
 }
 
 export function AppShell({ currentPath, children }: { currentPath: string; children: ReactNode }) {
-  const mode = useLiveStore((s) => s.mode);
-  const sourceTitle = useLiveStore((s) => s.sourceTitle);
-  const queueLength = useLiveStore((s) => s.queue.length);
-  const index = useLiveStore((s) => s.index);
   const obsStatus = useObsStore((s) => s.status);
-  const relayConnected = useLiveStore((s) => s.relayConnected);
   const storageError = useAppStore((s) => s.storageError);
   const uiTheme = useAppStore((s) => s.data.settings.uiTheme);
   const initialQuickActions = useAppStore((s) => s.data.settings.quickActionsOpen);
+  const projectionActive = useAudienceOutputStore((s) => s.projectionActive);
+  const publishedState = useAudienceOutputStore((s) => s.publishedState);
+  const delivered = useAudienceOutputStore((s) => s.delivered);
+  const outputCleared = useAudienceOutputStore((s) => s.outputCleared);
+  const relayConnected = useAudienceOutputStore((s) => s.relayConnected);
+  const outputError = useAudienceOutputStore((s) => s.error);
 
   const [quickActionsOpen, setQuickActionsOpen] = useState(initialQuickActions);
   const [quickActionsContent, setQuickActionsContent] = useState<ReactNode | null>(null);
-  const previewError = usePreviewChannelStore((s) => s.error);
 
   useLiveShortcuts(true);
 
-  // Keep the shared Preview channel in sync with the internal Preview during
-  // this operator session (the output page is a pure renderer and needs none).
-  useEffect(() => initPreviewChannelBridge(), []);
-
-  // Restore the latest published presentation identity/content after operator
-  // reload or relay reconnection, then reconcile with OBS Program (fail closed).
+  // Initialise the single persistent audience-output channel and internal
+  // preview bridge, then restore persisted output/projection state safely.
   useEffect(() => {
-    const cleanup = initPresentationRecovery(useAppStore.getState().data.settings.relayUrl || null);
-    return cleanup;
+    initAudienceOutput();
+    const cleanupBridge = initPreviewChannelBridge();
+    void restoreControlPanelState();
+    return cleanupBridge;
   }, []);
 
   // Apply the operator interface theme (independent from OBS presentation output).
@@ -121,8 +119,8 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
     document.documentElement.style.colorScheme = uiTheme;
   }, [uiTheme]);
 
-  // Choosing a production workspace updates the Preview feature scope; Live
-  // output is never cleared or switched here.
+  // Choosing a production workspace updates the internal preview feature
+  // scope; audience output is never cleared or switched here.
   useEffect(() => {
     const feature = featureForPath(currentPath);
     if (!feature) return;
@@ -152,12 +150,22 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
     });
   };
 
-  const liveBadge =
-    mode === 'live' && queueLength > 0
-      ? { label: `PROGRAM · ${index + 1}/${queueLength}`, tone: 'live' as const }
-      : mode === 'blank'
-        ? { label: 'PROGRAM · BLANK', tone: 'warn' as const }
-        : { label: 'PROGRAM · OFF', tone: 'idle' as const };
+  const projectionBadge = projectionActive
+    ? { label: 'PROJECTION ON', tone: 'live' as const }
+    : publishedState
+      ? { label: 'PROJECTION OFF · OUTPUT PRESERVED', tone: 'warn' as const }
+      : { label: 'PREVIEW ONLY', tone: 'idle' as const };
+
+  const deliveryBadge =
+    outputCleared && !projectionActive
+      ? 'OUTPUT CLEARED'
+      : projectionActive
+        ? delivered
+          ? 'DELIVERED'
+          : 'PUBLISHED · WAITING FOR DISPLAY'
+        : publishedState
+          ? 'LAST OUTPUT PRESERVED'
+          : 'NO OUTPUT';
 
   const showQuickActionsColumn = hasQuickActions && quickActionsOpen;
 
@@ -172,7 +180,6 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
           href="#main-content"
           className="skip-link"
           onClick={(event) => {
-            // Hash routing owns the URL fragment, so focus the main region without changing it.
             event.preventDefault();
             const main = document.getElementById('main-content');
             main?.focus();
@@ -232,12 +239,12 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
           <div className="workspace-heading">
             <span className="workspace-title">{pageTitle}</span>
             <span className="dock-subbar-now">
-              <span className="status-dot" data-tone={liveBadge.tone} />
-              {mode === 'live' && queueLength > 0 ? (
-                <strong title={sourceTitle}>{sourceTitle || 'Presentation'}</strong>
-              ) : (
-                <span>{modeLabel(mode)}</span>
-              )}
+              <span className={`status-dot${projectionActive ? ' ready' : ''}`} />
+              <strong title={projectionActive ? 'Projection active' : 'Internal preview only'}>
+                {projectionActive
+                  ? publishedState?.sourceTitle || 'Projecting'
+                  : 'Internal preview only'}
+              </strong>
             </span>
           </div>
           <div className="workspace-header-actions">
@@ -256,11 +263,19 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
             )}
             <button
               type="button"
-              className={`dock-chip${mode === 'live' && queueLength > 0 ? ' live' : mode === 'blank' ? ' warn' : ''}`}
+              className={`dock-chip${projectionActive ? ' live' : publishedState ? ' warn' : ''}`}
               onClick={() => navigate('/')}
-              title="Current broadcast status"
+              title="Projection mode status"
             >
-              {liveBadge.label}
+              {projectionBadge.label}
+            </button>
+            <button
+              type="button"
+              className={`dock-chip${delivered && projectionActive ? ' ok' : ''}`}
+              onClick={() => navigate('/')}
+              title="Audience output delivery status"
+            >
+              {deliveryBadge}
             </button>
             <button
               type="button"
@@ -268,8 +283,8 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
               onClick={() => navigate('/settings')}
               title={
                 relayConnected
-                  ? 'Audience output / relay connected'
-                  : 'Audience output relay not connected (same-browser output uses BroadcastChannel)'
+                  ? 'Local relay connected — audience output display receives updates across browsers/OBS'
+                  : 'No relay connection — same-browser output uses BroadcastChannel and IndexedDB'
               }
             >
               <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
@@ -279,20 +294,39 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
               type="button"
               className={`dock-chip${obsStatus === 'connected' ? ' ok' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
               onClick={() => navigate('/settings')}
-              title="OBS WebSocket connection status"
+              title="OBS WebSocket optional diagnostics status (never required for publishing)"
             >
               <span
                 className={`status-dot${obsStatus === 'connected' ? ' ready' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
               />
               OBS{' '}
               {obsStatus === 'connected'
-                ? 'On'
+                ? 'Diag On'
                 : obsStatus === 'reconnecting'
                   ? 'Retry'
                   : obsStatus === 'connecting'
                     ? '…'
                     : 'Off'}
             </button>
+            {projectionActive ? (
+              <button
+                type="button"
+                className="dock-chip"
+                onClick={() => stopProjection()}
+                title="Stop automatic projection updates without clearing the audience output"
+              >
+                Stop projection
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dock-chip"
+                onClick={() => projectSelected()}
+                title="Publish the selected content to the persistent audience output"
+              >
+                Project
+              </button>
+            )}
             <IconButton
               icon="external"
               label="Open audience output window"
@@ -302,12 +336,12 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
             />
           </div>
           <span className="dock-subbar-hint">
-            ← → navigate · Enter send to OBS Preview · F output
+            ← → navigate · Enter project · F output · Preview only until Project
           </span>
         </header>
 
         <div className="workspace-body">
-          {(storageError || previewError) && (
+          {storageError || outputError ? (
             <div className="workspace-error">
               {storageError && (
                 <div className="notice notice-error" role="alert">
@@ -315,16 +349,16 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
                   <div>{storageError}</div>
                 </div>
               )}
-              {previewError && (
+              {outputError && (
                 <div className="notice notice-error" role="alert">
                   <Icon name="alert" size={15} />
                   <div>
-                    <strong>Preview preparation unavailable:</strong> {previewError}
+                    <strong>Audience output error:</strong> {outputError}
                   </div>
                 </div>
               )}
             </div>
-          )}
+          ) : null}
           <main className="content workspace-main" id="main-content" tabIndex={-1}>
             {children}
           </main>
@@ -345,6 +379,7 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
               />
             </div>
             <div className="workspace-quick-actions-body">
+              {hasQuickActions && <InternalPreview compact />}
               {quickActionsContent ?? (
                 <p className="tiny dim">
                   {hasQuickActions

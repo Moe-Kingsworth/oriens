@@ -13,32 +13,11 @@ import {
   usePreviewStore,
   type SetPreviewInput,
 } from '../../store/previewStore';
-import { usePreviewChannelStore } from '../../store/previewChannelStore';
-import { useLiveStore } from '../../store/liveStore';
-import { useObsStore } from '../../store/obsStore';
+import { useAudienceOutputStore } from '../../store/audienceOutputStore';
 import { useAppStore } from '../../store/appStore';
-import {
-  getPreviewPublicationBlockReason,
-  getPresentationRoutingBlockReason,
-  getPreviewSafety,
-  getPromotedProgramChannel,
-  getPresentationDeck,
-  isProgramChannel,
-  previewChannelForSlot,
-  previewSlotForChannel,
-  registerPresentationDeck,
-  selectPreviewSlot,
-  setPromotedProgramChannel,
-  updatePreviewSafety,
-} from './programChannels';
-import {
-  getLatestPublishedState,
-  getLiveSync,
-  onRecoveredLiveState,
-  recoverableChannels,
-  requestRecoverableChannelStates,
-  type SyncChannel,
-} from './sync';
+import { getPresentationDeck, registerPresentationDeck } from './presentationDecks';
+import { previewStateFingerprint } from './previewFingerprint';
+import { getLatestPublishedEnvelope, getLiveSync } from './sync';
 
 /** Build a stable presentation identity for a single library record. */
 export function presentationIdentity(
@@ -50,68 +29,160 @@ export function presentationIdentity(
 }
 
 /**
- * Presentation identity currently displayed in OBS Program. Derived from the
- * OBS Program scene read-only inspection and the latest Preview snapshots,
- * falling back to ORIENS's own live presentation identity.
+ * Build the audience-facing snapshot for the current internal preview.
+ * Returns null when nothing is prepared. The internal preview stays purely
+ * local; it only reaches the audience output through an explicit Project or
+ * an automatic update while projection mode is active.
  */
-export function getProgramPresentationIdentity(): string | null {
-  const obs = useObsStore.getState();
-  // When OBS is connected in Studio Mode, rely on the read-only Program
-  // scene inspection. If the Program source cannot be reliably identified,
-  // fail safe (no presentation considered on air → Preview only).
-  if (obs.status === 'connected') {
-    if (!obs.programChannelVerified) return null;
-    const programChannel = obs.programOutputChannel;
-    if (!programChannel) return null;
-    const state = getLatestPublishedState(programChannel as SyncChannel);
-    return state?.presentationKey ?? null;
+export function buildCurrentPreviewState(): ReturnType<typeof buildPreviewPresentation> | null {
+  const preview = usePreviewStore.getState();
+  if (!hasPreviewContent(preview)) return null;
+  const { data } = useAppStore.getState();
+  return buildPreviewPresentation(preview, data.settings, data.media, null);
+}
+
+/**
+ * Refresh the audience output from the internal preview while projection mode
+ * is active. Before Project or after projection is stopped this only keeps the
+ * internal preview state and never touches the audience output.
+ */
+export function syncPreviewOutput(): boolean {
+  const output = useAudienceOutputStore.getState();
+  if (!output.projectionActive) return false;
+  const state = buildCurrentPreviewState();
+  if (!state) return false;
+  // Deduplicate identical render content so settings/AI re-renders never publish
+  // redundant updates (and never reset delivery acknowledgement needlessly).
+  if (
+    output.publishedState &&
+    previewStateFingerprint(output.publishedState) === previewStateFingerprint(state)
+  ) {
+    return false;
   }
-  // Standalone browser mode (no OBS control, never connected this session):
-  // use the local Program identity.
-  const safety = getPreviewSafety();
-  if (safety.obsConnectionSeen) return null;
-  const live = useLiveStore.getState();
-  return live.mode === 'live' ? live.presentationKey : null;
+  return output.updateProjected(state);
+}
+
+export interface PrepareContentInput extends SetPreviewInput {
+  /** Stable identity of the presentation being prepared. */
+  presentationKey?: string | null;
+  /** Optional full deck for later navigation within this presentation. */
+  deck?: Slide[];
+  feature?: FeatureKey | null;
+  format?: PresentationMode;
+}
+
+export interface PrepareResult {
+  /** Preview-only selection, or published to the audience output while projecting. */
+  destination: 'preview' | 'audience';
+  presentationKey: string | null;
+  /** True when the selection was published to the audience output. */
+  published: boolean;
+  /** Operator-facing error when content could not be prepared/published. */
+  error?: string;
 }
 
 /**
- * Reconcile ORIENS's Live store with the OBS Program scene after an external
- * OBS Studio Mode transition. This only adopts content identity for content
- * updates; it never changes OBS scenes or triggers a transition.
+ * Selection workflow:
+ *  - Before projection: update only the internal control-panel preview.
+ *  - While projection mode is active: update the internal preview and publish
+ *    the same selection to the persistent audience output automatically.
  */
-export function reconcileProgramPresentation(): void {
-  const obs = useObsStore.getState();
-  const programChannel =
-    obs.status === 'connected' && obs.programChannelVerified
-      ? obs.programOutputChannel
-      : getPreviewSafety().programChannel;
-  setPromotedProgramChannel(
-    programChannel && programChannel !== 'live' ? (programChannel as SyncChannel) : null,
-  );
-  if (!programChannel || programChannel === 'live') return;
-  const state = getLatestPublishedState(programChannel as SyncChannel);
-  if (!state?.presentationKey) return;
-  const live = useLiveStore.getState();
-  if (live.mode === 'live' && live.presentationKey === state.presentationKey) return;
-  const deck = resolveDeckForState(state);
-  if (deck.length === 0) return;
-  live.adoptProgramPresentation({
-    slides: deck,
-    title: state.sourceTitle || 'Presentation',
-    index: state.index ?? 0,
-    presentationKey: state.presentationKey,
-    mode: 'live',
-    presentationMode: state.presentationMode ?? 'fullscreen',
-  });
+export function prepareContent(input: PrepareContentInput): PrepareResult {
+  const slides = input.slides.slice();
+  if (slides.length === 0) {
+    return { destination: 'preview', presentationKey: null, published: false };
+  }
+  const key = input.presentationKey ?? input.sourceId ?? null;
+  usePreviewStore.getState().setPreview({ ...input, presentationKey: key });
+  if (key) registerPresentationDeck(key, input.deck ?? usePreviewStore.getState().slides);
+  const projecting = useAudienceOutputStore.getState().projectionActive;
+  if (!projecting) {
+    useAudienceOutputStore.getState().setError(null);
+    return { destination: 'preview', presentationKey: key, published: false };
+  }
+  const state = buildCurrentPreviewState();
+  if (!state) {
+    return { destination: 'preview', presentationKey: key, published: false };
+  }
+  const published = useAudienceOutputStore.getState().updateProjected(state);
+  const error = published ? undefined : (useAudienceOutputStore.getState().error ?? undefined);
+  return {
+    destination: published ? 'audience' : 'preview',
+    presentationKey: key,
+    published,
+    ...(error ? { error } : {}),
+  };
 }
 
 /**
- * Resolve the full slide deck for a recovered state: persisted/in-memory deck
- * first, then the current library record for known presentation identities,
- * then the single slide embedded in the state snapshot.
+ * Explicit Project action: publish the currently selected preview content to
+ * the persistent audience output and activate projection mode. ORIENS Project
+ * is not an OBS scene transition — OBS Studio remains responsible for scene
+ * selection and transitions.
  */
-function resolveDeckForState(state: ReturnType<typeof getLatestPublishedState>): Slide[] {
-  if (!state) return [];
+export function projectSelected(): boolean {
+  const state = buildCurrentPreviewState();
+  if (!state) {
+    useAudienceOutputStore
+      .getState()
+      .setError('Select content to preview before projecting to the audience output.');
+    return false;
+  }
+  const ok = useAudienceOutputStore.getState().project(state);
+  if (!ok) {
+    useAudienceOutputStore
+      .getState()
+      .setError('Could not publish the selected content to the audience output.');
+  }
+  return ok;
+}
+
+/** Stop projection mode while preserving the last published audience output. */
+export function stopProjection(): void {
+  useAudienceOutputStore.getState().stopProjection();
+}
+
+/** Explicitly clear the audience output without changing projection mode. */
+export function clearAudienceOutput(): boolean {
+  return useAudienceOutputStore.getState().clearOutput();
+}
+
+/**
+ * Navigate the currently prepared content (previous/next slide, section, part
+ * or lyric line). Navigation updates the internal preview and, while
+ * projection mode is active, automatically updates the audience output.
+ */
+export function navigatePrepared(delta: -1 | 1, options: { absolute?: number } = {}): void {
+  const preview = usePreviewStore.getState();
+  if (!hasPreviewContent(preview)) return;
+  if (preview.slides.length > 0) {
+    if (options.absolute !== undefined) preview.goTo(options.absolute);
+    else if (delta < 0) preview.prev();
+    else preview.next();
+  }
+  syncPreviewOutput();
+}
+
+/** Identity helpers for workspaces. */
+export const presentationKey = {
+  bible: (bookId: string, chapter: number) => `bible:${bookId}:${chapter}`,
+  hymn: (id: string) => presentationIdentity('hymn', id),
+  choir: (id: string) => presentationIdentity('choir', id),
+  prayer: (id: string) => presentationIdentity('prayer', id),
+  announcement: (id: string) => presentationIdentity('announcement', id),
+  note: (id: string) => presentationIdentity('note', id),
+  testimony: (id: string) => presentationIdentity('testimony', id),
+  sermon: (id: string) => presentationIdentity('sermon', id),
+  presentation: (id: string) => presentationIdentity('presentation', id),
+  programmeItem: (id: string) => presentationIdentity('programme', id),
+  speaker: (id: string) => `speaker:${id}`,
+};
+
+/** Resolve the full slide deck for a persisted state snapshot. */
+export function resolveDeckForState(state: {
+  presentationKey?: string | null;
+  slide?: Slide | null;
+}): Slide[] {
   const key = state.presentationKey ?? null;
   const storedDeck = getPresentationDeck(key);
   if (storedDeck && storedDeck.length > 0) return storedDeck;
@@ -166,373 +237,21 @@ function deckFromLibrary(key: string): Slide[] | null {
   }
 }
 
-/** True when the given presentation identity is the one currently on air. */
-export function isPresentationOnAir(presentationKey: string | null | undefined): boolean {
-  if (!presentationKey) return false;
-  const live = useLiveStore.getState();
-  if (live.mode !== 'live' || live.queue.length === 0) return false;
-  return getProgramPresentationIdentity() === presentationKey;
-}
-
 /**
- * Shared authoritative slot selector input derived from OBS read-only
- * inspection plus the routing safety state.
+ * Restore the internal preview selection from the latest published audience
+ * output (e.g. after a control-panel reload while projection mode was active).
  */
-function slotSelectionContext(): {
-  programChannel: string | null;
-  programVerified: boolean;
-  unavailableSlots: Set<number>;
-} {
-  const obs = useObsStore.getState();
-  const safety = getPreviewSafety();
-  const connected = obs.status === 'connected';
-  const programChannel = connected
-    ? obs.programChannelVerified
-      ? obs.programOutputChannel
-      : null
-    : safety.programChannel;
-  const unavailableSlots = new Set<number>();
-  if (connected && obs.programChannelVerified && obs.programOutputChannel) {
-    const blockedSlot = previewSlotForChannel(obs.programOutputChannel);
-    if (blockedSlot !== null) unavailableSlots.add(blockedSlot);
-  }
-  if (!connected || obs.programChannelVerified) {
-    for (const slot of obs.previewUnavailableSlots) unavailableSlots.add(slot);
-  }
-  for (const slot of safety.previewUnavailableSlots) unavailableSlots.add(slot);
-  if (safety.programChannel) {
-    const blockedSlot = previewSlotForChannel(safety.programChannel);
-    if (blockedSlot !== null) unavailableSlots.add(blockedSlot);
-  }
-  return {
-    programChannel,
-    programVerified: connected ? obs.programChannelVerified : true,
-    unavailableSlots,
-  };
-}
-
-/**
- * Select and apply the Preview slot that both routing and the OBS controller
- * agree on. Reuses previously promoted slots once OBS Program no longer
- * displays them; never selects the Program channel.
- */
-export function ensureSafePreviewSlot(): boolean {
-  const previewChannel = usePreviewChannelStore.getState();
-  const chosen = ensureSafePreviewSlotChosen();
-  if (chosen === null) return false;
-  if (previewChannel.previewSlot === chosen) return false;
-  previewChannel.setPreviewSlot(chosen);
-  return true;
-}
-
-/** True when the currently selected Preview slot is safe to publish to. */
-export function isActivePreviewSlotSafe(): boolean {
-  const previewChannel = usePreviewChannelStore.getState();
-  const key = previewChannelForSlot(previewChannel.previewSlot);
-  const context = slotSelectionContext();
-  if (!context.programVerified) return false;
-  if (key === context.programChannel) return false;
-  if (isProgramChannel(key)) return false;
-  return getPreviewPublicationBlockReason(key) === null;
-}
-
-export function applyOnAirPreview(
-  prepared: ReturnType<typeof usePreviewStore.getState>,
-  state: ReturnType<typeof buildPreviewPresentation>,
-): boolean {
-  const key = prepared.presentationKey;
-  if (!isPresentationOnAir(key)) return false;
-  if (prepared.format === 'fullscreen') {
-    useLiveStore
-      .getState()
-      .updatePresentationContent(prepared.slides, prepared.index, prepared.title);
-  } else if (prepared.feature === 'notes' || prepared.feature === 'bible') {
-    const lt = state.lowerThird;
-    useLiveStore.getState().updatePresentationLowerThird({
-      slides: prepared.slides,
-      index: prepared.index,
-      title: prepared.title,
-      lowerThird: {
-        visible: true,
-        kind: lt.kind === 'bible' ? 'bible' : 'note',
-        name: lt.name,
-        title: lt.title,
-        description: lt.description,
-        photoMediaId: lt.photoMediaId,
-        noteHeading: lt.noteHeading,
-        noteText: lt.noteText,
-        noteReferences: lt.noteReferences,
-        noteIndex: lt.noteIndex,
-        noteTotal: lt.noteTotal,
-        noteSlideNumber: lt.noteSlideNumber,
-        noteStyle: lt.noteStyle,
-        noteAnimation: lt.noteAnimation,
-        noteFormat: lt.noteFormat,
-        bible: lt.bible
-          ? {
-              slide: lt.bible.slide,
-              settings: lt.bible.settings,
-              pageIndex: prepared.index,
-              pageTotal: prepared.slides.length,
-            }
-          : undefined,
-      },
-    });
-  } else {
-    const lt = state.lowerThird;
-    if (!lt.featureSlide) return false;
-    useLiveStore.getState().updatePresentationLowerThird({
-      slides: prepared.slides,
-      index: prepared.index,
-      title: prepared.title,
-      lowerThird: {
-        visible: true,
-        kind: 'feature',
-        name: lt.name,
-        title: lt.title,
-        description: lt.description,
-        photoMediaId: lt.photoMediaId,
-        featureSlide: lt.featureSlide,
-      },
-    });
-  }
-  // Keep the Preview channel showing the same updated content (if the
-  // Preview slot differs from Program) without changing Program identity.
-  if (ensureSafePreviewSlot()) {
-    syncPreviewChannel();
-    ensureObsPreviewSource();
-  } else {
-    syncPreviewChannel();
-  }
-  return true;
-}
-
-export interface PrepareContentInput extends SetPreviewInput {
-  /** Stable identity of the presentation being prepared. */
-  presentationKey?: string | null;
-  /** Optional full deck for later content updates within the same presentation. */
-  deck?: Slide[];
-  feature?: FeatureKey | null;
-  format?: PresentationMode;
-}
-
-export interface PrepareResult {
-  /** Where the selected content was routed. */
-  destination: 'live' | 'preview';
-  presentationKey: string | null;
-  /** True when publication was refused to protect OBS Program content. */
-  blocked?: boolean;
-  /** Operator-facing reason when publication was refused. */
-  error?: string;
-}
-
-/**
- * Central Preview/Program routing rule:
- *  - Selecting content belonging to the presentation already on air updates
- *    the live Program content immediately (no OBS transition).
- *  - Selecting any other presentation prepares OBS Preview only.
- *  - Unknown identities fail safe to Preview.
- */
-export function prepareContent(input: PrepareContentInput): PrepareResult {
-  const slides = input.slides.slice();
-  if (slides.length === 0) return { destination: 'preview', presentationKey: null };
-  const key = input.presentationKey ?? input.sourceId ?? null;
-  const previewStore = usePreviewStore.getState();
-
-  // Routing safety: when OBS is connected but Program cannot be verified (or
-  // OBS disconnected after a connection was established), refuse to publish
-  // new content anywhere that could affect Program. Keep the operator's
-  // Preview editor state updated so the operator does not lose their selection.
-  const blockReason = getPresentationRoutingBlockReason();
-  if (blockReason) {
-    previewStore.setPreview({ ...input, presentationKey: key });
-    if (key) registerPresentationDeck(key, input.deck ?? usePreviewStore.getState().slides);
-    usePreviewChannelStore.getState().setError(blockReason);
-    return { destination: 'preview', presentationKey: key, blocked: true, error: blockReason };
-  }
-
-  previewStore.setPreview({ ...input, presentationKey: key });
-  const prepared = usePreviewStore.getState();
-  if (key) registerPresentationDeck(key, input.deck ?? prepared.slides);
-
-  const settings = useAppStore.getState().data.settings;
-  const media = useAppStore.getState().data.media;
-  const builtState = buildPreviewPresentation(prepared, settings, media, null);
-  if (applyOnAirPreview(prepared, builtState)) {
-    usePreviewChannelStore.getState().setError(null);
-    return { destination: 'live', presentationKey: key };
-  }
-
-  // Different presentation: select a safe Preview slot, then publish Preview only.
-  const changed = ensureSafePreviewSlot();
-  if (changed) {
-    void useObsStore
-      .getState()
-      .refreshProgramState()
-      .then(() => reconcileProgramPresentation());
-  }
-  syncPreviewChannel();
-  ensureObsPreviewSource();
-  return { destination: 'preview', presentationKey: key };
-}
-
-/** Publish the current preview store to the active Preview channel (no live mutation). */
-export function syncPreviewChannel(options: { force?: boolean } = {}): boolean {
-  const preview = usePreviewStore.getState();
-  const channelStore = usePreviewChannelStore.getState();
-  const activeChannel = previewChannelForSlot(channelStore.previewSlot);
-  const blockReason = getPreviewPublicationBlockReason(activeChannel);
-  if (blockReason) {
-    channelStore.setError(blockReason);
-    return false;
-  }
-  if (!hasPreviewContent(preview)) {
-    if (!channelStore.active) return false;
-    channelStore.clear();
-    return true;
-  }
-  const settings = useAppStore.getState().data.settings;
-  const media = useAppStore.getState().data.media;
-  const state = buildPreviewPresentation(preview, settings, media, null);
-  if (!options.force && channelStore.active) {
-    const bump = (value: typeof state) => ({ ...value, revision: 0, updatedAt: 0 });
-    if (JSON.stringify(bump(channelStore.state)) === JSON.stringify(bump(state))) return false;
-  }
-  channelStore.publish(state);
-  return true;
-}
-
-export function ensureObsPreviewSource(): void {
-  const obs = useObsStore.getState();
-  if (obs.status === 'connected') void obs.ensurePreviewSource();
-}
-
-/** Identity helpers for workspaces. */
-export const presentationKey = {
-  bible: (bookId: string, chapter: number) => `bible:${bookId}:${chapter}`,
-  hymn: (id: string) => presentationIdentity('hymn', id),
-  choir: (id: string) => presentationIdentity('choir', id),
-  prayer: (id: string) => presentationIdentity('prayer', id),
-  announcement: (id: string) => presentationIdentity('announcement', id),
-  note: (id: string) => presentationIdentity('note', id),
-  testimony: (id: string) => presentationIdentity('testimony', id),
-  sermon: (id: string) => presentationIdentity('sermon', id),
-  presentation: (id: string) => presentationIdentity('presentation', id),
-  programmeItem: (id: string) => presentationIdentity('programme', id),
-  speaker: (id: string) => `speaker:${id}`,
-};
-
-/** Expose promoted channel for diagnostics. */
-export function promotedProgramChannel(): SyncChannel | null {
-  return getPromotedProgramChannel();
-}
-
-/**
- * Navigate the currently prepared content (previous/next slide, section, part
- * or lyric line). If that presentation is on air in OBS Program, the live
- * content updates immediately; otherwise Preview is updated only.
- */
-export function navigatePrepared(delta: -1 | 1, options: { absolute?: number } = {}): void {
-  const preview = usePreviewStore.getState();
-  if (!hasPreviewContent(preview)) return;
-  if (preview.slides.length > 0) {
-    if (options.absolute !== undefined) preview.goTo(options.absolute);
-    else if (delta < 0) preview.prev();
-    else preview.next();
-  }
-  const current = usePreviewStore.getState();
-  const settings = useAppStore.getState().data.settings;
-  const media = useAppStore.getState().data.media;
-  const state = buildPreviewPresentation(current, settings, media, null);
-  const blockReason = getPresentationRoutingBlockReason();
-  if (blockReason) {
-    usePreviewChannelStore.getState().setError(blockReason);
-    return;
-  }
-  if (applyOnAirPreview(current, state)) return;
-  ensureSafePreviewSlot();
-  usePreviewChannelStore.getState().publish(state);
-  ensureObsPreviewSource();
-}
-
-/**
- * Recover the latest published presentation identity and content after an
- * operator-page reload or relay reconnection. Stored channel snapshots are
- * loaded immediately; relay snapshots are requested asynchronously. Identity
- * is then reconciled with read-only OBS Program inspection (fail closed).
- */
-export function restorePublishedPresentationState(relayUrl?: string | null): void {
-  syncPreviewSafetyFromObs();
-  for (const channel of recoverableChannels()) {
-    const stored = getLatestPublishedState(channel);
-    if (!stored) continue;
-    if (channel === 'live') {
-      restoreLiveFromState(stored);
-    } else {
-      restorePreviewChannelFromState(channel, stored);
-    }
-  }
-  // Restore the currently prepared Preview content for the safe active slot
-  // when OBS Program channel verification allows it.
-  const obs = useObsStore.getState();
-  if (obs.status === 'connected' && obs.programChannelVerified && obs.previewTargetSlot > 0) {
-    const slot = ensureSafePreviewSlotChosen();
-    if (slot !== null) restorePreparedPreviewFromChannel(previewChannelForSlot(slot));
-  }
-  requestRecoverableChannelStates(relayUrl);
-  reconcileProgramPresentation();
-}
-
-/** Choose the safe Preview slot without mutating store (shared selection logic). */
-function ensureSafePreviewSlotChosen(): number | null {
-  const context = slotSelectionContext();
-  if (!context.programVerified) return null;
-  const obs = useObsStore.getState();
-  if (
-    obs.status === 'connected' &&
-    obs.previewTargetSlot > 0 &&
-    !context.unavailableSlots.has(obs.previewTargetSlot) &&
-    previewChannelForSlot(obs.previewTargetSlot) !== context.programChannel
-  ) {
-    return obs.previewTargetSlot;
-  }
-  try {
-    return selectPreviewSlot({
-      programChannel: context.programChannel,
-      unavailableSlots: context.unavailableSlots,
-    });
-  } catch {
-    return null;
-  }
-}
-
-const restoredPreviewKeys = new Set<string>();
-
-/** Restore prepared Preview editor/store state from a recovered channel snapshot. */
-function restorePreparedPreviewFromChannel(channel: SyncChannel): void {
-  if (restoredPreviewKeys.has(channel)) return;
-  if (getPreviewPublicationBlockReason(channel)) return;
-  const state = getLatestPublishedState(channel);
-  if (!state) return;
-  const preview = usePreviewStore.getState();
-  if (hasPreviewContent(preview)) return;
-  if (state.mode === 'hidden') return;
-  const lowerThird = state.lowerThird;
+export function restorePreviewFromPublishedState(): void {
+  if (hasPreviewContent(usePreviewStore.getState())) return;
+  const envelope = getLatestPublishedEnvelope()?.envelope;
+  const state = envelope?.state ?? null;
+  if (!state || state.mode === 'hidden') return;
+  const key = state.presentationKey ?? null;
   if (state.slide) {
-    const key = state.presentationKey ?? null;
     const deck = resolveDeckForState(state);
     const slides = deck.length > 0 ? deck : [state.slide];
     const index = deck.length > 0 ? Math.max(0, Math.min(state.index ?? 0, slides.length - 1)) : 0;
-    const channelStore = usePreviewChannelStore.getState();
-    const slot = previewSlotForChannel(channel);
-    if (
-      slot !== null &&
-      slot !== channelStore.previewSlot &&
-      !getPreviewPublicationBlockReason(channel)
-    ) {
-      channelStore.setPreviewSlot(slot);
-    }
-    preview.setPreview({
+    usePreviewStore.getState().setPreview({
       slides,
       title: state.sourceTitle || 'Preview',
       feature: state.slide.feature ?? null,
@@ -542,115 +261,115 @@ function restorePreparedPreviewFromChannel(channel: SyncChannel): void {
       presentationKey: key,
       deck: slides,
     });
-    restoredPreviewKeys.add(channel);
     return;
   }
-  if (lowerThird.visible && lowerThird.kind === 'note') {
-    const key = state.presentationKey ?? null;
-    const channelStore = usePreviewChannelStore.getState();
-    const slot = previewSlotForChannel(channel);
-    if (slot !== null && slot !== channelStore.previewSlot) channelStore.setPreviewSlot(slot);
-    preview.setPreview({
-      slides: [
-        {
-          id: `restored-note-${Date.now()}`,
-          layout: 'content',
-          feature: 'notes',
-          title: lowerThird.noteHeading || '',
-          body: lowerThird.noteText || '',
-          references: lowerThird.noteReferences,
-          source: { kind: 'notes', refId: key ?? '', label: lowerThird.noteHeading || '' },
-        },
-      ],
+  const lower = state.lowerThird;
+  if (lower.visible && lower.kind === 'speaker') {
+    usePreviewStore.getState().setSpeakerPreview(
+      {
+        name: lower.name,
+        title: lower.title,
+        description: lower.description,
+        photoMediaId: lower.photoMediaId,
+      },
+      key,
+    );
+    return;
+  }
+  if (lower.visible && lower.kind === 'note') {
+    const noteSlide: Slide = {
+      id: `restored-note-${Date.now()}`,
+      layout: 'content',
+      feature: 'notes',
+      title: lower.noteHeading || '',
+      body: lower.noteText || '',
+      references: lower.noteReferences,
+      source: { kind: 'notes', refId: key ?? '', label: lower.noteHeading || '' },
+    };
+    usePreviewStore.getState().setPreview({
+      slides: [noteSlide],
       title: state.sourceTitle || 'Notes',
       feature: 'notes',
       format: 'lower-third',
       index: 0,
       sourceId: key,
       presentationKey: key,
+      deck: [noteSlide],
     });
-    restoredPreviewKeys.add(channel);
+    return;
+  }
+  if (lower.visible && lower.featureSlide) {
+    usePreviewStore.getState().setPreview({
+      slides: [lower.featureSlide.slide],
+      title: state.sourceTitle || 'Preview',
+      feature: lower.featureSlide.feature,
+      format: 'lower-third',
+      index: 0,
+      sourceId: key,
+      presentationKey: key,
+      deck: [lower.featureSlide.slide],
+    });
+    return;
+  }
+  if (lower.visible && lower.bible) {
+    const slide = lower.bible.slide;
+    usePreviewStore.getState().setPreview({
+      slides: [slide],
+      title: state.sourceTitle || 'Scripture',
+      feature: 'bible',
+      format: 'lower-third',
+      index: 0,
+      sourceId: key,
+      presentationKey: key,
+      deck: [slide],
+    });
   }
 }
 
-/** Clear recovered-preview tracking (tests / teardown). */
-export function resetRecoveredPreviewTracking(): void {
-  restoredPreviewKeys.clear();
-}
+let restorePromise: Promise<void> | null = null;
 
-/** Adopt stored/recovered Live state (including its presentation identity). */
-export function restoreLiveFromState(state: ReturnType<typeof getLatestPublishedState>): void {
-  if (!state || state.mode === 'hidden') return;
-  const live = useLiveStore.getState();
-  if (live.queue.length > 0 && live.presentationKey === (state.presentationKey ?? null)) return;
-  const deck = resolveDeckForState(state);
-  if (deck.length === 0) return;
-  useLiveStore.getState().adoptProgramPresentation({
-    slides: deck,
-    title: state.sourceTitle || 'Presentation',
-    index: state.index ?? 0,
-    presentationKey: state.presentationKey ?? null,
-    mode: state.mode === 'blank' ? 'blank' : 'live',
-    presentationMode: state.presentationMode ?? 'fullscreen',
-  });
-}
-
-function restorePreviewChannelFromState(
-  channel: SyncChannel,
-  state: ReturnType<typeof getLatestPublishedState>,
-): void {
-  if (!state) return;
-  const slot = previewSlotForChannel(channel);
-  if (slot === null) return;
-  // Never republish a stored snapshot to a channel currently displayed in
-  // OBS Program (it is historical content, not a Preview update).
-  if (getPreviewPublicationBlockReason(channel)) return;
-  const channelStore = usePreviewChannelStore.getState();
-  if (channelStore.channels[channel]) return;
-  channelStore.publishToChannel(channel, state);
-}
-
-let recoveryUnsubscribe: (() => void) | null = null;
-
-/** Wire relay recovery into the routing layer (idempotent). */
-export function initPresentationRecovery(relayUrl?: string | null): () => void {
-  recoveryUnsubscribe?.();
-  const unsubscribe = onRecoveredLiveState((channel, state) => {
-    if (channel === 'live') restoreLiveFromState(state);
-    else restorePreviewChannelFromState(channel, state);
-    reconcileProgramPresentation();
-  });
-  // Request fresh channel snapshots whenever the relay (re)connects.
-  const resolvedRelayUrl = relayUrl ?? (useAppStore.getState().data.settings.relayUrl || null);
-  const statusUnsubscribe = getLiveSync('operator', resolvedRelayUrl).onStatus((status) => {
-    if (status === 'connected') {
-      requestRecoverableChannelStates(
-        useAppStore.getState().data.settings.relayUrl || resolvedRelayUrl,
-      );
+/**
+ * Restore audience output, projection mode and internal preview state after a
+ * control-panel reload. Reads the persisted IndexedDB state and asks connected
+ * displays/relay for the latest valid state (never an older replay).
+ */
+export function restoreControlPanelState(): Promise<void> {
+  if (restorePromise) return restorePromise;
+  restorePromise = (async () => {
+    await useAudienceOutputStore.getState().restore();
+    const output = useAudienceOutputStore.getState();
+    restorePreviewFromPublishedState();
+    if (output.projectionActive) {
+      // Re-sync the restored preview with current app settings only when the
+      // restored published content still matches; do not publish stale state
+      // over newer content.
+      const published = getLatestPublishedEnvelope()?.envelope;
+      const preview = usePreviewStore.getState();
+      if (published && hasPreviewContent(preview)) {
+        const state = buildCurrentPreviewState();
+        if (!state) return;
+        const isSameContent =
+          state.presentationKey === (published.state?.presentationKey ?? null) &&
+          state.contentKey === (published.state?.contentKey ?? undefined);
+        if (!isSameContent) return;
+        // Same presentation, possibly updated settings: publish only when
+        // the rendered content actually differs from the persisted snapshot
+        // (transport fields like revision/updatedAt/contentKey are ignored so
+        // a reload never causes a redundant publish or resets delivery status).
+        if (previewStateFingerprint(state) !== previewStateFingerprint(published.state)) {
+          useAudienceOutputStore.getState().updateProjected(state);
+        }
+      }
     }
-  });
-  restorePublishedPresentationState(resolvedRelayUrl);
-  recoveryUnsubscribe = () => {
-    unsubscribe();
-    statusUnsubscribe?.();
-    recoveryUnsubscribe = null;
-  };
-  return recoveryUnsubscribe;
+    // Request latest valid state from any connected display/relay.
+    const client = getLiveSync('operator');
+    client.replayLatestState();
+    client.requestState();
+  })().catch(() => undefined);
+  return restorePromise;
 }
 
-/** Sync routing safety state directly from the OBS store (for non-store callers/tests). */
-export function syncPreviewSafetyFromObs(): void {
-  const obs = useObsStore.getState();
-  updatePreviewSafety({
-    obsStatus: obs.status,
-    programChannel: obs.programOutputChannel,
-    programChannelVerified: obs.programChannelVerified,
-    previewTargetSlot: obs.previewTargetSlot,
-    previewUnavailableSlots: obs.previewUnavailableSlots ?? [],
-  });
-}
-
-/** Current Preview routing block reason for UI diagnostics. */
-export function previewRoutingError(): string | null {
-  return getPresentationRoutingBlockReason();
+/** Reset restore memoization (tests/teardown). */
+export function resetControlPanelRestore(): void {
+  restorePromise = null;
 }

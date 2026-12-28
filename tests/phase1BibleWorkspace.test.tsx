@@ -10,8 +10,8 @@ import { defaultSettings, makeTheme } from '../src/lib/defaults';
 import { snapshotSlidesForLive } from '../src/lib/slides/features';
 import { createSlide } from '../src/lib/slides/generate';
 import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
-import { syncPreviewToChannel } from '../src/lib/live/previewBridge';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
+import { syncPreviewOutput } from '../src/lib/live/previewBridge';
 import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
@@ -226,9 +226,8 @@ describe('Bible workspace UI', () => {
   });
 });
 
-describe('OBS Preview and Live separation', () => {
-  it('publishes to an independent preview channel and never modifies Live', () => {
-    const settings = defaultSettings();
+describe('Internal preview and audience-output separation', () => {
+  it('keeps preview selection internal until Project, then publishes to the single audience output', () => {
     const previewSlides = [
       createSlide('scripture', { reference: 'John 3:16', body: 'For God so loved the world.' }),
     ];
@@ -240,14 +239,12 @@ describe('OBS Preview and Live separation', () => {
       });
     });
     act(() => {
-      useLiveStore
-        .getState()
-        .presentSlides([createSlide('title', { title: 'Live slide' })], 'Live');
+      syncPreviewOutput();
     });
-    const liveBefore = useLiveStore.getState().liveState;
-    const revBefore = liveBefore.revision;
+    // Selecting content updates internal preview only.
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
+    expect(usePreviewStore.getState().slides[0]?.reference).toBe('John 3:16');
 
-    // Publish preview to the independent channel.
     act(() => {
       const preview = usePreviewStore.getState();
       const state = buildPreviewPresentation(
@@ -256,30 +253,22 @@ describe('OBS Preview and Live separation', () => {
         useAppStore.getState().data.media,
         null,
       );
-      usePreviewChannelStore.getState().publish(state);
+      expect(useAudienceOutputStore.getState().project(state)).toBe(true);
     });
-    expect(usePreviewChannelStore.getState().active).toBe(true);
-    expect(usePreviewChannelStore.getState().state.slide?.reference).toBe('John 3:16');
-    // Live is untouched (same revision and content).
-    expect(useLiveStore.getState().liveState.revision).toBe(revBefore);
-    expect(useLiveStore.getState().liveState.slide?.title).toBe('Live slide');
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.reference).toBe('John 3:16');
 
-    // Clearing Preview/channel never clears Live.
+    // Clearing the internal preview never clears the last published audience output.
     act(() => {
       usePreviewStore.getState().clearPreview();
-      usePreviewChannelStore.getState().clear();
+      syncPreviewOutput();
     });
-    expect(usePreviewChannelStore.getState().active).toBe(false);
-    expect(useLiveStore.getState().liveState.slide?.title).toBe('Live slide');
-    expect(useLiveStore.getState().mode).toBe('live');
-    void settings;
+    expect(usePreviewStore.getState().slides).toHaveLength(0);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.reference).toBe('John 3:16');
   });
 
-  it('preview updates and clearing never replace OBS Program (Live)', () => {
+  it('preview updates and clearing never replace the published audience output while projection is off', () => {
     act(() => {
-      useLiveStore
-        .getState()
-        .presentSlides([createSlide('title', { title: 'Old live' })], 'Old live');
       usePreviewStore.getState().setPreview({
         slides: [
           createSlide('scripture', {
@@ -291,23 +280,12 @@ describe('OBS Preview and Live separation', () => {
         feature: 'bible',
       });
     });
-    expect(useLiveStore.getState().liveState.slide?.title).toBe('Old live');
     act(() => {
-      syncPreviewToChannel({ force: true });
+      syncPreviewOutput();
     });
-    // Preview is published on its own channel while Live/Program stays untouched.
-    expect(usePreviewChannelStore.getState().state.slide?.reference).toBe('John 3:16');
-    expect(useLiveStore.getState().queue).toHaveLength(1);
-    expect(useLiveStore.getState().liveState.slide?.title).toBe('Old live');
-    expect(useLiveStore.getState().mode).toBe('live');
-
-    act(() => {
-      usePreviewStore.getState().clearPreview();
-      syncPreviewToChannel();
-    });
-    expect(usePreviewChannelStore.getState().active).toBe(false);
-    expect(useLiveStore.getState().liveState.slide?.title).toBe('Old live');
-    expect(useLiveStore.getState().mode).toBe('live');
+    expect(usePreviewStore.getState().slides[0]?.reference).toBe('John 3:16');
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
+    expect(useLiveStore.getState().queue).toHaveLength(0);
   });
 
   it('renders Bible lower third in Lower Third mode with configurable layout and readable wrapping', () => {

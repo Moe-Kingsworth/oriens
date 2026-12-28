@@ -20,8 +20,9 @@ import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
-import { syncPreviewToChannel } from '../src/lib/live/previewBridge';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
+import { projectSelected } from '../src/lib/live/previewBridge';
+import { syncPreviewOutput } from '../src/lib/live/previewBridge';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Announcement, Hymn, Note, Prayer } from '../src/types';
 
@@ -276,25 +277,34 @@ describe('preview and live separation', () => {
     expect(usePreviewStore.getState().index).toBe(1);
     expect(useLiveStore.getState().queue).toHaveLength(0);
 
-    act(() => {
-      syncPreviewToChannel({ force: true });
-    });
-    const channel = usePreviewChannelStore.getState();
-    expect(channel.active).toBe(true);
-    expect(channel.state.slide?.title).toBe('Second');
-    expect(channel.state.index).toBe(1);
-    expect(channel.state.slide?.featureStyle?.textColor).toBe(
+    // Before Project, the selection remains internal preview only.
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
+    const previewBeforeProject = buildPreviewPresentation(
+      usePreviewStore.getState(),
+      useAppStore.getState().data.settings,
+      useAppStore.getState().data.media,
+      useLiveStore.getState().liveState,
+    );
+    expect(previewBeforeProject.slide?.title).toBe('Second');
+    expect(previewBeforeProject.slide?.featureStyle?.textColor).toBe(
       state.featureStyles.prayers.textColor,
     );
+    act(() => {
+      projectSelected();
+    });
+    const published = useAudienceOutputStore.getState().publishedState!;
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+    expect(published.slide?.title).toBe('Second');
+    expect(published.slide?.featureStyle?.textColor).toBe(state.featureStyles.prayers.textColor);
     // Rendering Preview through the shared Preview channel never touches Live.
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(useLiveStore.getState().mode).toBe('hidden');
     expect(usePreviewStore.getState().slides).toHaveLength(2);
 
-    // Editing settings changes Preview/OBS Preview but never Live.
+    // Editing settings refreshes the projected audience output while projection is active.
     act(() => {
       useAppStore.getState().updateFeatureStyle('prayers', { textColor: '#ff0000' });
-      syncPreviewToChannel({ force: true });
+      syncPreviewOutput();
     });
     expect(useLiveStore.getState().queue).toHaveLength(0);
     const previewState = buildPreviewPresentation(
@@ -304,12 +314,14 @@ describe('preview and live separation', () => {
       useLiveStore.getState().liveState,
     );
     expect(previewState.slide?.featureStyle?.textColor).toBe('#ff0000');
-    expect(usePreviewChannelStore.getState().state.slide?.featureStyle?.textColor).toBe('#ff0000');
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.featureStyle?.textColor).toBe(
+      '#ff0000',
+    );
 
     // Clearing Preview leaves Live untouched; clearing Live leaves Preview untouched.
     act(() => {
       usePreviewStore.getState().clearPreview();
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
     expect(usePreviewStore.getState().slides).toHaveLength(0);
     expect(useLiveStore.getState().queue).toHaveLength(0);
@@ -356,10 +368,7 @@ describe('preview and live separation', () => {
     ).toBe('02');
     expect(container.querySelector('.note-lt-heading')?.textContent).toBe('Trust the Lord');
 
-    act(() => {
-      syncPreviewToChannel({ force: true });
-    });
-    const noteChannel = usePreviewChannelStore.getState().state;
+    const noteChannel = secondState;
     expect(noteChannel.lowerThird.kind).toBe('note');
     expect(noteChannel.lowerThird.noteSlideNumber).toBe('02');
     expect(noteChannel.lowerThird.noteStyle?.fontSize).toBe(settings.featureStyles.notes.fontSize);
@@ -377,12 +386,8 @@ describe('preview and live separation', () => {
     expect(container.querySelector('.slide.feature-notes.show-slide-number')).toBeTruthy();
     expect(container.querySelector('.slide.feature-notes')?.getAttribute('data-n')).toBe('02');
 
-    act(() => {
-      syncPreviewToChannel({ force: true });
-    });
-    const fullChannel = usePreviewChannelStore.getState().state;
-    expect(fullChannel.slide?.feature).toBe('notes');
-    expect(fullChannel.slide?.slideNumber).toBe('02');
+    expect(fullState.slide?.feature).toBe('notes');
+    expect(fullState.slide?.slideNumber).toBe('02');
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(useLiveStore.getState().mode).toBe('hidden');
   });
@@ -503,24 +508,49 @@ describe('production browser workflows', () => {
       expect(usePreviewStore.getState().slides[0]?.title).toBe('Faith pleases God');
     });
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
-    expect(usePreviewChannelStore.getState().state.lowerThird.kind).toBe('note');
-    expect(usePreviewChannelStore.getState().state.lowerThird.noteHeading).toBe(
-      'Faith pleases God',
-    );
+    expect(
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).lowerThird.kind,
+    ).toBe('note');
+    expect(
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).lowerThird.noteHeading,
+    ).toBe('Faith pleases God');
     expect(screen.queryByRole('button', { name: /Send to Live/i })).toBeNull();
 
     fireEvent.keyDown(document.body, { key: 'Enter' });
-    expect(usePreviewChannelStore.getState().state.lowerThird.kind).toBe('note');
-    expect(usePreviewChannelStore.getState().state.lowerThird.noteHeading).toBe(
-      'Faith pleases God',
-    );
+    expect(
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).lowerThird.kind,
+    ).toBe('note');
+    expect(
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).lowerThird.noteHeading,
+    ).toBe('Faith pleases God');
     expect(usePreviewStore.getState().slides).toHaveLength(1);
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
     expect(useLiveStore.getState().queue).toHaveLength(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear preview' }));
     expect(usePreviewStore.getState().slides).toHaveLength(0);
-    expect(usePreviewChannelStore.getState().active).toBe(false);
+    // Clearing the internal preview never clears the published audience output.
+    expect(useAudienceOutputStore.getState().publishedState?.lowerThird.kind).toBe('note');
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);
     expect(screen.queryByRole('button', { name: 'Clear live' })).toBeNull();
     expect(useLiveStore.getState().lowerThird.visible).toBe(false);

@@ -3,7 +3,7 @@ import type { Note } from '../types';
 import { notesToFullscreenSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import { buildImportedRecord, type NotesImportDraft } from '../lib/import/contentImport';
 import {
@@ -57,7 +57,7 @@ export function NotesPage({ initialTab = 'service' }: { initialTab?: NotesTab })
   }, [selected, filtered]);
 
   // Keep the prepared note queue in sync while notes are edited inline.
-  // Updates Live immediately when this Notes queue is on air.
+  // Updates the audience output automatically while projection mode is active.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'notes' || preview.slides.length === 0) return;
@@ -138,7 +138,7 @@ export function NotesPage({ initialTab = 'service' }: { initialTab?: NotesTab })
     <div className="page">
       <PageHeader
         title="Notes"
-        subtitle="Service notes and sermon notes. Selecting an item prepares it in OBS Preview."
+        subtitle="Service notes and sermon notes. Selecting an item prepares it in internal preview."
         actions={
           tab === 'service' ? (
             <>
@@ -372,7 +372,7 @@ export function NotesPage({ initialTab = 'service' }: { initialTab?: NotesTab })
               if (remaining.length > 0) previewNotes([remaining[0]], 0);
               else {
                 preview.clearPreview();
-                syncPreviewToChannel();
+                syncPreviewOutput();
               }
             }
             toast('Note deleted.');

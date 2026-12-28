@@ -27,7 +27,7 @@ import { biblePassageToFeatureSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import {
   initialBibleWorkspaceState,
   useBibleWorkspaceStore,
@@ -303,7 +303,7 @@ export function BiblePage() {
     formatReference(workspace.bookId, workspace.chapter, safeStart, safeEnd);
   const translationLabel = translation ? formatTranslationLabel(translation.meta) : undefined;
 
-  /** Explicitly prepare a resolved passage and send it to OBS Preview only. */
+  /** Explicitly prepare a resolved passage and send it to internal preview only. */
   const publishResolvedSelection = useCallback(
     (
       nextBookId: string,
@@ -815,7 +815,7 @@ export function BiblePage() {
         const preview = usePreviewStore.getState();
         if (preview.feature === 'bible' && preview.slides.length > 0) {
           usePreviewStore.getState().clearPreview();
-          syncPreviewToChannel();
+          syncPreviewOutput();
         }
       }
       return;
@@ -832,7 +832,7 @@ export function BiblePage() {
     if (sameContent) {
       if (preview.index !== pageIndex) {
         usePreviewStore.getState().goTo(pageIndex);
-        syncPreviewToChannel();
+        syncPreviewOutput();
       }
       return;
     }
@@ -939,7 +939,7 @@ export function BiblePage() {
       presentationKey: `bible:manual:${manualTitle.toLowerCase()}`,
       deck: slides,
     });
-    toast('Manual passage prepared in OBS Preview.');
+    toast('Manual passage prepared in the internal preview.');
   };
 
   const handleSaveManualPassage = () => {
@@ -1068,7 +1068,7 @@ export function BiblePage() {
     <div className="page">
       <PageHeader
         title="Bible"
-        subtitle="Type a reference or use the visual picker. The passage is prepared in OBS Preview automatically."
+        subtitle="Type a reference or use the visual picker. The passage is prepared in the internal preview automatically."
         actions={
           <Button icon="settings" onClick={() => setTranslationModalOpen(true)}>
             Translations

@@ -3,7 +3,7 @@ import type { Speaker } from '../types';
 import { importMediaFile } from '../lib/mediaLibrary';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { prepareSpeakerPreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { prepareSpeakerPreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Button,
@@ -41,14 +41,14 @@ export function SpeakersPage() {
     if (!selected && speakers.length > 0) setSelectedId(speakers[0].id);
   }, [selected, speakers]);
 
-  // Editing the selected speaker refreshes the shared Preview (and OBS Preview)
+  // Editing the selected speaker refreshes the shared Preview (and internal preview)
   // when that Pastor Card is the prepared Preview content.
   useEffect(() => {
     if (!selected) return;
     const current = usePreviewStore.getState();
     if (current.speakerCard && current.sourceId === selected.id) {
       usePreviewStore.getState().setSpeakerPreview(selected, selected.id);
-      syncPreviewToChannel();
+      syncPreviewOutput();
     }
   }, [selected]);
 
@@ -91,7 +91,7 @@ export function SpeakersPage() {
   const previewSelected = (speaker: Speaker) => {
     prepareSpeakerPreview(speaker, speaker.id);
     setSelectedId(speaker.id);
-    toast(`Speaker card prepared in OBS Preview: ${speaker.name}`);
+    toast(`Speaker card prepared in the internal preview: ${speaker.name}`);
   };
 
   const selectSpeaker = (speaker: Speaker) => {
@@ -171,7 +171,7 @@ export function SpeakersPage() {
     <div className="page">
       <PageHeader
         title="Speakers"
-        subtitle="Speaker cards and lower thirds. Select a speaker to prepare their card in OBS Preview."
+        subtitle="Speaker cards and lower thirds. Select a speaker to prepare their card in internal preview."
         actions={
           <>
             <Button
@@ -521,7 +521,7 @@ export function SpeakersPage() {
               </Field>
               <p className="tiny dim">
                 Custom layouts are built by combining the element toggles with any layout style.
-                Changes update the prepared Preview and OBS Preview automatically.
+                Changes update the prepared Preview and internal preview automatically.
               </p>
             </div>
           </Card>

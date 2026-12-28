@@ -100,7 +100,7 @@ function PresentationList() {
           <EmptyState
             icon="slides"
             title="No presentations yet"
-            message="Create a presentation to prepare slides for a service, or generate slides directly from any library and publish them to OBS Preview."
+            message="Create a presentation to prepare slides for a service, or generate slides directly from any library and publish them to internal preview."
             action={
               <Button variant="primary" icon="plus" onClick={() => setCreateOpen(true)}>
                 New presentation
@@ -235,7 +235,7 @@ function PresentationEditor({ id }: { id: string }) {
   const presentationTitle = presentation?.title ?? '';
 
   // Editing slides while this presentation is prepared updates its preview
-  // content (and Live immediately when it is the presentation on air).
+  // content (and the audience output automatically while projection mode is active).
   useEffect(() => {
     if (!presentationId || slides.length === 0) return;
     const preview = usePreviewStore.getState();
@@ -407,14 +407,16 @@ function PresentationEditor({ id }: { id: string }) {
       presentationKey: key,
       deck: slides,
     });
-    toast(`Prepared in Preview: ${presentation.title}. Published to OBS Preview.`);
+    toast(
+      `Prepared in internal preview: ${presentation.title}. Press Project to publish to the audience output.`,
+    );
   };
 
   return (
     <div className="page">
       <PageHeader
         title="Edit presentation"
-        subtitle="Select a slide to edit it. Drag slides or use the arrows to reorder. Preview prepares slides in OBS Preview."
+        subtitle="Select a slide to edit it. Drag slides or use the arrows to reorder. Preview prepares slides in internal preview."
         actions={
           <>
             <Button icon="chevronLeft" onClick={() => navigate('/presentations')}>

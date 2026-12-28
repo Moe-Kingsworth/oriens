@@ -9,17 +9,15 @@ import { makeTheme } from '../src/lib/defaults';
 import { makeFeatureStyle } from '../src/lib/features';
 import { announcementToFeatureSlides, choirLyricsToSlides } from '../src/lib/slides/features';
 import { createSlide } from '../src/lib/slides/generate';
-import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { usePreviewStore } from '../src/store/previewStore';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import { useLiveStore } from '../src/store/liveStore';
-import { useObsStore } from '../src/store/obsStore';
 import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import {
-  ensureSafePreviewSlot,
-  isPresentationOnAir,
   prepareContent,
-  reconcileProgramPresentation,
+  projectSelected,
+  stopProjection,
 } from '../src/lib/live/presentationRouting';
 import { buildUrgentAnnouncementSlide } from '../src/lib/live/urgentAnnouncement';
 import { resetAppStore, resetLiveStore } from './helpers';
@@ -45,20 +43,6 @@ beforeEach(async () => {
   window.location.hash = '#/';
   await resetAppStore();
   resetLiveStore();
-  useObsStore.setState({
-    status: 'disconnected',
-    error: null,
-    sceneName: null,
-    obsVersion: null,
-    studioModeEnabled: null,
-    previewSceneName: null,
-    previewSourceReady: false,
-    programOutputChannel: null,
-    previewChannels: [],
-    previewTargetSlot: 0,
-    previewUnavailableSlots: [],
-    lastMessage: null,
-  });
   useAppStore.getState().updateSettings({ quickActionsOpen: true });
   document.documentElement.dataset.uiTheme = 'dark';
 });
@@ -101,10 +85,9 @@ describe('Phase 3 navigation', () => {
 
   it('keeps Home useful without reproducing navigation or a duplicate internal Preview', () => {
     window.location.hash = '#/';
-    const { container } = render(<App />);
-    expect(container.querySelector('.live-frame')).toBeNull();
-    expect(screen.getByText(/On screen · OBS Program/i)).toBeInTheDocument();
-    expect(screen.getByText(/Prepared · OBS Preview/i)).toBeInTheDocument();
+    render(<App />);
+    expect(screen.getByText(/Audience output · single persistent output/i)).toBeInTheDocument();
+    expect(screen.getByText(/Internal preview · control panel only/i)).toBeInTheDocument();
   });
 });
 
@@ -264,131 +247,62 @@ describe('Phase 3 Urgent Announcement lower third', () => {
   });
 });
 
-describe('Phase 3 Preview and Program routing', () => {
-  it('updates Live when selecting another item in the presentation already on air, otherwise Preview only', () => {
-    const bibleKey = 'bible:john:3-3';
-    const first = [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })];
-    const second = [createSlide('scripture', { reference: 'John 3:17', body: 'Verse 17' })];
-    act(() => {
-      useLiveStore.getState().presentSlides(first, 'John 3:16', 0, null, 'fullscreen', bibleKey);
-    });
-    expect(isPresentationOnAir(bibleKey)).toBe(true);
-
-    // Same presentation: update Live immediately (no transition).
+describe('Phase 3 internal preview and audience output routing', () => {
+  it('selecting content before Project updates only the internal preview', () => {
     act(() => {
       prepareContent({
-        slides: second,
-        title: 'John 3:17',
+        slides: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
+        title: 'John 3:16',
         feature: 'bible',
         format: 'fullscreen',
         index: 0,
-        sourceId: bibleKey,
-        presentationKey: bibleKey,
-        deck: second,
+        sourceId: 'bible:john:3-16',
+        presentationKey: 'bible:john:3-16',
+        deck: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
       });
     });
-    expect(useLiveStore.getState().sourceTitle).toBe('John 3:17');
-    expect(useLiveStore.getState().liveState.slide?.reference).toBe('John 3:17');
+    expect(usePreviewStore.getState().title).toBe('John 3:16');
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(false);
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
+    expect(useLiveStore.getState().queue).toHaveLength(0);
+  });
 
-    // Different presentation: update Preview only; Program untouched.
-    const hymnKey = 'hymn:h1';
-    const hymnSlides = [createSlide('hymn', { title: 'Amazing Grace', body: 'Line' })];
+  it('Project publishes the selection and activates projection; later selections update the same output', () => {
     act(() => {
       prepareContent({
-        slides: hymnSlides,
+        slides: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
+        title: 'John 3:16',
+        feature: 'bible',
+        format: 'fullscreen',
+        index: 0,
+        sourceId: 'bible:john:3-16',
+        presentationKey: 'bible:john:3-16',
+        deck: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
+      });
+    });
+    act(() => {
+      expect(projectSelected()).toBe(true);
+    });
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.reference).toBe('John 3:16');
+
+    act(() => {
+      prepareContent({
+        slides: [createSlide('hymn', { title: 'Amazing Grace', body: 'Line' })],
         title: 'Amazing Grace',
         feature: 'hymns',
         format: 'fullscreen',
         index: 0,
-        sourceId: hymnKey,
-        presentationKey: hymnKey,
-        deck: hymnSlides,
+        sourceId: 'hymn:h1',
+        presentationKey: 'hymn:h1',
+        deck: [createSlide('hymn', { title: 'Amazing Grace', body: 'Line' })],
       });
     });
-    expect(useLiveStore.getState().sourceTitle).toBe('John 3:17');
-    expect(useLiveStore.getState().liveState.slide?.reference).toBe('John 3:17');
-    expect(usePreviewChannelStore.getState().state.sourceTitle).toBe('Amazing Grace');
-  });
+    expect(useAudienceOutputStore.getState().publishedState?.sourceTitle).toBe('Amazing Grace');
 
-  it('fail-safe: unknown presentation identity only updates Preview', () => {
-    act(() => {
-      useLiveStore
-        .getState()
-        .presentSlides(
-          [createSlide('title', { title: 'Live' })],
-          'Live',
-          0,
-          null,
-          'fullscreen',
-          'bible:john:3-3',
-        );
-    });
-    act(() => {
-      prepareContent({
-        slides: [createSlide('title', { title: 'Unknown' })],
-        title: 'Unknown',
-        feature: null,
-        format: 'fullscreen',
-        presentationKey: null,
-      });
-    });
-    expect(useLiveStore.getState().sourceTitle).toBe('Live');
-    expect(usePreviewStore.getState().title).toBe('Unknown');
-  });
-
-  it('moves Preview writes to a new slot when the active Preview source is promoted to OBS Program', () => {
-    // OBS Program scene currently displays the first Preview source (`preview`).
-    act(() => {
-      useObsStore.setState({ programOutputChannel: 'preview', previewChannels: ['preview'] });
-    });
-    const moved = ensureSafePreviewSlot();
-    expect(moved).toBe(true);
-    expect(usePreviewChannelStore.getState().previewSlot).toBe(2);
-    // Preparing new content publishes on preview:2, not the Program source channel.
-    act(() => {
-      prepareContent({
-        slides: [createSlide('title', { title: 'New Preview' })],
-        title: 'New Preview',
-        feature: 'prayers',
-        format: 'fullscreen',
-        presentationKey: 'prayer:p1',
-      });
-    });
-    expect(usePreviewChannelStore.getState().channels['preview:2']?.sourceTitle).toBe(
-      'New Preview',
-    );
-  });
-
-  it('adopts the on-air Preview source identity after an external OBS Studio Mode transition', () => {
-    const key = 'choir:c1';
-    const slides = [createSlide('content', { title: 'Choir line', feature: 'choir' })];
-    act(() => {
-      usePreviewStore.getState().setPreview({
-        slides,
-        title: 'Choir',
-        feature: 'choir',
-        presentationKey: key,
-        sourceId: key,
-        deck: slides,
-      });
-      const state = buildPreviewPresentation(
-        usePreviewStore.getState(),
-        useAppStore.getState().data.settings,
-        [],
-        null,
-      );
-      usePreviewChannelStore.getState().publish(state);
-      // OBS Studio transitioned the preview source into Program (OBS connected
-      // and the read-only Program channel inspection is verified).
-      useObsStore.setState({
-        status: 'connected',
-        studioModeEnabled: true,
-        programOutputChannel: 'preview',
-        programChannelVerified: true,
-      });
-      reconcileProgramPresentation();
-    });
-    expect(useLiveStore.getState().presentationKey).toBe(key);
-    expect(isPresentationOnAir(key)).toBe(true);
+    // Stopping projection preserves the last published output.
+    act(() => stopProjection());
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(false);
+    expect(useAudienceOutputStore.getState().publishedState?.sourceTitle).toBe('Amazing Grace');
   });
 });

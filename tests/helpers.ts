@@ -3,14 +3,18 @@ import { MemoryRepository, setRepository } from '../src/lib/storage/repository';
 import { useAppStore } from '../src/store/appStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { usePreviewStore } from '../src/store/previewStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
 import {
   initialBibleWorkspaceState,
   useBibleWorkspaceStore,
 } from '../src/store/bibleWorkspaceStore';
 import { resetLiveSyncClients } from '../src/lib/live/sync';
-import { clearProgramChannels } from '../src/lib/live/programChannels';
-import { resetRecoveredPreviewTracking } from '../src/lib/live/presentationRouting';
+import { useAudienceOutputStore, resetAudienceOutputStore } from '../src/store/audienceOutputStore';
+import { clearPresentationDecks } from '../src/lib/live/presentationDecks';
+import {
+  resetPersistedAudienceOutput,
+  resetOutputDbHandleForTests,
+} from '../src/lib/live/outputState';
+import { resetControlPanelRestore } from '../src/lib/live/presentationRouting';
 
 export async function resetAppStore(repo = new MemoryRepository()): Promise<MemoryRepository> {
   setRepository(repo);
@@ -42,13 +46,7 @@ export function resetLiveStore(): void {
     sourceId: null,
     contentKey: '',
   });
-  usePreviewChannelStore.setState({
-    mode: 'hidden',
-    state: usePreviewChannelStore.getState().state,
-    active: false,
-    previewSlot: 1,
-    channels: {},
-  });
+  resetAudienceOutputStore();
   useBibleWorkspaceStore.setState({ ...initialBibleWorkspaceState });
   // Clear live/preview channel snapshots and persisted decks so tests do not
   // leak recovery state into each other. Tests that exercise recovery seed
@@ -56,18 +54,18 @@ export function resetLiveStore(): void {
   try {
     localStorage.removeItem('oriens-live-state');
     localStorage.removeItem('shiloh-live-state');
-    localStorage.removeItem('oriens-preview-state');
-    localStorage.removeItem('oriens-presentation-decks');
+    localStorage.removeItem('oriens-output');
     for (let i = localStorage.length - 1; i >= 0; i -= 1) {
       const key = localStorage.key(i);
-      if (key && key.startsWith('oriens-preview:') && key.endsWith('-state')) {
-        localStorage.removeItem(key);
-      }
+      if (key && key.startsWith('oriens-control-seq:')) localStorage.removeItem(key);
     }
   } catch {
     /* ignore */
   }
+  clearPresentationDecks();
   resetLiveSyncClients();
-  clearProgramChannels();
-  resetRecoveredPreviewTracking();
+  void resetPersistedAudienceOutput();
+  resetOutputDbHandleForTests();
+  resetControlPanelRestore();
+  void useAudienceOutputStore.getState();
 }

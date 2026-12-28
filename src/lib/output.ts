@@ -6,33 +6,21 @@ import { isValidRelayUrl } from './live/relayUrl';
  * it is passed as a hash query parameter so the output connects to the same
  * relay. Example: https://example.vercel.app/#/output?relay=ws%3A%2F%2F127.0.0.1%3A4173
  */
-export function getOutputUrl(relayUrl?: string | null, view?: 'preview'): string {
+export function getOutputUrl(relayUrl?: string | null): string {
   if (typeof window === 'undefined') return '';
   const { origin, pathname } = window.location;
   const base = `${origin}${pathname}#/output`;
-  const params: string[] = [];
-  if (view === 'preview') params.push('view=preview');
   const relay = relayUrl?.trim();
-  if (relay && isValidRelayUrl(relay)) params.push(`relay=${encodeURIComponent(relay)}`);
-  return params.length > 0 ? `${base}?${params.join('&')}` : base;
-}
-
-/** URL for the independent OBS Preview output (renders the preview channel). */
-export function getPreviewOutputUrl(relayUrl?: string | null): string {
-  return getOutputUrl(relayUrl, 'preview');
-}
-
-/** URL for an additional OBS Preview slot (slot 1 is the standard preview URL). */
-export function getPreviewOutputUrlForSlot(relayUrl?: string | null, slot = 1): string {
-  if (slot <= 1) return getPreviewOutputUrl(relayUrl);
-  const base = getPreviewOutputUrl(relayUrl);
-  const channel = `preview:${Math.floor(slot)}`;
-  if (base.includes('#')) {
-    const [beforeHash, hash] = base.split('#');
-    const separator = hash.includes('?') ? '&' : '?';
-    return `${beforeHash}#${hash}${separator}channel=${encodeURIComponent(channel)}`;
+  if (relay && isValidRelayUrl(relay)) {
+    return `${base}?relay=${encodeURIComponent(relay)}`;
   }
   return base;
+}
+
+/** URL of the ORIENS control panel (operator interface). */
+export function getControlPanelUrl(): string {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}${window.location.pathname}`;
 }
 
 /**

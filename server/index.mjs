@@ -79,7 +79,13 @@ function serveStatic(req, res) {
   res.statusCode = 200;
   res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (ext === '.html') res.setHeader('Cache-Control', 'no-cache');
+  if (
+    ext === '.html' ||
+    pathname === '/sw.js' ||
+    pathname === '/sw-assets.json' ||
+    pathname === '/offline.html'
+  )
+    res.setHeader('Cache-Control', 'no-cache');
   if (req.method === 'HEAD') {
     res.end();
     return;

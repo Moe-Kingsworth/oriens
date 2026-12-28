@@ -1,33 +1,164 @@
 import { WebSocketServer } from 'ws';
 
 /**
- * ORIENS live relay.
+ * ORIENS audience-output relay.
  *
- * A tiny, dependency-light WebSocket relay that forwards the current live
- * presentation state from the operator to audience outputs (including an OBS
- * Browser Source). It also caches media blobs pushed by the operator for the
- * current session so that an OBS Browser Source (which has its own browser
- * storage) can display images, backgrounds and speaker photos.
+ * A tiny, dependency-light WebSocket relay that connects the ORIENS control
+ * panel to its persistent audience output (including OBS Browser Sources)
+ * and bridges contexts that cannot share BroadcastChannel. It also caches
+ * media blobs pushed by the operator so an OBS Browser Source (separate
+ * browser storage) can render images, backgrounds and speaker photos.
  *
- * Protocol (JSON):
- *   operator -> server : { type: 'state', channel?, state }  publish state (live or preview)
- *   server -> outputs  : { type: 'state', channel, state }
- *   output -> server   : { type: 'request-state', channel? }
- *   server -> client   : { type: 'state', channel, state }   on connect if available
+ * Protocol (JSON envelopes):
+ *   { op, session, seq, ts, messageId, state?, replyTo?, displayId?, role? }
  *
- * Channels:
- *   'live'    (default) — broadcast output, exactly one latest state.
- *   'preview' — independent OBS Preview channel; never affects live.
+ * Operations:
+ *   PROJECT / UPDATE  publish or update the single persistent audience output
+ *   CLEAR             explicit audience output clear
+ *   STATE_SYNC        latest valid audience state (preserves original identity)
+ *   DISPLAY_HELLO     audience display announces itself -> relay replies STATE_SYNC
+ *   DELIVERY_ACK      audience display acknowledges an output message; forwarded
+ *                     to operators with the ack details
+ *   PREVIEW_UPDATE / PREVIEW_CLEAR  internal control-panel preview only; never
+ *                     stored or forwarded to other clients
+ *
+ * Ordering: the relay tracks the latest valid output envelope by session/seq/ts
+ * and rejects duplicate or stale frames so a reconnecting or delayed message
+ * can never overwrite newer content. It is purely in-memory; durable state is
+ * persisted by the control panel in IndexedDB.
  */
 export function attachLiveRelay(httpServer, options = {}) {
   const wss = new WebSocketServer({ noServer: true });
   const maxMediaBytes = options.maxMediaBytes ?? 512 * 1024 * 1024;
   const maxFileBytes = options.maxFileBytes ?? 150 * 1024 * 1024;
-  /** Independent latest state per channel ('live' | 'preview'). */
-  const latestStates = new Map();
+
+  const OUTPUT_OPS = new Set(['PROJECT', 'UPDATE', 'CLEAR']);
+  const ALL_OPS = new Set([
+    'PREVIEW_UPDATE',
+    'PREVIEW_CLEAR',
+    'PROJECT',
+    'UPDATE',
+    'CLEAR',
+    'DISPLAY_HELLO',
+    'STATE_SYNC',
+    'DELIVERY_ACK',
+  ]);
+
+  /** Latest valid audience output envelope: { session, seq, ts, messageId, state, cleared }. */
+  const latestOutput = { current: null };
   let mediaBytes = 0;
   /** @type {Map<string, { data: import('node:buffer').Buffer, contentType: string }>} */
   const media = new Map();
+
+  function normalizeEnvelope(raw) {
+    let msg;
+    try {
+      const text =
+        typeof raw === 'string'
+          ? raw
+          : raw && typeof raw.toString === 'function'
+            ? raw.toString('utf8')
+            : String(raw);
+      msg = JSON.parse(text);
+    } catch {
+      return null;
+    }
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)) return null;
+    if (typeof msg.op !== 'string' || !ALL_OPS.has(msg.op)) return null;
+    if (typeof msg.session !== 'string' || msg.session.length === 0) return null;
+    if (typeof msg.seq !== 'number' || !Number.isInteger(msg.seq) || msg.seq < 0) return null;
+    if (typeof msg.ts !== 'number' || !Number.isFinite(msg.ts)) return null;
+    const env = { op: msg.op, session: msg.session, seq: msg.seq, ts: msg.ts };
+    if (typeof msg.messageId === 'string') env.messageId = msg.messageId;
+    else env.messageId = `${env.session}:${env.seq}`;
+    if (typeof msg.replyTo === 'string') env.replyTo = msg.replyTo;
+    if (typeof msg.displayId === 'string') env.displayId = msg.displayId;
+    if (msg.op === 'PROJECT' || msg.op === 'UPDATE') {
+      if (!msg.state || typeof msg.state !== 'object') return null;
+      env.state = msg.state;
+    } else if (msg.op === 'CLEAR') {
+      env.state = null;
+    } else if (msg.op === 'STATE_SYNC') {
+      env.state = msg.state && typeof msg.state === 'object' ? msg.state : null;
+    } else if (msg.op === 'DELIVERY_ACK') {
+      if (typeof msg.replyTo !== 'string' && typeof msg.messageId !== 'string') return null;
+      env.replyTo = msg.replyTo || msg.messageId;
+    } else if (msg.op === 'DISPLAY_HELLO') {
+      env.state = undefined;
+    } else if (msg.op === 'PREVIEW_UPDATE' || msg.op === 'PREVIEW_CLEAR') {
+      env.state = undefined;
+    }
+    return env;
+  }
+
+  function isNewer(env, current) {
+    if (!current) return true;
+    if (env.session === current.session) {
+      if (env.seq < current.seq || env.ts < current.ts) return false;
+      return env.seq > current.seq;
+    }
+    return env.ts >= current.ts;
+  }
+
+  function outputEnvelopeForForward(env) {
+    if (env.op === 'STATE_SYNC') {
+      return {
+        op: 'STATE_SYNC',
+        session: env.session,
+        seq: env.seq,
+        ts: env.ts,
+        messageId: env.messageId,
+        state: env.state ?? null,
+        role: 'relay',
+      };
+    }
+    return { ...env, role: 'relay' };
+  }
+
+  function broadcastToOutputs(env) {
+    const payload = JSON.stringify(env);
+    for (const client of wss.clients) {
+      if (client !== null && client.readyState === 1 && client.role === 'output') {
+        try {
+          client.send(payload);
+        } catch {
+          /* ignore closed socket */
+        }
+      }
+    }
+  }
+
+  function broadcastAck(env) {
+    const payload = JSON.stringify(env);
+    for (const client of wss.clients) {
+      if (client !== null && client.readyState === 1 && client.role === 'operator') {
+        try {
+          client.send(payload);
+        } catch {
+          /* ignore closed socket */
+        }
+      }
+    }
+  }
+
+  function sendStateSync(ws) {
+    const current = latestOutput.current;
+    if (!current) return;
+    const envelope = {
+      op: 'STATE_SYNC',
+      session: current.session,
+      seq: current.seq,
+      ts: current.ts,
+      messageId: current.messageId,
+      state: current.cleared ? null : current.state,
+      role: 'relay',
+    };
+    try {
+      ws.send(JSON.stringify(envelope));
+    } catch {
+      /* ignore */
+    }
+  }
 
   const handleUpgrade = (req, socket, head) => {
     let pathname = '';
@@ -53,51 +184,103 @@ export function attachLiveRelay(httpServer, options = {}) {
     }
     ws.isAlive = true;
     ws.role = role;
-    let channel = 'live';
-    try {
-      const url = new URL(req.url ?? '/', 'http://localhost');
-      const requested = url.searchParams.get('channel') || 'live';
-      channel = /^(live|preview(?::\d+)?)$/.test(requested) ? requested : 'live';
-    } catch {
-      /* default channel */
-    }
-    ws.channel = channel;
     ws.on('pong', () => {
       ws.isAlive = true;
     });
-    const initial = latestStates.get(channel);
-    if (initial) {
-      ws.send(JSON.stringify({ type: 'state', channel, state: initial }));
+    // Late-connecting audience displays immediately receive the latest valid
+    // audience state (if one has been published). Control panels reconcile via
+    // their own IndexedDB persisted state and DISPLAY_HELLO/STATE_SYNC exchange.
+    if (role === 'output' && latestOutput.current) {
+      sendStateSync(ws);
     }
     ws.on('message', (raw) => {
-      let msg;
-      try {
-        msg = JSON.parse(String(raw));
-      } catch {
+      const env = normalizeEnvelope(raw);
+      if (!env) return;
+      if (env.op === 'PREVIEW_UPDATE' || env.op === 'PREVIEW_CLEAR') {
+        // Internal preview never leaves the control panel context.
         return;
       }
-      const rawChannel = msg && typeof msg.channel === 'string' ? msg.channel : 'live';
-      const msgChannel = /^(live|preview(?::\d+)?)$/.test(rawChannel) ? rawChannel : 'live';
-      if (msg && msg.type === 'state' && msg.state && typeof msg.state === 'object') {
-        latestStates.set(msgChannel, msg.state);
-        const payload = JSON.stringify({ type: 'state', channel: msgChannel, state: msg.state });
+      if (env.op === 'DISPLAY_HELLO') {
+        // An audience display announced itself; replay latest valid state and
+        // let connected control panels respond with their persisted state
+        // (covers a relay restart that lost its in-memory latest snapshot).
+        if (ws.role === 'output') sendStateSync(ws);
+        const hello = { ...env, role: 'relay' };
+        const payload = JSON.stringify(hello);
         for (const client of wss.clients) {
-          if (
-            client !== ws &&
-            client.readyState === 1 &&
-            client.role === 'output' &&
-            (client.channel || 'live') === msgChannel
-          ) {
-            client.send(payload);
+          if (client !== ws && client.readyState === 1 && client.role === 'operator') {
+            try {
+              client.send(payload);
+            } catch {
+              /* ignore */
+            }
           }
         }
+        return;
+      }
+      if (env.op === 'STATE_SYNC') {
+        // A control panel replaying its persisted latest audience state to a
+        // display (e.g. after relay restart). Accept only when it is not older
+        // than the relay's latest published envelope, then forward to outputs.
+        if (ws.role !== 'operator' || !Object.prototype.hasOwnProperty.call(env, 'state')) {
+          return;
+        }
+        const incoming = {
+          session: env.session,
+          seq: env.seq,
+          ts: env.ts,
+          messageId: env.messageId,
+          state: env.state ?? null,
+          cleared: env.state === null,
+          op: 'STATE_SYNC',
+        };
+        const current = latestOutput.current;
+        const sameMessage =
+          current !== null &&
+          current.session === incoming.session &&
+          current.seq === incoming.seq &&
+          current.ts === incoming.ts &&
+          current.messageId === incoming.messageId;
+        if (sameMessage) {
+          // A control panel replaying its persisted latest state (e.g. after
+          // reload) asks displays to re-confirm receipt. Forward as STATE_SYNC
+          // so displays acknowledge; ordering on displays rejects duplicate
+          // content, and this never replaces newer content.
+          broadcastToOutputs(outputEnvelopeForForward(env));
+          return;
+        }
+        if (!isNewer(incoming, current)) return;
+        latestOutput.current = incoming;
+        broadcastToOutputs(outputEnvelopeForForward(env));
+        return;
+      }
+      if (env.op === 'DELIVERY_ACK') {
+        // Forward acknowledgement only to operators (for delivery status).
+        const ack = { ...env, role: 'relay' };
+        if (ws.role === 'operator') {
+          // Operator directly sent an ack (unusual): broadcast to other operators.
+          broadcastAck(ack);
+        } else {
+          broadcastAck(ack);
+        }
+        return;
+      }
+      if (OUTPUT_OPS.has(env.op)) {
+        // Only the control panel publishes audience output.
+        if (ws.role !== 'operator') return;
+        if (!isNewer(env, latestOutput.current)) return;
+        latestOutput.current = {
+          session: env.session,
+          seq: env.seq,
+          ts: env.ts,
+          messageId: env.messageId,
+          state: env.op === 'CLEAR' ? null : env.state,
+          cleared: env.op === 'CLEAR',
+          op: env.op,
+        };
         ws.role = 'operator';
-        ws.channel = msgChannel;
-      } else if (msg && msg.type === 'request-state') {
-        const rawRequested = typeof msg.channel === 'string' ? msg.channel : 'live';
-        const requested = /^(live|preview(?::\d+)?)$/.test(rawRequested) ? rawRequested : 'live';
-        const state = latestStates.get(requested);
-        if (state) ws.send(JSON.stringify({ type: 'state', channel: requested, state }));
+        broadcastToOutputs(outputEnvelopeForForward(env));
+        return;
       }
     });
   });

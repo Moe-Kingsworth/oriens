@@ -5,7 +5,7 @@ import { buildImportedRecord, type PrayerImportDraft } from '../lib/import/conte
 import { ImportDialog } from '../components/import/ImportDialog';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -208,7 +208,7 @@ export function PrayerPage() {
         previewPrayerParts(remaining[0], 0);
       } else {
         preview.clearPreview();
-        syncPreviewToChannel();
+        syncPreviewOutput();
       }
     }
     toast('Prayer deleted.');
@@ -290,7 +290,7 @@ export function PrayerPage() {
     <div className="page">
       <PageHeader
         title="Prayers"
-        subtitle="Select a prayer to prepare it in OBS Preview. Use ← → to move through parts."
+        subtitle="Select a prayer to prepare it in the internal preview. Use ← → to move through parts."
         actions={
           <>
             <Button icon="upload" onClick={() => setImportOpen(true)}>

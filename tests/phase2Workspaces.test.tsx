@@ -10,11 +10,11 @@ import {
   prayerToFeatureSlides,
 } from '../src/lib/slides/features';
 import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { useObsStore } from '../src/store/obsStore';
 import { useAppStore } from '../src/store/appStore';
-import { syncPreviewToChannel } from '../src/lib/live/previewBridge';
+import { syncPreviewOutput } from '../src/lib/live/previewBridge';
 import { defaultNoteSectionStyles, makeFeatureStyle } from '../src/lib/features';
 import { createSlide } from '../src/lib/slides/generate';
 import { resetAppStore, resetLiveStore } from './helpers';
@@ -66,7 +66,8 @@ beforeEach(async () => {
     obsVersion: null,
     studioModeEnabled: null,
     previewSceneName: null,
-    previewSourceReady: false,
+    outputSourceFound: false,
+    outputSourceNames: [],
     lastMessage: null,
   });
   document.documentElement.dataset.uiTheme = 'dark';
@@ -161,12 +162,15 @@ describe('Phase 2 Notes workspace', () => {
       ]);
     });
     expect(usePreviewStore.getState().feature).toBe('notes');
-    expect(usePreviewChannelStore.getState().active).toBe(true);
-    expect(usePreviewChannelStore.getState().state.lowerThird.kind).toBe('note');
-    expect(usePreviewChannelStore.getState().state.lowerThird.noteReferences).toEqual([
-      'Ephesians 2:8',
-      'Romans 5:20',
-    ]);
+    const previewState = buildPreviewPresentation(
+      usePreviewStore.getState(),
+      useAppStore.getState().data.settings,
+      [],
+      null,
+    );
+    expect(previewState.lowerThird.kind).toBe('note');
+    expect(previewState.lowerThird.noteReferences).toEqual(['Ephesians 2:8', 'Romans 5:20']);
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
     expectProgramUnchanged(program);
 
     // Consolidated Sermons functionality is available inside Notes and keeps records.
@@ -222,10 +226,12 @@ describe('Phase 2 Prayers workspace', () => {
     // Operator navigates parts; every change updates OBS Preview only.
     act(() => {
       usePreviewStore.getState().next();
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
     expect(usePreviewStore.getState().index).toBe(1);
-    expect(usePreviewChannelStore.getState().state.slide?.part).toEqual({ index: 2, total: 4 });
+    expect(
+      buildPreviewPresentation(usePreviewStore.getState(), settings, [], null).slide?.part,
+    ).toEqual({ index: 2, total: 4 });
     const nextState = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
     const second = render(<PresentationStage state={nextState} variant="preview" />);
     expect(second.container.querySelector('.part-indicator')?.textContent).toBe('2/4');
@@ -251,7 +257,7 @@ describe('Phase 2 Prayers workspace', () => {
     });
     expect(useAppStore.getState().data.prayers[0].title).toBe('Covenant Prayer updated');
     expect(useAppStore.getState().data.prayers).toHaveLength(1);
-    expect(usePreviewChannelStore.getState().state.sourceTitle).toBe('Prayer Points');
+
     expectProgramUnchanged(program);
   });
 });
@@ -291,17 +297,16 @@ describe('Phase 2 Announcements workspace', () => {
         feature: 'announcements',
         format: 'fullscreen',
       });
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
-    const channelState = usePreviewChannelStore.getState().state;
-    expect(channelState.ticker.enabled).toBe(true);
-    expect(channelState.ticker.text).toContain('Thanksgiving service Sunday at 8 AM and 10 AM');
     const state = buildPreviewPresentation(
       usePreviewStore.getState(),
       { ...settings, ticker: { enabled: true, text: '', includeUrgent: true } },
       [],
       null,
     );
+    expect(state.ticker.enabled).toBe(true);
+    expect(state.ticker.text).toContain('Thanksgiving service Sunday at 8 AM and 10 AM');
     const { container } = render(<PresentationStage state={state} variant="preview" />);
     expect(container.querySelector('.part-indicator')?.textContent).toBe('1/3');
     expect(container.querySelector('.ticker-item')?.textContent).toContain(
@@ -345,7 +350,14 @@ describe('Phase 2 Announcements workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /Urgent scrolling preview/i }));
     expect(usePreviewStore.getState().title).toBe('Urgent Announcements');
     expect(usePreviewStore.getState().slides[0]?.body).toContain('Updated urgent scroll');
-    expect(usePreviewChannelStore.getState().state.slide?.body).toContain('Updated urgent scroll');
+    expect(
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).slide?.body,
+    ).toContain('Updated urgent scroll');
     expectProgramUnchanged(program);
   });
 });
@@ -381,8 +393,6 @@ describe('Phase 2 Hymns/Songs workspace', () => {
       expect(usePreviewStore.getState().slides.some((s) => s.footer === 'Verse 1')).toBe(true);
     });
     expect(usePreviewStore.getState().feature).toBe('hymns');
-    expect(usePreviewChannelStore.getState().active).toBe(true);
-
     const settings = useAppStore.getState().data.settings;
     const state = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
     const { container } = render(<PresentationStage state={state} variant="preview" />);
@@ -392,10 +402,14 @@ describe('Phase 2 Hymns/Songs workspace', () => {
 
     act(() => {
       usePreviewStore.getState().goTo(2);
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
-    expect(usePreviewChannelStore.getState().state.slide?.footer).toBe('Chorus');
-    expect(usePreviewChannelStore.getState().state.slide?.part).toEqual({ index: 3, total: 5 });
+    expect(
+      buildPreviewPresentation(usePreviewStore.getState(), settings, [], null).slide?.footer,
+    ).toBe('Chorus');
+    expect(
+      buildPreviewPresentation(usePreviewStore.getState(), settings, [], null).slide?.part,
+    ).toEqual({ index: 3, total: 5 });
     const chorusState = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
     const chorus = render(<PresentationStage state={chorusState} variant="preview" />);
     expect(chorus.container.querySelector('.part-indicator')?.textContent).toBe('3/5');
@@ -447,7 +461,14 @@ describe('Phase 2 Choir Lyrics workspace', () => {
       expect(usePreviewStore.getState().slides[0]?.body).toBe('Line one');
     });
     expect(usePreviewStore.getState().feature).toBe('choir');
-    expect(usePreviewChannelStore.getState().state.slide?.body).toBe('Line one');
+    expect(
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).slide?.body,
+    ).toBe('Line one');
 
     const settings = useAppStore.getState().data.settings;
     const firstState = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
@@ -467,7 +488,9 @@ describe('Phase 2 Choir Lyrics workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Next line' }));
     expect(usePreviewStore.getState().index).toBe(1);
-    expect(usePreviewChannelStore.getState().state.slide?.body).toBe('Line two');
+    expect(
+      buildPreviewPresentation(usePreviewStore.getState(), settings, [], null).slide?.body,
+    ).toBe('Line two');
     const secondState = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
     rerender(<PresentationStage state={secondState} variant="preview" />);
     expect(container.querySelector('.ref-choir-line')?.textContent).toBe('Line two');
@@ -475,13 +498,22 @@ describe('Phase 2 Choir Lyrics workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous line' }));
     expect(usePreviewStore.getState().index).toBe(0);
-    expect(usePreviewChannelStore.getState().state.slide?.body).toBe('Line one');
+    expect(
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).slide?.body,
+    ).toBe('Line one');
 
     // Selecting a specific line is supported.
     fireEvent.click(screen.getByRole('button', { name: 'Next line' }));
     fireEvent.click(screen.getByRole('button', { name: 'Next line' }));
     expect(usePreviewStore.getState().index).toBe(2);
-    expect(usePreviewChannelStore.getState().state.slide?.body).toBe('Line three');
+    expect(
+      buildPreviewPresentation(usePreviewStore.getState(), settings, [], null).slide?.body,
+    ).toBe('Line three');
 
     // Editing lyrics must not modify Program.
     act(() => {
@@ -516,13 +548,14 @@ describe('Phase 2 OBS Preview-only safety across all five workspaces', () => {
         title: 'Preview',
         feature: 'notes',
       });
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
     act(() => {
       usePreviewStore.getState().clearPreview();
-      syncPreviewToChannel();
+      syncPreviewOutput();
     });
-    expect(usePreviewChannelStore.getState().active).toBe(false);
+    expect(usePreviewStore.getState().slides).toHaveLength(0);
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
     expectProgramUnchanged(program);
 
     // No transition/Program-scene methods exist on the OBS controller/store.

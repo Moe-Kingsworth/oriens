@@ -6,41 +6,37 @@ import { formatDate, formatTime } from '../lib/id';
 import { openOutputWindow } from '../lib/output';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
-import { useLiveStore } from '../store/liveStore';
+import { useAudienceOutputStore } from '../store/audienceOutputStore';
 import { hasPreviewContent, usePreviewStore } from '../store/previewStore';
 import {
+  clearAudienceOutput,
   navigatePrepared,
   preparePreview,
   prepareSpeakerPreview,
-  publishPreviewToObs,
-  syncPreviewToChannel,
+  projectSelected,
+  stopProjection,
+  syncPreviewOutput,
 } from '../lib/live/previewBridge';
 import { useObsStore } from '../store/obsStore';
 import { toast } from '../store/uiStore';
 import { Badge, Button, Notice, Select } from '../components/ui';
 import { Icon } from '../components/ui/Icon';
-import { modeLabel } from '../lib/live/labels';
+import { InternalPreview } from '../components/presentation/InternalPreview';
 
 /**
- * Operator Home. A compact status overview: what is on OBS Program, what is
- * prepared for OBS Preview, OBS / relay connection state and the active
- * service programme. There is no internal Preview duplicate of OBS Preview and
- * no reproduced navigation menu.
+ * Operator Home. Status overview: the internal Preview, projection mode,
+ * audience-output delivery status and the active service programme. Ordinary
+ * publishing uses the single persistent audience output — OBS WebSocket is
+ * optional diagnostics only.
  */
 export function DashboardPage() {
-  const queue = useLiveStore((s) => s.queue);
-  const index = useLiveStore((s) => s.index);
-  const sourceTitle = useLiveStore((s) => s.sourceTitle);
-  const mode = useLiveStore((s) => s.mode);
-  const presentationMode = useLiveStore((s) => s.presentationMode);
-  const lowerThird = useLiveStore((s) => s.lowerThird);
-  const relayConnected = useLiveStore((s) => s.relayConnected);
+  const preview = usePreviewStore();
+  const output = useAudienceOutputStore();
   const programmes = useAppStore((s) => s.data.programmes);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const speakers = useAppStore((s) => s.data.speakers);
   const tickerEnabled = useAppStore((s) => s.data.settings.ticker.enabled);
   const obs = useObsStore();
-  const preview = usePreviewStore();
 
   const [presentingItemId, setPresentingItemId] = useState<string | null>(null);
   const [speakerId, setSpeakerId] = useState<string>('');
@@ -48,7 +44,7 @@ export function DashboardPage() {
   const activeProgramme = programmes.find((p) => p.id === activeProgrammeId) ?? null;
   const previewing = hasPreviewContent(preview);
   const previewSummary = useMemo(() => {
-    if (!previewing) return 'Nothing prepared';
+    if (!previewing) return 'Nothing selected';
     if (preview.speakerCard) return `Lower third · ${preview.speakerCard.name}`;
     const total = preview.slides.length;
     return `${preview.title || 'Preview'} · ${preview.index + 1}/${total}`;
@@ -86,7 +82,11 @@ export function DashboardPage() {
         presentationKey: `programme:${item.id}`,
       });
       if (announce) {
-        toast(`Loaded in Preview: ${item.title}. OBS Studio controls when it goes live.`);
+        toast(
+          output.projectionActive
+            ? `Updated audience output: ${item.title}`
+            : `Loaded in internal preview: ${item.title}. Press Project to publish it.`,
+        );
       }
     } finally {
       setPresentingItemId(null);
@@ -98,64 +98,62 @@ export function DashboardPage() {
       setSpeakerId('');
       if (usePreviewStore.getState().speakerCard) {
         usePreviewStore.getState().clearPreview();
-        syncPreviewToChannel();
+        syncPreviewOutput();
       }
       return;
     }
     const speaker = speakers.find((s) => s.id === id);
     if (!speaker) return;
     prepareSpeakerPreview(speaker, speaker.id);
-    toast(`Speaker card prepared in Preview: ${speaker.name}`);
+    toast(
+      output.projectionActive
+        ? `Speaker card updated on audience output: ${speaker.name}`
+        : `Speaker card prepared in the internal preview: ${speaker.name}`,
+    );
     setSpeakerId(speaker.id);
   };
 
   const clearPreparedPreview = () => {
     usePreviewStore.getState().clearPreview();
-    syncPreviewToChannel();
-    toast('Preview cleared.');
+    syncPreviewOutput();
+    toast('Internal preview cleared.');
   };
 
-  const lowerThirdName = lowerThird.visible
-    ? lowerThird.kind === 'bible'
-      ? `Scripture · ${lowerThird.bible?.slide.reference ?? ''}`
-      : lowerThird.kind === 'note'
-        ? `Notes · ${lowerThird.noteHeading || ''}`
-        : lowerThird.name || 'Speaker'
-    : 'Nothing';
+  const outputSummary = output.publishedState
+    ? `${output.publishedState.sourceTitle || 'Presentation'}${output.publishedState.total > 1 ? ` · ${output.publishedState.index + 1}/${output.publishedState.total}` : ''}`
+    : 'Nothing published';
+
+  const deliveryText = !output.projectionActive
+    ? output.publishedState
+      ? 'Projection inactive · last audience output preserved'
+      : 'Projection inactive · nothing published yet'
+    : output.outputCleared
+      ? 'Audience output explicitly cleared'
+      : output.delivered
+        ? 'Audience display acknowledged the published output'
+        : output.relayConnected
+          ? 'Published — waiting for audience display acknowledgement'
+          : 'Published on the local channel — no relay; waiting for a same-browser display acknowledgement';
 
   return (
     <div className="page home-page">
       <section className="home-status-grid" aria-label="Operator status">
-        <div className={`home-status-card${mode === 'live' && queue.length > 0 ? ' live' : ''}`}>
-          <small>On screen · OBS Program</small>
-          <strong>
-            {mode === 'live' && queue.length > 0
-              ? `${sourceTitle || 'Presentation'}${queue.length > 1 ? ` · ${index + 1}/${queue.length}` : ''}`
-              : 'Nothing'}
-          </strong>
+        <div className={`home-status-card${output.projectionActive ? ' live' : ''}`}>
+          <small>Audience output · single persistent output</small>
+          <strong title={outputSummary}>{outputSummary}</strong>
           <Badge
-            tone={
-              mode === 'live' && queue.length > 0 ? 'green' : mode === 'blank' ? 'gold' : 'neutral'
-            }
+            tone={output.projectionActive ? 'green' : output.publishedState ? 'gold' : 'neutral'}
           >
-            {modeLabel(mode)}
+            {output.projectionActive ? 'Projection active' : 'Projection inactive'}
           </Badge>
-        </div>
-        <div
-          className={`home-status-card${lowerThird.visible || presentationMode === 'lower-third' ? ' live' : ''}`}
-        >
-          <small>Lower third · OBS Program</small>
-          <strong>{lowerThirdName}</strong>
-          <Badge tone={lowerThird.visible ? 'green' : 'neutral'}>
-            {lowerThird.visible ? 'On air' : 'Off'}
-          </Badge>
+          <span className="tiny muted">{deliveryText}</span>
         </div>
         <div className={`home-status-card${previewing ? ' ready' : ''}`}>
-          <small>Prepared · OBS Preview</small>
+          <small>Internal preview · control panel only</small>
           <strong title={previewSummary}>{previewSummary}</strong>
-          <span className="row" style={{ gap: 4 }}>
+          <span className="row" style={{ gap: 4, flexWrap: 'wrap' }}>
             <Badge tone={previewing ? 'gold' : 'neutral'}>
-              {previewing ? 'Preview · not live' : 'Idle'}
+              {previewing ? 'Preview only · not published' : 'Idle'}
             </Badge>
             {previewing && preview.slides.length > 1 && (
               <>
@@ -177,135 +175,94 @@ export function DashboardPage() {
                 </Button>
               </>
             )}
-            {previewing && (
-              <>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon="monitor"
-                  title="Publish the prepared Preview to OBS Studio Preview (never Program)"
-                  onClick={() => {
-                    publishPreviewToObs();
-                    toast('Preview published to OBS Preview.');
-                  }}
-                >
-                  OBS Preview
-                </Button>
-                <Button size="sm" variant="ghost" icon="x" onClick={clearPreparedPreview}>
-                  Clear preview
-                </Button>
-              </>
-            )}
           </span>
         </div>
+        <div className={`home-status-card${output.delivered ? ' ready' : ''}`}>
+          <small>Audience display delivery</small>
+          <strong>
+            {output.delivered
+              ? 'Acknowledged'
+              : output.projectionActive
+                ? 'Waiting for acknowledgement'
+                : output.publishedState
+                  ? 'Last output preserved'
+                  : 'No delivery'}
+          </strong>
+          <Badge tone={output.delivered ? 'green' : output.relayConnected ? 'gold' : 'neutral'}>
+            {output.relayConnected ? 'Relay connected' : 'Local channel (BroadcastChannel)'}
+          </Badge>
+        </div>
         <div className={`home-status-card${obs.status === 'connected' ? ' ready' : ''}`}>
-          <small>OBS Studio</small>
+          <small>OBS WebSocket · optional diagnostics</small>
           <strong>
             {obs.status === 'connected'
-              ? obs.studioModeEnabled === false
-                ? 'Connected · enable Studio Mode in OBS for Preview'
-                : obs.previewSourceReady
-                  ? `Connected · OBS Preview ready${obs.previewSceneName ? ` · ${obs.previewSceneName}` : ''}`
-                  : 'Connected · OBS Preview not set up'
+              ? `Diagnostics only${obs.sceneName ? ` · Program scene “${obs.sceneName}”` : ''}`
               : obs.status === 'connecting'
-                ? 'Connecting to OBS…'
+                ? 'Connecting…'
                 : obs.status === 'reconnecting'
-                  ? 'Reconnecting to OBS…'
-                  : 'Not connected'}
+                  ? 'Reconnecting…'
+                  : 'Not connected (not required)'}
           </strong>
-          <span
-            className={`status-dot${relayConnected ? ' ready' : ''}`}
-            title="Live relay status"
-          />
+          <span className="tiny muted">
+            Publishing uses the persistent audience output URL in OBS — never OBS WebSocket.
+          </span>
         </div>
       </section>
 
-      {obs.status === 'connected' && obs.studioModeEnabled === false && (
-        <Notice tone="warning">
-          <strong>Enable Studio Mode in OBS Studio.</strong> ORIENS prepares content only in OBS
-          Preview and will not modify OBS until Studio Mode is enabled.
-        </Notice>
-      )}
-      {obs.error && <Notice tone="error">{obs.error}</Notice>}
+      {output.error && <Notice tone="error">{output.error}</Notice>}
+      {obs.error && <Notice tone="info">{obs.error}</Notice>}
 
-      <section className="dock-panel" aria-label="OBS Studio actions">
+      <InternalPreview />
+
+      <section className="dock-panel" aria-label="Projection actions">
         <div className="dock-preview-head">
           <span className="dock-panel-title" style={{ margin: 0 }}>
-            OBS Studio
+            Projection
           </span>
           <Button size="sm" icon="settings" onClick={() => navigate('/settings')}>
-            Setup
+            Output setup
           </Button>
         </div>
         <div className="toolbar">
-          {obs.status === 'connected' ? (
-            <>
-              <Button
-                size="sm"
-                variant="primary"
-                icon="monitor"
-                title="Create or update the Preview source in a verified Preview-only scene"
-                onClick={() =>
-                  void obs.ensurePreviewSource().then((ok) => {
-                    if (!ok) {
-                      const error = useObsStore.getState().error;
-                      toast(
-                        error && /Studio Mode/i.test(error)
-                          ? error
-                          : (error ?? 'OBS Preview could not be updated safely. Check Setup.'),
-                        'error',
-                      );
-                    } else {
-                      toast('OBS Preview source ready.');
-                    }
-                  })
-                }
-              >
-                {obs.previewSourceReady ? 'Update OBS Preview' : 'Set up OBS Preview'}
-              </Button>
-              <Button
-                size="sm"
-                icon="refresh"
-                disabled={!obs.previewSourceReady}
-                title="Reload the Preview browser source (never touches Program)"
-                onClick={() =>
-                  void obs.refreshPreviewSource().then((ok) => {
-                    if (!ok) {
-                      const error = useObsStore.getState().error;
-                      toast(
-                        error && /Studio Mode/i.test(error)
-                          ? error
-                          : (error ?? 'OBS Preview refresh failed. Check Setup.'),
-                        'error',
-                      );
-                    }
-                  })
-                }
-              >
-                Refresh Preview
-              </Button>
-              <Button size="sm" variant="ghost" onClick={() => void obs.disconnect()}>
-                Disconnect
-              </Button>
-            </>
-          ) : (
-            <Button
-              size="sm"
-              variant="primary"
-              icon="radio"
-              disabled={obs.status === 'connecting' || obs.status === 'reconnecting'}
-              onClick={() =>
-                void obs.connect().then(() => {
-                  const state = useObsStore.getState();
-                  if (state.status === 'disconnected' && state.error) {
-                    toast(state.error, 'error');
-                  }
-                })
-              }
-            >
-              Connect to OBS
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="primary"
+            icon="monitor"
+            disabled={!previewing}
+            onClick={() => {
+              if (projectSelected()) toast('Published to the audience output.');
+            }}
+          >
+            Project
+          </Button>
+          <Button
+            size="sm"
+            icon="x"
+            disabled={!output.projectionActive}
+            onClick={() => {
+              stopProjection();
+              toast('Projection stopped. The last audience output is preserved.');
+            }}
+            title="Stop automatic updates without clearing the audience output"
+          >
+            Stop projection
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon="trash"
+            disabled={!output.publishedState && !output.outputCleared}
+            onClick={() => {
+              clearAudienceOutput();
+              toast('Audience output cleared.');
+            }}
+            title="Explicitly clear the audience output"
+          >
+            Clear output
+          </Button>
+          <Button size="sm" variant="ghost" icon="x" onClick={clearPreparedPreview}>
+            Clear preview
+          </Button>
           <Button
             size="sm"
             icon="external"
@@ -321,6 +278,11 @@ export function DashboardPage() {
             Full screen
           </Button>
         </div>
+        <p className="tiny dim" style={{ marginTop: 8 }}>
+          Project publishes the internal preview to the single persistent audience output and turns
+          on automatic updates. Stop projection leaves the last published output on screen. OBS
+          Studio chooses scenes and transitions; ORIENS never changes OBS scenes.
+        </p>
       </section>
 
       <div className="home-columns">
@@ -339,7 +301,7 @@ export function DashboardPage() {
               <Link to="/programme" style={{ color: 'var(--orange)' }}>
                 Create a service programme
               </Link>{' '}
-              to prepare items for OBS Preview from here.
+              to select items for the internal preview.
             </p>
           ) : (
             <>
@@ -379,7 +341,7 @@ export function DashboardPage() {
                         <button
                           type="button"
                           className={`list-item grow${preview.sourceId === item.id ? ' dock-picked' : ''}`}
-                          title="Select to prepare this item in OBS Preview"
+                          title="Select this item in the internal preview"
                           onClick={() => void openItemInPreview(item)}
                         >
                           <span className="item-kind-icon" style={{ width: 24, height: 24 }}>
@@ -410,7 +372,9 @@ export function DashboardPage() {
                                 : 'Ticker'
                               : presentingItemId === item.id
                                 ? '…'
-                                : 'Preview'}
+                                : output.projectionActive
+                                  ? 'Update output'
+                                  : 'Preview'}
                           </Button>
                         </span>
                       </div>
@@ -462,7 +426,7 @@ export function DashboardPage() {
                   variant="primary"
                   icon="play"
                   disabled={!speakerId}
-                  title="Prepare this speaker card in OBS Preview"
+                  title="Select this speaker card in the internal preview"
                   onClick={() => previewSpeakerLowerThird(speakerId)}
                 >
                   Preview

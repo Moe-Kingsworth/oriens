@@ -150,7 +150,7 @@ export function SermonNotesPanel() {
       sourceId: sermon.id,
     });
     toast(
-      `Prepared in Preview: ${sermon.title} (${slides.length} slides). Published to OBS Preview.`,
+      `Prepared in internal preview: ${sermon.title} (${slides.length} slides). Press Project to publish to the audience output.`,
     );
   };
 

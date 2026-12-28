@@ -76,7 +76,7 @@ export function TestimoniesPage() {
   }, [slides.length]);
 
   // Keep the prepared testimony in sync while it is edited inline. Updates
-  // Live immediately when this testimony's presentation is on air.
+  // the audience output automatically while projection mode is active.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'testimony' || preview.slides.length === 0) return;
@@ -284,7 +284,7 @@ export function TestimoniesPage() {
     <div className="page">
       <PageHeader
         title="Testimony"
-        subtitle="Select a testimony to prepare its slides in OBS Preview."
+        subtitle="Select a testimony to prepare its slides in internal preview."
         actions={
           <Button variant="primary" icon="plus" onClick={handleNew}>
             New testimony

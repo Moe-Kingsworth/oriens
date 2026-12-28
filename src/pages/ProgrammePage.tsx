@@ -270,7 +270,9 @@ export function ProgrammePage() {
         presentationKey: key,
         deck: slides,
       });
-      toast(`Prepared in Preview: ${item.title}. OBS Studio controls when it goes live.`);
+      toast(
+        `Prepared in internal preview: ${item.title}. OBS Studio controls when it is published to the audience output.`,
+      );
     } finally {
       setBusyItemId(null);
     }
@@ -356,7 +358,7 @@ export function ProgrammePage() {
     <div className="page">
       <PageHeader
         title="Service Programme"
-        subtitle="Plan the order of service, then select any item to prepare it in OBS Preview."
+        subtitle="Plan the order of service, then select any item to prepare it in the internal preview."
       />
 
       <div className="two-pane">
@@ -726,7 +728,7 @@ export function ProgrammePage() {
 
               <Card
                 title={`Order of service (${selected.items.length})`}
-                description="Drag items or use the arrows to reorder. Preview loads the item into Preview and publishes it to OBS Preview; OBS Studio controls when it goes live."
+                description="Drag items or use the arrows to reorder. Preview loads the item into the internal preview; OBS Studio controls when it is published to the audience output."
               >
                 {selected.items.length === 0 ? (
                   <EmptyState
@@ -805,7 +807,7 @@ export function ProgrammePage() {
                               const sp = speakers.find((s) => s.id === item.refId);
                               if (sp) {
                                 prepareSpeakerPreview(sp, sp.id);
-                                toast(`Speaker card prepared in OBS Preview: ${sp.name}`);
+                                toast(`Speaker card prepared in the internal preview: ${sp.name}`);
                               }
                             }}
                           >
