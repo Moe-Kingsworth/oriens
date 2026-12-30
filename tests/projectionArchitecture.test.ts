@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,7 @@ import { usePreviewStore } from '../src/store/previewStore';
 import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import {
   clearAudienceOutput,
+  initPreviewChannelBridge,
   navigatePrepared,
   preparePreview,
   projectSelected,
@@ -52,6 +53,7 @@ function stateWith(title: string, extra: Partial<LiveState> = {}): LiveState {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 25));
+let bridgeCleanup: (() => void) | null = null;
 
 beforeAll(() => {
   // jsdom in this suite does not always provide BroadcastChannel; the sync
@@ -90,6 +92,14 @@ beforeEach(async () => {
   resetLiveStore();
   // Keep one persistent audience display connected (as the OBS Browser Source or output window would be).
   getLiveSync('output');
+  // Reproduce production initialization: the preview bridge owns automatic
+  // publication when projection mode is active.
+  bridgeCleanup = initPreviewChannelBridge();
+});
+
+afterEach(() => {
+  bridgeCleanup?.();
+  bridgeCleanup = null;
 });
 
 describe('Projection workflow (automated requirements 1-10)', () => {
@@ -415,6 +425,7 @@ describe('Output communication architecture (requirements 11-20)', () => {
       lastMessage: null,
       delivered: false,
       lastAck: null,
+      projectionRevision: 0,
     });
     usePreviewStore.setState({
       slides: [],

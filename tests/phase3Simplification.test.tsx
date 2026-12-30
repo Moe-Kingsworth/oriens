@@ -19,6 +19,7 @@ import {
   projectSelected,
   stopProjection,
 } from '../src/lib/live/presentationRouting';
+import { initPreviewChannelBridge } from '../src/lib/live/previewBridge';
 import { buildUrgentAnnouncementSlide } from '../src/lib/live/urgentAnnouncement';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Announcement, ChoirLyrics } from '../src/types';
@@ -268,41 +269,46 @@ describe('Phase 3 internal preview and audience output routing', () => {
   });
 
   it('Project publishes the selection and activates projection; later selections update the same output', () => {
-    act(() => {
-      prepareContent({
-        slides: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
-        title: 'John 3:16',
-        feature: 'bible',
-        format: 'fullscreen',
-        index: 0,
-        sourceId: 'bible:john:3-16',
-        presentationKey: 'bible:john:3-16',
-        deck: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
+    const cleanupBridge = initPreviewChannelBridge();
+    try {
+      act(() => {
+        prepareContent({
+          slides: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
+          title: 'John 3:16',
+          feature: 'bible',
+          format: 'fullscreen',
+          index: 0,
+          sourceId: 'bible:john:3-16',
+          presentationKey: 'bible:john:3-16',
+          deck: [createSlide('scripture', { reference: 'John 3:16', body: 'Verse 16' })],
+        });
       });
-    });
-    act(() => {
-      expect(projectSelected()).toBe(true);
-    });
-    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
-    expect(useAudienceOutputStore.getState().publishedState?.slide?.reference).toBe('John 3:16');
-
-    act(() => {
-      prepareContent({
-        slides: [createSlide('hymn', { title: 'Amazing Grace', body: 'Line' })],
-        title: 'Amazing Grace',
-        feature: 'hymns',
-        format: 'fullscreen',
-        index: 0,
-        sourceId: 'hymn:h1',
-        presentationKey: 'hymn:h1',
-        deck: [createSlide('hymn', { title: 'Amazing Grace', body: 'Line' })],
+      act(() => {
+        expect(projectSelected()).toBe(true);
       });
-    });
-    expect(useAudienceOutputStore.getState().publishedState?.sourceTitle).toBe('Amazing Grace');
+      expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+      expect(useAudienceOutputStore.getState().publishedState?.slide?.reference).toBe('John 3:16');
 
-    // Stopping projection preserves the last published output.
-    act(() => stopProjection());
-    expect(useAudienceOutputStore.getState().projectionActive).toBe(false);
-    expect(useAudienceOutputStore.getState().publishedState?.sourceTitle).toBe('Amazing Grace');
+      act(() => {
+        prepareContent({
+          slides: [createSlide('hymn', { title: 'Amazing Grace', body: 'Line' })],
+          title: 'Amazing Grace',
+          feature: 'hymns',
+          format: 'fullscreen',
+          index: 0,
+          sourceId: 'hymn:h1',
+          presentationKey: 'hymn:h1',
+          deck: [createSlide('hymn', { title: 'Amazing Grace', body: 'Line' })],
+        });
+      });
+      expect(useAudienceOutputStore.getState().publishedState?.sourceTitle).toBe('Amazing Grace');
+
+      // Stopping projection preserves the last published output.
+      act(() => stopProjection());
+      expect(useAudienceOutputStore.getState().projectionActive).toBe(false);
+      expect(useAudienceOutputStore.getState().publishedState?.sourceTitle).toBe('Amazing Grace');
+    } finally {
+      cleanupBridge();
+    }
   });
 });

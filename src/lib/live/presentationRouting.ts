@@ -95,6 +95,9 @@ export function prepareContent(input: PrepareContentInput): PrepareResult {
   const key = input.presentationKey ?? input.sourceId ?? null;
   usePreviewStore.getState().setPreview({ ...input, presentationKey: key });
   if (key) registerPresentationDeck(key, input.deck ?? usePreviewStore.getState().slides);
+  // Automatic publication is performed solely by the preview-store
+  // subscription in initPreviewChannelBridge() (syncPreviewOutput), never by
+  // a second direct updateProjected() call here.
   const projecting = useAudienceOutputStore.getState().projectionActive;
   if (!projecting) {
     useAudienceOutputStore.getState().setError(null);
@@ -104,8 +107,13 @@ export function prepareContent(input: PrepareContentInput): PrepareResult {
   if (!state) {
     return { destination: 'preview', presentationKey: key, published: false };
   }
-  const published = useAudienceOutputStore.getState().updateProjected(state);
-  const error = published ? undefined : (useAudienceOutputStore.getState().error ?? undefined);
+  const output = useAudienceOutputStore.getState();
+  const published = Boolean(
+    output.publishedState &&
+    !output.outputCleared &&
+    previewStateFingerprint(output.publishedState) === previewStateFingerprint(state),
+  );
+  const error = !published ? (output.error ?? undefined) : undefined;
   return {
     destination: published ? 'audience' : 'preview',
     presentationKey: key,
@@ -357,7 +365,10 @@ export function restoreControlPanelState(): Promise<void> {
         // (transport fields like revision/updatedAt/contentKey are ignored so
         // a reload never causes a redundant publish or resets delivery status).
         if (previewStateFingerprint(state) !== previewStateFingerprint(published.state)) {
-          useAudienceOutputStore.getState().updateProjected(state);
+          // syncPreviewOutput deduplicates against the current published state,
+          // so a preview-store subscription triggered above cannot cause a
+          // second publication here.
+          syncPreviewOutput();
         }
       }
     }

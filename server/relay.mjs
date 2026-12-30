@@ -1,5 +1,60 @@
 import { WebSocketServer } from 'ws';
 
+/** Default browser origins allowed to use the local relay. */
+export const DEFAULT_ALLOWED_ORIGINS = [
+  'https://shiloh-six.vercel.app',
+  'http://127.0.0.1:4173',
+  'http://localhost:4173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5173',
+];
+
+/** True for loopback IPv4/IPv6 socket addresses (including IPv4-mapped IPv6). */
+export function isLoopbackAddress(address) {
+  if (!address) return false;
+  const value = String(address).trim().toLowerCase();
+  if (!value) return false;
+  if (value === '::1' || value === 'localhost') return true;
+  if (value.startsWith('::ffff:')) return isLoopbackAddress(value.slice(7));
+  return /^127(?:\.\d{1,3}){3}$/.test(value);
+}
+
+function normalizeOrigin(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === '*' || trimmed.toLowerCase() === 'null') return null;
+  try {
+    const url = new URL(trimmed);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+function parseAllowedOrigins(input) {
+  const values = Array.isArray(input) ? input : String(input ?? '').split(',');
+  const origins = [];
+  for (const value of values) {
+    const normalized = normalizeOrigin(value);
+    if (normalized) origins.push(normalized);
+  }
+  return origins;
+}
+
+/**
+ * Decide whether a WebSocket/media connection is allowed.
+ * - Browser requests with Origin: exact allowlist match only (never wildcard).
+ * - Requests without Origin: permitted only from loopback clients.
+ * - Non-loopback remote addresses are rejected (the relay is loopback-only).
+ */
+export function isAllowedRelayConnection({ origin, remoteAddress, allowedOrigins }) {
+  if (!isLoopbackAddress(remoteAddress)) return false;
+  if (origin === undefined || origin === null) return true;
+  const normalized = normalizeOrigin(origin);
+  return Boolean(normalized && allowedOrigins.has(normalized));
+}
+
 /**
  * ORIENS audience-output relay.
  *
@@ -31,6 +86,12 @@ export function attachLiveRelay(httpServer, options = {}) {
   const wss = new WebSocketServer({ noServer: true });
   const maxMediaBytes = options.maxMediaBytes ?? 512 * 1024 * 1024;
   const maxFileBytes = options.maxFileBytes ?? 150 * 1024 * 1024;
+
+  const allowedOrigins = new Set([
+    ...DEFAULT_ALLOWED_ORIGINS.map((origin) => normalizeOrigin(origin)).filter(Boolean),
+    ...parseAllowedOrigins(process.env.ORIENS_ALLOWED_ORIGINS),
+    ...parseAllowedOrigins(options.allowedOrigins),
+  ]);
 
   const OUTPUT_OPS = new Set(['PROJECT', 'UPDATE', 'CLEAR']);
   const ALL_OPS = new Set([
@@ -94,7 +155,8 @@ export function attachLiveRelay(httpServer, options = {}) {
   function isNewer(env, current) {
     if (!current) return true;
     if (env.session === current.session) {
-      if (env.seq < current.seq || env.ts < current.ts) return false;
+      // Same-session ordering authority is the monotonic sequence number;
+      // clock rollback (lower ts with higher seq) must not block updates.
       return env.seq > current.seq;
     }
     // Session-aware ordering: sequence numbers are only comparable within one
@@ -163,6 +225,15 @@ export function attachLiveRelay(httpServer, options = {}) {
     }
   }
 
+  const rejectUpgrade = (socket) => {
+    try {
+      socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      socket.destroy();
+    } catch {
+      /* ignore */
+    }
+  };
+
   const handleUpgrade = (req, socket, head) => {
     let pathname = '';
     try {
@@ -171,6 +242,18 @@ export function attachLiveRelay(httpServer, options = {}) {
       return;
     }
     if (pathname !== '/live') return;
+    const originHeader = req.headers.origin;
+    const origin = typeof originHeader === 'string' ? originHeader : null;
+    if (
+      !isAllowedRelayConnection({
+        origin,
+        remoteAddress: req.socket?.remoteAddress,
+        allowedOrigins,
+      })
+    ) {
+      rejectUpgrade(socket);
+      return;
+    }
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
@@ -327,14 +410,34 @@ export function attachLiveRelay(httpServer, options = {}) {
       res.end('Bad media id');
       return;
     }
-    // Allow a deployed HTTPS operator/output page (e.g. Vercel) to use this
-    // loopback-only relay for media when configured with its relay URL.
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, DELETE, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-    res.setHeader('Access-Control-Max-Age', '600');
+    const originHeader = req.headers.origin;
+    const origin = typeof originHeader === 'string' ? originHeader : null;
+    const allowed = isAllowedRelayConnection({
+      origin,
+      remoteAddress: req.socket?.remoteAddress,
+      allowedOrigins,
+    });
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Vary', 'Origin');
+    if (!allowed) {
+      res.statusCode = 403;
+      res.end('Forbidden origin');
+      return;
+    }
+    if (origin !== null) {
+      // Exact allowed origin only; never a wildcard.
+      const normalizedOrigin = normalizeOrigin(origin);
+      res.setHeader('Access-Control-Allow-Origin', normalizedOrigin);
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, PUT, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+      res.setHeader('Access-Control-Max-Age', '600');
+    }
     if (req.method === 'OPTIONS') {
+      if (origin === null) {
+        res.statusCode = 403;
+        res.end('Forbidden preflight');
+        return;
+      }
       res.statusCode = 204;
       res.end();
       return;
@@ -416,6 +519,7 @@ export function attachLiveRelay(httpServer, options = {}) {
   return {
     wss,
     mediaMiddleware,
+    allowedOrigins: () => [...allowedOrigins],
     mediaCount: () => media.size,
     close,
   };

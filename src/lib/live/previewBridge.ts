@@ -1,4 +1,5 @@
 import type { LiveState } from '../../types';
+import { computeTickerText } from './buildLiveState';
 import { previewStateFingerprint } from './previewFingerprint';
 void previewStateFingerprint;
 import {
@@ -58,14 +59,38 @@ export function prepareSpeakerPreview(
   },
   sourceId?: string | null,
 ): void {
+  // The preview-store subscription in initPreviewChannelBridge() is the one
+  // canonical automatic publication path; do not call updateProjected() here.
   usePreviewStore.getState().setSpeakerPreview(speaker, sourceId ?? null);
   if (!useAudienceOutputStore.getState().projectionActive) {
     useAudienceOutputStore.getState().setError(null);
-    return;
   }
-  const state = buildCurrentPreviewSnapshot();
-  if (!state) return;
-  useAudienceOutputStore.getState().updateProjected(state);
+}
+
+/**
+ * Update the projected ticker on the current audience output when the internal
+ * preview is empty (e.g. after navigating to another workspace cleared it).
+ * The audience content itself stays untouched; only ticker fields are updated,
+ * and only while projection mode is active.
+ */
+function syncPublishedTicker(): boolean {
+  const output = useAudienceOutputStore.getState();
+  if (!output.projectionActive || !output.publishedState) return false;
+  const { settings, announcements } = useAppStore.getState().data;
+  const ticker = {
+    enabled: settings.ticker.enabled,
+    text: computeTickerText(settings.ticker, announcements),
+    appearance: settings.theme.ticker,
+  };
+  const current = output.publishedState.ticker;
+  if (
+    current.enabled === ticker.enabled &&
+    current.text === ticker.text &&
+    JSON.stringify(current.appearance) === JSON.stringify(ticker.appearance)
+  ) {
+    return false;
+  }
+  return output.updateProjected({ ...output.publishedState, ticker });
 }
 
 /**
@@ -79,8 +104,15 @@ export function initPreviewChannelBridge(): () => void {
   };
   const unsubPreview = usePreviewStore.subscribe(update);
   const unsubApp = useAppStore.subscribe((state, prev) => {
-    if (state.data.settings === prev.data.settings && state.data.media === prev.data.media) return;
+    if (
+      state.data.settings === prev.data.settings &&
+      state.data.media === prev.data.media &&
+      state.data.announcements === prev.data.announcements
+    ) {
+      return;
+    }
     update();
+    syncPublishedTicker();
   });
   return () => {
     unsubPreview();

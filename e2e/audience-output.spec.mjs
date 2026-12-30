@@ -1,5 +1,6 @@
 import { test, expect, chromium } from '@playwright/test';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -89,10 +90,27 @@ test.beforeEach(async () => {
   if (!(await isServerUp())) await startServer();
 });
 
-async function openSession(browser) {
+async function openSession(browser, options = {}) {
   const operatorContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const outputContext = await browser.newContext({ viewport: { width: 1920, height: 1080 } });
+  const sentFrames = [];
   const operator = await operatorContext.newPage();
+  if (options.captureFrames) {
+    operator.on('websocket', (ws) => {
+      ws.on('framesent', (event) => {
+        try {
+          const raw =
+            typeof event.payload === 'string'
+              ? event.payload
+              : Buffer.from(event.payload).toString('utf8');
+          const msg = JSON.parse(raw);
+          if (msg && ['PROJECT', 'UPDATE', 'CLEAR'].includes(msg.op)) sentFrames.push(msg);
+        } catch {
+          /* ignore non-JSON frames */
+        }
+      });
+    });
+  }
   const output = await outputContext.newPage();
   await operator.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
   await expect(operator.locator('.workspace-shell')).toBeVisible();
@@ -103,10 +121,31 @@ async function openSession(browser) {
     outputContext,
     operator,
     output,
+    sentFrames,
     close: async () => {
       await operatorContext.close();
       await outputContext.close();
     },
+  };
+}
+
+async function startProbeServer(port = 0) {
+  const server = createServer((_req, res) => {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(
+      '<!doctype html><html><head><title>ORIENS origin probe</title></head><body>probe</body></html>',
+    );
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  const actualPort = typeof address === 'object' && address ? address.port : port;
+  return {
+    origin: `http://127.0.0.1:${actualPort}`,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
 
@@ -525,5 +564,360 @@ test('H. offline internet outage with reachable local relay: project, delivery a
     await operatorContext?.close().catch(() => {});
     await outputContext?.close().catch(() => {});
     await offlineBrowser.close();
+  }
+});
+
+test('I. interface-only settings never blank the audience output or publish', async ({
+  browser,
+}) => {
+  const session = await openSession(browser);
+  try {
+    await waitForRelayConnected(session.operator, true);
+    await selectBibleVerse(session.operator, 'John 3:16');
+    await projectButton(session.operator).click();
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+    await expectDelivered(session.operator);
+    const before = await session.output.evaluate(() =>
+      JSON.parse(localStorage.getItem('oriens-output') || 'null'),
+    );
+
+    await session.operator.goto(`${BASE}/#/settings`, { waitUntil: 'domcontentloaded' });
+    await session.operator.getByRole('button', { name: /Light Mode/i }).click();
+    await expect(session.operator.getByRole('button', { name: /Light Mode/i })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    const quickActionsToggle = session.operator
+      .locator('label.toggle-row')
+      .filter({ hasText: 'Show Quick Actions panel' });
+    await quickActionsToggle.click();
+    await expect(
+      session.operator.getByRole('checkbox', { name: /Show Quick Actions panel/ }),
+    ).not.toBeChecked();
+    await quickActionsToggle.click();
+    await expect(
+      session.operator.getByRole('checkbox', { name: /Show Quick Actions panel/ }),
+    ).toBeChecked();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    await expect(session.output.locator('.output-root')).toHaveAttribute('data-mode', 'live');
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+    await expect(session.output.locator('.output-root')).not.toBeEmpty();
+    const after = await session.output.evaluate(() =>
+      JSON.parse(localStorage.getItem('oriens-output') || 'null'),
+    );
+    expect(after?.order?.seq).toBe(before?.order?.seq);
+    expect(after?.state?.sourceTitle).toBe(before?.state?.sourceTitle);
+  } finally {
+    await session.close();
+  }
+});
+
+test('J. one content selection produces exactly one audience publication', async ({ browser }) => {
+  const session = await openSession(browser, { captureFrames: true });
+  try {
+    await waitForRelayConnected(session.operator, true);
+    await selectBibleVerse(session.operator, 'John 3:16');
+    await projectButton(session.operator).click();
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+    await expectDelivered(session.operator);
+    const before = await session.output.evaluate(
+      () => JSON.parse(localStorage.getItem('oriens-output') || 'null')?.order?.seq ?? 0,
+    );
+    session.sentFrames.length = 0;
+
+    await selectBibleVerse(session.operator, 'John 3:17');
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:17/i);
+    await expectDelivered(session.operator);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+
+    const after = await session.output.evaluate(
+      () => JSON.parse(localStorage.getItem('oriens-output') || 'null')?.order?.seq ?? 0,
+    );
+    expect(after - before).toBe(1);
+    const updates = session.sentFrames.filter(
+      (frame) => frame.op === 'UPDATE' && JSON.stringify(frame.state ?? '').includes('John 3:17'),
+    );
+    expect(updates).toHaveLength(1);
+    expect(session.sentFrames).toHaveLength(1);
+  } finally {
+    await session.close();
+  }
+});
+
+test('K. ticker updates from urgent announcement changes while projecting and stays fixed after Stop', async ({
+  browser,
+}) => {
+  const session = await openSession(browser);
+  try {
+    await session.operator.goto(`${BASE}/#/settings`, { waitUntil: 'domcontentloaded' });
+    await session.operator.getByRole('tab', { name: 'Speaker card & ticker' }).click();
+    await session.operator
+      .locator('label.toggle-row')
+      .filter({ hasText: 'Enable scrolling ticker' })
+      .click();
+    await expect(
+      session.operator.getByRole('checkbox', { name: /Enable scrolling ticker/ }),
+    ).toBeChecked();
+
+    await session.operator.goto(`${BASE}/#/announcements`, { waitUntil: 'domcontentloaded' });
+    await session.operator.getByRole('button', { name: 'New announcement' }).first().click();
+    await session.operator.getByRole('textbox', { name: /^Title\b/ }).fill('Urgent Ticker Notice');
+    await session.operator
+      .getByLabel('Urgent scrolling text (optional)')
+      .fill('First urgent ticker message');
+    await session.operator.locator('summary', { hasText: 'Ticker & scheduling options' }).click();
+    await session.operator
+      .locator('label.toggle-row')
+      .filter({ hasText: /^Urgent announcement/ })
+      .click();
+    await expect(
+      session.operator.getByRole('checkbox', { name: /Urgent announcement/ }),
+    ).toBeChecked();
+
+    await selectBibleVerse(session.operator, 'John 3:16');
+    await projectButton(session.operator).click();
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+    await expect(session.output.locator('.ticker')).toContainText(/First urgent ticker message/i);
+    await expectDelivered(session.operator);
+
+    await session.operator.goto(`${BASE}/#/announcements`, { waitUntil: 'domcontentloaded' });
+    await session.operator
+      .getByLabel('Urgent scrolling text (optional)')
+      .fill('Second urgent ticker message');
+    await expect(session.output.locator('.ticker')).toContainText(/Second urgent ticker message/i);
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+    await expectDelivered(session.operator);
+
+    await stopProjectionButton(session.operator).click();
+    await expect(internalPreview(session.operator)).toHaveAttribute('data-projection', 'inactive');
+    await session.operator
+      .getByLabel('Urgent scrolling text (optional)')
+      .fill('Third message while stopped');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect(session.output.locator('.ticker')).toContainText(/Second urgent ticker message/i);
+    await expect(session.output.locator('.ticker')).not.toContainText(
+      /Third message while stopped/i,
+    );
+  } finally {
+    await session.close();
+  }
+});
+
+test('L. Stop during an asynchronous restore remains authoritative', async ({ browser }) => {
+  const session = await openSession(browser);
+  try {
+    await waitForRelayConnected(session.operator, true);
+    await selectBibleVerse(session.operator, 'John 3:16');
+    await projectButton(session.operator).click();
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+    await expectDelivered(session.operator);
+
+    // Delay the first persisted-output IndexedDB read during reload so the
+    // restore stays pending while the operator selects, projects and stops.
+    await session.operator.addInitScript(() => {
+      const originalGet = IDBObjectStore.prototype.get;
+      let delayed = false;
+      window.__oriensDelayedReadState = { scheduled: false, resolved: false };
+      IDBObjectStore.prototype.get = function (...args) {
+        const request = originalGet.apply(this, args);
+        if (!delayed && this.name === 'output' && args[0] === 'oriens-output') {
+          delayed = true;
+          window.__oriensDelayedReadState.scheduled = true;
+          return new Proxy(request, {
+            get(target, prop) {
+              const value = target[prop];
+              return typeof value === 'function' ? value.bind(target) : value;
+            },
+            set(target, prop, value) {
+              if (prop === 'onsuccess' && typeof value === 'function') {
+                target.addEventListener('success', () => {
+                  setTimeout(() => {
+                    window.__oriensDelayedReadState.resolved = true;
+                    value.call(target, new Event('success'));
+                  }, 4000);
+                });
+                return true;
+              }
+              target[prop] = value;
+              return true;
+            },
+          });
+        }
+        return request;
+      };
+    });
+    await session.operator.reload({ waitUntil: 'domcontentloaded' });
+    await expect(session.operator.locator('.workspace-shell')).toBeVisible();
+    await expect
+      .poll(() => session.operator.evaluate(() => window.__oriensDelayedReadState?.scheduled))
+      .toBe(true);
+
+    await selectBibleVerse(session.operator, 'John 3:17');
+    await projectButton(session.operator).click();
+    await expect(internalPreview(session.operator)).toHaveAttribute('data-projection', 'active');
+    await stopProjectionButton(session.operator).click();
+    await expect(internalPreview(session.operator)).toHaveAttribute('data-projection', 'inactive');
+    expect(await session.operator.evaluate(() => window.__oriensDelayedReadState?.resolved)).toBe(
+      false,
+    );
+
+    await expect
+      .poll(() => session.operator.evaluate(() => window.__oriensDelayedReadState?.resolved), {
+        timeout: 15_000,
+      })
+      .toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await expect(internalPreview(session.operator)).toHaveAttribute('data-projection', 'inactive');
+    await expect(session.operator.locator('.workspace-header')).not.toContainText(/Projection on/i);
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:17/i);
+  } finally {
+    await session.close();
+  }
+});
+
+test('M. reload with conflicting IndexedDB and localStorage records keeps authoritative projection and content', async ({
+  browser,
+}) => {
+  const session = await openSession(browser);
+  try {
+    await selectBibleVerse(session.operator, 'John 3:16');
+    await projectButton(session.operator).click();
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+    await expectDelivered(session.operator);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    const authoritative = await session.operator.evaluate(() => {
+      const record = JSON.parse(localStorage.getItem('oriens-output') || 'null');
+      if (!record?.state || !record?.order) return null;
+      const stale = {
+        state: {
+          ...record.state,
+          sourceTitle: 'STALE MIRROR SHOULD NOT APPLY',
+          slide: { ...record.state.slide, title: 'STALE MIRROR SHOULD NOT APPLY' },
+        },
+        order: {
+          session: 'stale-session',
+          seq: 1,
+          ts: record.order.ts - 120_000,
+          messageId: 'stale-session:1',
+        },
+        cleared: false,
+        updatedAt: record.updatedAt - 120_000,
+        projectionActive: false,
+        projectionRevision: 0,
+      };
+      localStorage.setItem('oriens-output', JSON.stringify(stale));
+      return record;
+    });
+    expect(authoritative?.projectionActive).toBe(true);
+
+    await session.operator.reload({ waitUntil: 'domcontentloaded' });
+    await expect(session.operator.locator('.workspace-shell')).toBeVisible();
+    await expect(internalPreview(session.operator)).toHaveAttribute('data-projection', 'active');
+    await expect(internalPreview(session.operator)).toContainText(/John 3:16/i);
+    await expect(internalPreview(session.operator)).not.toContainText(
+      /STALE MIRROR SHOULD NOT APPLY/i,
+    );
+    await expect(session.operator.locator('.workspace-header')).toContainText(/Projection on/i);
+    await expect(session.output.locator('.output-root')).toContainText(/john 3:16/i);
+  } finally {
+    await session.close();
+  }
+});
+
+test('N. local relay rejects unapproved browser origins and restricts media CORS', async ({
+  browser,
+}) => {
+  let approvedServer = null;
+  let unapprovedServer = null;
+  const approvedContext = await browser.newContext();
+  const unapprovedContext = await browser.newContext();
+  try {
+    approvedServer = await startProbeServer(5173);
+    unapprovedServer = await startProbeServer(0);
+
+    const approvedPage = await approvedContext.newPage();
+    await approvedPage.goto(`${approvedServer.origin}/`, { waitUntil: 'domcontentloaded' });
+    const approved = await approvedPage.evaluate(async (relayOrigin) => {
+      const put = await fetch(`${relayOrigin}/live/media/e2e-cors`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'text/plain' },
+        body: 'cors-media-payload',
+      });
+      const get = await fetch(`${relayOrigin}/live/media/e2e-cors`);
+      const text = await get.text();
+      const result = {
+        putStatus: put.status,
+        getStatus: get.status,
+        text,
+      };
+      await fetch(`${relayOrigin}/live/media/e2e-cors`, { method: 'DELETE' });
+      return result;
+    }, BASE);
+    expect(approved.putStatus).toBe(204);
+    expect(approved.getStatus).toBe(200);
+    expect(approved.text).toBe('cors-media-payload');
+
+    // Browsers do not expose CORS response headers to JavaScript, so verify
+    // the exact origin allowlist headers from Node as well.
+    const nodePut = await fetch(`${BASE}/live/media/e2e-cors-node`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'text/plain', Origin: approvedServer.origin },
+      body: 'node-cors-payload',
+    });
+    expect(nodePut.status).toBe(204);
+    expect(nodePut.headers.get('access-control-allow-origin')).toBe(approvedServer.origin);
+    expect(nodePut.headers.get('access-control-allow-origin')).not.toBe('*');
+    expect(nodePut.headers.get('vary')).toMatch(/Origin/i);
+    const nodeGet = await fetch(`${BASE}/live/media/e2e-cors-node`, {
+      headers: { Origin: approvedServer.origin },
+    });
+    expect(nodeGet.status).toBe(200);
+    expect(nodeGet.headers.get('access-control-allow-origin')).toBe(approvedServer.origin);
+    expect(nodeGet.headers.get('vary')).toMatch(/Origin/i);
+    expect(await nodeGet.text()).toBe('node-cors-payload');
+    await fetch(`${BASE}/live/media/e2e-cors-node`, {
+      method: 'DELETE',
+      headers: { Origin: approvedServer.origin },
+    });
+
+    const unapprovedPage = await unapprovedContext.newPage();
+    await unapprovedPage.goto(`${unapprovedServer.origin}/`, { waitUntil: 'domcontentloaded' });
+    const relayOrigin = BASE;
+    const wsResult = await unapprovedPage.evaluate((origin) => {
+      return new Promise((resolve) => {
+        const ws = new WebSocket(`${origin.replace(/^http/, 'ws')}/live?role=operator`);
+        let settled = false;
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          resolve(result);
+        };
+        ws.onopen = () => {
+          ws.close();
+          finish('open');
+        };
+        ws.onerror = () => finish('error');
+        ws.onclose = () => finish('closed');
+        setTimeout(() => finish('timeout'), 4000);
+      });
+    }, relayOrigin);
+    expect(wsResult).not.toBe('open');
+
+    const mediaResult = await unapprovedPage.evaluate(async (origin) => {
+      try {
+        const response = await fetch(`${origin}/live/media/_ping`);
+        return { ok: true, status: response.status };
+      } catch (error) {
+        return { ok: false, error: String(error) };
+      }
+    }, relayOrigin);
+    expect(mediaResult.ok).toBe(false);
+  } finally {
+    await approvedContext.close().catch(() => {});
+    await unapprovedContext.close().catch(() => {});
+    await approvedServer?.close().catch(() => {});
+    await unapprovedServer?.close().catch(() => {});
   }
 });

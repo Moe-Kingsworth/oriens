@@ -12,10 +12,7 @@ import type {
   Speaker,
 } from '../types';
 import { defaultData } from '../lib/defaults';
-import { buildLiveState, collectLiveMediaIds } from '../lib/live/buildLiveState';
-import { resetMediaRelayState, syncMediaToRelay } from '../lib/live/mediaRelay';
-import { getLiveSync } from '../lib/live/sync';
-import { useAudienceOutputStore } from './audienceOutputStore';
+import { buildLiveState } from '../lib/live/buildLiveState';
 import { snapshotSlidesForLive } from '../lib/slides/features';
 import { useAppStore } from './appStore';
 
@@ -172,18 +169,6 @@ function computeState(partial: {
   });
 }
 
-/**
- * Publish live-store changes to the persistent audience output ONLY while
- * projection mode is active. This preserves the legacy programmatic LiveStore
- * API while guaranteeing that selections before Project (or after stopping
- * projection) never reach the audience output.
- */
-function publishLiveState(state: LiveState): void {
-  if (!useAudienceOutputStore.getState().projectionActive) return;
-  useAudienceOutputStore.getState().updateProjected(state);
-  void syncMediaToRelay(collectLiveMediaIds(state));
-}
-
 const initialLiveState: LiveState = buildLiveState({
   revision: 0,
   mode: 'hidden',
@@ -233,7 +218,6 @@ export const useLiveStore = create<LiveStore>((set, get) => {
     };
     const liveState = computeState(next);
     set({ ...next, liveState });
-    publishLiveState(liveState);
   };
 
   return {
@@ -490,62 +474,22 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         presentationKey: current.presentationKey,
       });
       set({ liveState });
-      publishLiveState(liveState);
     },
   };
 });
 
-let unsubscribed: (() => void) | null = null;
-let statusUnsubscribed: (() => void) | null = null;
-let relayUrlApplied: string | null = null;
-let liveInitialized = false;
-
-function attachOperatorSync(): void {
-  const relayUrl = useAppStore.getState().data.settings.relayUrl || null;
-  relayUrlApplied = relayUrl;
-  if (statusUnsubscribed) statusUnsubscribed();
-  const client = getLiveSync('operator', relayUrl);
-  statusUnsubscribed = client.onStatus((status) => {
-    const connected = status === 'connected';
-    useLiveStore.setState({ relayConnected: connected });
-    if (connected) {
-      // The relay may have restarted (clearing its media cache); push the
-      // media referenced by the current published state again.
-      resetMediaRelayState();
-      const published = useAudienceOutputStore.getState().publishedState;
-      if (published) void syncMediaToRelay(collectLiveMediaIds(published));
-    }
-  });
-}
-
 /**
- * Wire the live store to application settings and the single audience-output
- * channel. Settings changes refresh the published snapshot only while
- * projection mode is active.
+ * Legacy LiveStore initialisation hook retained as a no-op.
+ *
+ * The legacy LiveStore is local state only (used by Settings preview sample and
+ * compatibility tests). It must never publish audience output or subscribe to
+ * settings/announcements for publication. All audience-output synchronisation is
+ * owned by audienceOutputStore + the internal preview bridge.
  */
 export function initLive(): void {
-  if (liveInitialized) return;
-  liveInitialized = true;
-  attachOperatorSync();
-  if (unsubscribed) unsubscribed();
-  unsubscribed = useAppStore.subscribe((state, prev) => {
-    if (
-      state.data.settings !== prev.data.settings ||
-      state.data.announcements !== prev.data.announcements
-    ) {
-      const nextRelay = state.data.settings.relayUrl || null;
-      if (nextRelay !== relayUrlApplied) attachOperatorSync();
-      useLiveStore.getState().refresh();
-    }
-  });
+  /* intentionally no-op: legacy LiveStore never publishes */
 }
 
 export function teardownLive(): void {
-  if (unsubscribed) unsubscribed();
-  unsubscribed = null;
-  if (statusUnsubscribed) statusUnsubscribed();
-  statusUnsubscribed = null;
-  relayUrlApplied = null;
-  liveInitialized = false;
   useLiveStore.setState({ relayConnected: false });
 }

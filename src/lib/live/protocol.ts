@@ -161,13 +161,13 @@ export type EnvelopeDisposition = 'apply' | 'duplicate' | 'stale';
  * Authoritative session-aware ordering rule for audience-state envelopes.
  *
  *  - Identical message id -> duplicate.
- *  - Same session: sequence must strictly increase and timestamps must not
- *    move backwards; equal sequence = duplicate, lower = stale.
+ *  - Same session: the sequence number is the monotonic ordering authority.
+ *    Lower sequence = stale, equal = duplicate, higher = apply. A higher
+ *    sequence is accepted even if the local clock moved backwards (lower ts),
+ *    so clock rollback cannot block subsequent updates.
  *  - Different session: sequence numbers are NOT comparable across sessions.
  *    A different session takes authority only when its timestamp is strictly
- *    newer than the accepted state; equal or older timestamps are stale. This
- *    prevents an old session from overwriting a newer accepted state and makes
- *    recovery deterministic after control-panel reload.
+ *    newer than the accepted state; equal or older timestamps are stale.
  */
 export function classifyAudienceEnvelope(
   incoming: EnvelopeOrder,
@@ -178,7 +178,7 @@ export function classifyAudienceEnvelope(
     return 'duplicate';
   }
   if (incoming.session === current.session) {
-    if (incoming.seq < current.seq || incoming.ts < current.ts) return 'stale';
+    if (incoming.seq < current.seq) return 'stale';
     if (incoming.seq === current.seq) return 'duplicate';
     return 'apply';
   }

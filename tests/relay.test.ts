@@ -3,7 +3,11 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { attachLiveRelay } from '../server/relay.mjs';
+import {
+  attachLiveRelay,
+  isAllowedRelayConnection,
+  DEFAULT_ALLOWED_ORIGINS,
+} from '../server/relay.mjs';
 
 let server: http.Server;
 let port = 0;
@@ -17,9 +21,12 @@ interface WsClient {
 function connectWsWithChannel(
   role: 'operator' | 'output',
   channel: 'live' | 'preview',
+  origin?: string,
 ): Promise<WsClient> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/live?role=${role}&channel=${channel}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/live?role=${role}&channel=${channel}`, {
+      headers: origin ? { Origin: origin } : undefined,
+    });
     const queue: Record<string, unknown>[] = [];
     const waiters: ((msg: Record<string, unknown>) => void)[] = [];
     ws.on('message', (data) => {
@@ -57,6 +64,30 @@ function connectWs(role: 'operator' | 'output'): Promise<WsClient> {
   return connectWsWithChannel(role, 'live');
 }
 
+function expectWsRejected(role: 'operator' | 'output', origin?: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/live?role=${role}`, {
+      headers: origin ? { Origin: origin } : undefined,
+    });
+    const timer = setTimeout(() => reject(new Error('Expected WebSocket rejection')), 2000);
+    ws.once('unexpected-response', (_req, res) => {
+      clearTimeout(timer);
+      resolve(res.statusCode ?? 0);
+      ws.terminate();
+    });
+    ws.once('open', () => {
+      clearTimeout(timer);
+      reject(new Error('Expected rejection but WebSocket opened'));
+      ws.terminate();
+    });
+    ws.once('error', (err) => {
+      // Some ws versions emit error instead of unexpected-response.
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+}
+
 const sampleState = {
   revision: 1,
   updatedAt: 1000,
@@ -75,7 +106,10 @@ const envelope = (op: string, state: unknown, overrides: Record<string, unknown>
 });
 
 describe('live relay', () => {
+  const previousEnvOrigins = process.env.ORIENS_ALLOWED_ORIGINS;
+
   beforeAll(async () => {
+    process.env.ORIENS_ALLOWED_ORIGINS = 'https://oriens-preview.example.vercel.app';
     server = http.createServer((req, res) => {
       relay.mediaMiddleware(req, res, () => {
         res.statusCode = 404;
@@ -89,6 +123,8 @@ describe('live relay', () => {
 
   afterAll(async () => {
     relay.close();
+    if (previousEnvOrigins === undefined) delete process.env.ORIENS_ALLOWED_ORIGINS;
+    else process.env.ORIENS_ALLOWED_ORIGINS = previousEnvOrigins;
     await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 
@@ -398,32 +434,221 @@ describe('live relay', () => {
     output.ws.close();
   });
 
-  it('caches media blobs for OBS browser sources', async () => {
+  it('allows approved production and local development Origins over WebSocket', async () => {
+    const prod = await connectWsWithChannel('output', 'live', 'https://shiloh-six.vercel.app');
+    const local = await connectWsWithChannel('output', 'live', 'http://127.0.0.1:5173');
+    const localhost = await connectWsWithChannel('output', 'live', 'http://localhost:4173');
+    const preview = await connectWsWithChannel(
+      'operator',
+      'live',
+      'https://oriens-preview.example.vercel.app',
+    );
+    // Explicitly configured origin can publish and clear the audience output.
+    preview.ws.send(
+      JSON.stringify(
+        envelope(
+          'PROJECT',
+          { ...sampleState, revision: 30 },
+          { session: 'control-origin', seq: 1, ts: 9000, messageId: 'control-origin:1' },
+        ),
+      ),
+    );
+    let msg = await prod.next();
+    while ((msg.state as { revision?: number } | undefined)?.revision !== 30) {
+      msg = await prod.next();
+    }
+    expect(msg.op).toBe('PROJECT');
+    preview.ws.send(
+      JSON.stringify(
+        envelope('CLEAR', null, {
+          session: 'control-origin',
+          seq: 2,
+          ts: 9001,
+          messageId: 'control-origin:2',
+        }),
+      ),
+    );
+    let cleared = await prod.next();
+    while (cleared.op !== 'CLEAR') cleared = await prod.next();
+    expect(cleared.state).toBeNull();
+    prod.ws.close();
+    local.ws.close();
+    localhost.ws.close();
+    preview.ws.close();
+  });
+
+  it('rejects an unapproved browser Origin before WebSocket upgrade', async () => {
+    expect(await expectWsRejected('operator', 'https://evil.example')).toBe(403);
+    expect(await expectWsRejected('output', 'https://evil.example')).toBe(403);
+    expect(await expectWsRejected('operator', 'http://127.0.0.1:9999')).toBe(403);
+    expect(await expectWsRejected('operator', 'null')).toBe(403);
+  });
+
+  it('does not let an unapproved Origin publish PROJECT or CLEAR', async () => {
+    const output = await connectWs('output');
+    // Drain any cached initial STATE_SYNC from prior tests.
+    try {
+      await output.next(200);
+    } catch {
+      /* no cached state */
+    }
+    await expect(expectWsRejected('operator', 'https://evil.example')).resolves.toBe(403);
+    let received = false;
+    try {
+      const msg = await output.next(300);
+      received = true;
+      void msg;
+    } catch {
+      received = false;
+    }
+    expect(received).toBe(false);
+    output.ws.close();
+  });
+
+  it('permits origin-less Node connections only from loopback clients', () => {
+    const allowedOrigins = new Set(DEFAULT_ALLOWED_ORIGINS);
+    expect(
+      isAllowedRelayConnection({
+        origin: null,
+        remoteAddress: '127.0.0.1',
+        allowedOrigins,
+      }),
+    ).toBe(true);
+    expect(
+      isAllowedRelayConnection({
+        origin: null,
+        remoteAddress: '::1',
+        allowedOrigins,
+      }),
+    ).toBe(true);
+    expect(
+      isAllowedRelayConnection({
+        origin: null,
+        remoteAddress: '::ffff:127.0.0.1',
+        allowedOrigins,
+      }),
+    ).toBe(true);
+    expect(
+      isAllowedRelayConnection({
+        origin: null,
+        remoteAddress: '10.0.0.5',
+        allowedOrigins,
+      }),
+    ).toBe(false);
+    expect(
+      isAllowedRelayConnection({
+        origin: 'https://shiloh-six.vercel.app',
+        remoteAddress: '10.0.0.5',
+        allowedOrigins,
+      }),
+    ).toBe(false);
+  });
+
+  it('restricts media CORS to exact approved Origins and rejects unapproved origins', async () => {
     const base = `http://127.0.0.1:${port}`;
+    const approved = 'https://shiloh-six.vercel.app';
+    const unapproved = 'https://evil.example';
+
     const ping = await fetch(`${base}/live/media/_ping`, { method: 'HEAD' });
     expect(ping.status).toBe(204);
 
-    const preflight = await fetch(`${base}/live/media/img1`, { method: 'OPTIONS' });
+    const preflight = await fetch(`${base}/live/media/img1`, {
+      method: 'OPTIONS',
+      headers: { Origin: approved },
+    });
     expect(preflight.status).toBe(204);
-    expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+    expect(preflight.headers.get('access-control-allow-origin')).toBe(approved);
+    expect(preflight.headers.get('access-control-allow-origin')).not.toBe('*');
     expect(preflight.headers.get('access-control-allow-methods')).toContain('PUT');
+    expect(preflight.headers.get('vary')).toContain('Origin');
+
+    const badPreflight = await fetch(`${base}/live/media/img1`, {
+      method: 'OPTIONS',
+      headers: { Origin: unapproved },
+    });
+    expect(badPreflight.status).toBe(403);
+    expect(badPreflight.headers.get('access-control-allow-origin')).toBeNull();
 
     const put = await fetch(`${base}/live/media/img1`, {
       method: 'PUT',
-      headers: { 'Content-Type': 'image/png' },
+      headers: { 'Content-Type': 'image/png', Origin: approved },
       body: Buffer.from('fake-png-bytes'),
     });
     expect(put.status).toBe(204);
+    expect(put.headers.get('access-control-allow-origin')).toBe(approved);
 
-    const get = await fetch(`${base}/live/media/img1`);
+    const get = await fetch(`${base}/live/media/img1`, { headers: { Origin: approved } });
     expect(get.status).toBe(200);
     expect(get.headers.get('content-type')).toBe('image/png');
-    expect(get.headers.get('access-control-allow-origin')).toBe('*');
+    expect(get.headers.get('access-control-allow-origin')).toBe(approved);
+    expect(get.headers.get('access-control-allow-origin')).not.toBe('*');
+    expect(get.headers.get('vary')).toContain('Origin');
     expect(await get.text()).toBe('fake-png-bytes');
 
-    const del = await fetch(`${base}/live/media/img1`, { method: 'DELETE' });
+    // Unapproved origins cannot retrieve, upload, delete or preflight media.
+    expect(
+      (await fetch(`${base}/live/media/img1`, { headers: { Origin: unapproved } })).status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(`${base}/live/media/img1`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'image/png', Origin: unapproved },
+          body: Buffer.from('evil'),
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await fetch(`${base}/live/media/img1`, {
+          method: 'DELETE',
+          headers: { Origin: unapproved },
+        })
+      ).status,
+    ).toBe(403);
+
+    const del = await fetch(`${base}/live/media/img1`, {
+      method: 'DELETE',
+      headers: { Origin: approved },
+    });
     expect(del.status).toBe(204);
-    const missing = await fetch(`${base}/live/media/img1`);
+    expect(del.headers.get('access-control-allow-origin')).toBe(approved);
+    const missing = await fetch(`${base}/live/media/img1`, { headers: { Origin: approved } });
     expect(missing.status).toBe(404);
+  });
+
+  it('accepts same-session higher sequence with a lower timestamp (clock rollback)', async () => {
+    const output = await connectWs('output');
+    const operator = await connectWs('operator');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    operator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'UPDATE',
+          { ...sampleState, revision: 30 },
+          { session: 'control-clock', seq: 1, ts: 10000, messageId: 'control-clock:1' },
+        ),
+      }),
+    );
+    let msg = await output.next();
+    while ((msg.state as { revision?: number } | undefined)?.revision !== 30) {
+      msg = await output.next();
+    }
+    operator.ws.send(
+      JSON.stringify({
+        ...envelope(
+          'UPDATE',
+          { ...sampleState, revision: 31 },
+          { session: 'control-clock', seq: 2, ts: 1000, messageId: 'control-clock:2' },
+        ),
+      }),
+    );
+    let next = await output.next();
+    while ((next.state as { revision?: number } | undefined)?.revision !== 31) {
+      next = await output.next();
+    }
+    expect((next.state as typeof sampleState).revision).toBe(31);
+    operator.ws.close();
+    output.ws.close();
   });
 });

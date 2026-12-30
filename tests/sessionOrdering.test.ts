@@ -58,6 +58,45 @@ beforeEach(async () => {
 });
 
 describe('Session-aware message ordering', () => {
+  it('A. accepts a higher sequence in the same session even when the timestamp moves backwards', () => {
+    const current = order('control-A', 10, 5000);
+    expect(classifyAudienceEnvelope(order('control-A', 11, 4999), current)).toBe('apply');
+    expect(classifyAudienceEnvelope(order('control-A', 12, 1), current)).toBe('apply');
+  });
+
+  it('B. treats an equal sequence in the same session as a duplicate', () => {
+    expect(
+      classifyAudienceEnvelope(order('control-A', 10, 5000), order('control-A', 10, 5000)),
+    ).toBe('duplicate');
+    expect(
+      classifyAudienceEnvelope(order('control-A', 10, 9000), order('control-A', 10, 5000)),
+    ).toBe('duplicate');
+  });
+
+  it('C. treats a lower sequence in the same session as stale', () => {
+    expect(
+      classifyAudienceEnvelope(order('control-A', 9, 9999), order('control-A', 10, 5000)),
+    ).toBe('stale');
+  });
+
+  it('D. treats an older timestamp from a different session as stale', () => {
+    expect(
+      classifyAudienceEnvelope(order('control-A', 999, 4999), order('control-B', 1, 5000)),
+    ).toBe('stale');
+  });
+
+  it('E. treats an equal timestamp from a different session as stale', () => {
+    expect(
+      classifyAudienceEnvelope(order('control-A', 999, 5000), order('control-B', 1, 5000)),
+    ).toBe('stale');
+  });
+
+  it('F. accepts a strictly newer timestamp from a different session regardless of sequence', () => {
+    expect(
+      classifyAudienceEnvelope(order('control-B', 1, 5001), order('control-A', 999, 5000)),
+    ).toBe('apply');
+  });
+
   it('accepts a newer session with a lower sequence number after a high-sequence older session', () => {
     const sessionA = order('control-A', 50, 1000);
     const sessionB = order('control-B', 1, 2000);
@@ -81,7 +120,7 @@ describe('Session-aware message ordering', () => {
     expect(classifyAudienceEnvelope(order('control-A', 9, 6000), current)).toBe('stale');
     expect(classifyAudienceEnvelope(order('control-A', 11, 5000), current)).toBe('apply');
     expect(classifyAudienceEnvelope(order('control-A', 11, 5001), current)).toBe('apply');
-    expect(classifyAudienceEnvelope(order('control-A', 11, 4999), current)).toBe('stale');
+    expect(classifyAudienceEnvelope(order('control-A', 11, 4999), current)).toBe('apply');
   });
 
   it('applies Session B after Session A on the audience display and rejects old Session A replays', () => {

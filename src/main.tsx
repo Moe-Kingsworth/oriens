@@ -6,7 +6,6 @@ import { App } from './App';
 import { getCurrentPath } from './lib/router';
 import { flushPersist, initApp, useAppStore } from './store/appStore';
 import { initBibleStore } from './store/bibleStore';
-import { initLive } from './store/liveStore';
 import { initAudienceOutput } from './store/audienceOutputStore';
 import { registerServiceWorker } from './lib/offline/swRegistration';
 
@@ -47,7 +46,6 @@ if (isOutput) {
   initApp()
     .then(() => {
       initAudienceOutput();
-      initLive();
       initBibleStore();
       const uiTheme = useAppStore.getState().data.settings.uiTheme;
       document.documentElement.dataset.uiTheme = uiTheme;

@@ -21,6 +21,16 @@ const distDir = path.join(root, 'dist');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
 
+// The local relay is loopback-only: it has no remote authentication, so never
+// silently bind it to a non-loopback interface.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+if (!LOOPBACK_HOSTS.has(host.trim().toLowerCase())) {
+  console.error(
+    `ORIENS: refusing to bind the local relay to non-loopback host "${host}". Use 127.0.0.1 or localhost.`,
+  );
+  process.exit(1);
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',

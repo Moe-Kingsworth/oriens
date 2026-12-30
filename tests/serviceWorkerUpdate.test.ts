@@ -271,6 +271,47 @@ describe('Service worker lifecycle and safe update activation', () => {
     }
   });
 
+  it('blocks update activation after a stale restore attempt against conflicting persistence', async () => {
+    await seedPersisted('Newer Active Output', true);
+    // A stale localStorage record claims inactive with older content.
+    localStorage.setItem(
+      'oriens-output',
+      JSON.stringify({
+        state: sampleState('Stale Inactive Snapshot'),
+        order: {
+          session: 'control-session-a',
+          seq: 1,
+          ts: 1000,
+          messageId: 'control-session-a:1',
+        },
+        cleared: false,
+        updatedAt: 1000,
+        projectionActive: false,
+      }),
+    );
+    resetAudienceOutputStore();
+    resetLiveSyncClients();
+    // Restore reconciles the stale mirror against authoritative IDB: active
+    // projection and newer content are preserved.
+    await useAudienceOutputStore.getState().restore();
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+    expect(useAudienceOutputStore.getState().publishedState?.sourceTitle).toBe(
+      'Newer Active Output',
+    );
+    const sw = await setupFakeSw({ controller: true, waitingAtLoad: true });
+    try {
+      const result = await sw.handle.applyUpdate();
+      expect(result).toEqual({ applied: false, reason: 'projection-active' });
+      expect(sw.waiting.postMessage).not.toHaveBeenCalled();
+      expect(sw.reload).not.toHaveBeenCalled();
+      expect(sw.handle.getState().updateAvailable).toBe(true);
+    } finally {
+      sw.dispose();
+      resetAudienceOutputStore();
+      resetLiveSyncClients();
+    }
+  });
+
   it('activates a waiting update safely when projection is inactive and reloads exactly once', async () => {
     await seedPersisted('Inactive Output', false);
     const sw = await setupFakeSw({ controller: true, waitingAtLoad: true });

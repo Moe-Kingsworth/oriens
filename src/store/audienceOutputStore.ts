@@ -8,7 +8,11 @@ import {
   type SyncEnvelope,
   type SyncStatus,
 } from '../lib/live/sync';
-import { loadPersistedAudienceOutput, persistProjectionActive } from '../lib/live/outputState';
+import {
+  flushProjectionStatePersistence,
+  loadPersistedAudienceOutput,
+  persistProjectionActive,
+} from '../lib/live/outputState';
 import { classifyAudienceEnvelope } from '../lib/live/protocol';
 import { collectLiveMediaIds } from '../lib/live/buildLiveState';
 import { resetMediaRelayState, syncMediaToRelay } from '../lib/live/mediaRelay';
@@ -33,6 +37,8 @@ export interface AudienceOutputState {
   status: SyncStatus;
   /** Last projection/output error (operator facing). */
   error: string | null;
+  /** Latest persisted projection-metadata revision applied/known in memory. */
+  projectionRevision: number;
 }
 
 export interface AudienceOutputActions {
@@ -65,6 +71,7 @@ const initialAudienceState: AudienceOutputState = {
   relayConnected: false,
   status: 'disconnected',
   error: null,
+  projectionRevision: 0,
 };
 
 let initialized = false;
@@ -73,6 +80,10 @@ let clientCleanups: (() => void)[] = [];
 let relayUrlApplied: string | null = null;
 let syncGeneration = 0;
 let restoring = false;
+/** In-memory concurrency guard for Project/Stop metadata changes (not persisted). */
+let projectionStateEpoch = 0;
+let restorePromise: Promise<void> | null = null;
+let restoreGeneration = 0;
 
 function clientForCurrentSettings() {
   const relayUrl = useAppStore.getState().data.settings.relayUrl || null;
@@ -116,6 +127,7 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
       set({ error: 'Could not publish to the audience output.' });
       return false;
     }
+    projectionStateEpoch += 1;
     set({
       projectionActive: true,
       publishedState: state,
@@ -131,7 +143,13 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
       error: null,
     });
     syncPublishedMedia(state);
-    void persistProjectionActive(true);
+    void persistProjectionActive(true).then((revision) => {
+      if (typeof revision === 'number' && revision > 0) {
+        useAudienceOutputStore.setState((current) => ({
+          projectionRevision: Math.max(current.projectionRevision, revision),
+        }));
+      }
+    });
     // If a same-browser audience display acknowledged synchronously while the
     // envelope was being dispatched, reflect that acknowledgement now.
     const ack = client.getLastAck();
@@ -172,8 +190,15 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
     // Stopping projection mode never clears, blanks, hides or replaces the
     // last published audience output; it only disables automatic updates.
     if (!get().projectionActive) return;
+    projectionStateEpoch += 1;
     set({ projectionActive: false });
-    void persistProjectionActive(false);
+    void persistProjectionActive(false).then((revision) => {
+      if (typeof revision === 'number' && revision > 0) {
+        useAudienceOutputStore.setState((current) => ({
+          projectionRevision: Math.max(current.projectionRevision, revision),
+        }));
+      }
+    });
   },
 
   clearOutput: () => {
@@ -199,79 +224,116 @@ export const useAudienceOutputStore = create<AudienceOutputStore>((set, get) => 
     return true;
   },
 
-  restore: async () => {
-    restoring = true;
-    try {
-      const persisted = await loadPersistedAudienceOutput();
-      if (!persisted) return;
-      const current = get();
-      const order = persisted.order;
-      // Establish whether this persisted snapshot is authoritative before
-      // mutating ANY state (including projectionActive metadata).
-      let authoritative = false;
-      let contentApplies = false;
-      if (order) {
-        const disposition = classifyAudienceEnvelope(order, current.lastMessage);
-        if (disposition === 'stale') {
-          // Reject the stale content AND its projection metadata together.
-          return;
-        }
-        if (disposition === 'apply') {
-          authoritative = true;
-          contentApplies = true;
-        } else if (disposition === 'duplicate') {
-          // Same accepted message: content is already current; do not mutate
-          // projection metadata from a non-newer snapshot.
-          authoritative = true;
-        }
-      } else if (!current.lastMessage) {
-        // Projection-only snapshot with no accepted output yet.
-        authoritative = true;
-      } else {
-        // Orderless snapshot cannot override an accepted audience output.
-        return;
-      }
-      if (!authoritative) return;
+  restore: () => {
+    if (restorePromise) return restorePromise;
+    const generation = ++restoreGeneration;
+    const operation = (async () => {
+      restoring = true;
+      try {
+        // Wait for any in-flight Project/Stop persistence writes first so the
+        // snapshot we reconcile reflects them.
+        await flushProjectionStatePersistence();
+        if (restoreGeneration !== generation) return;
+        const startEpoch = projectionStateEpoch;
+        const persisted = await loadPersistedAudienceOutput();
+        if (restoreGeneration !== generation) return;
+        if (!persisted) return;
+        const order = persisted.order;
 
-      // Only restore the client mirror from an authoritative snapshot (never
-      // from stale state).
-      const client = clientForCurrentSettings();
-      await client.restorePersistedState();
-
-      set((latest) => {
-        if (!contentApplies) return {};
-        // Re-check against the latest state in case a publish/stop happened
-        // while awaiting storage/client restoration.
-        if (order) {
-          const disposition = classifyAudienceEnvelope(order, latest.lastMessage);
-          if (disposition !== 'apply') return {};
-        } else if (latest.lastMessage) {
-          // An orderless projection-only snapshot must not override an output
-          // accepted while storage restoration was in flight.
-          return {};
+        // Only seed the sync client with content that is not stale relative to
+        // the store's accepted state. Projection metadata is reconciled
+        // independently below.
+        const currentOrder = get().lastMessage;
+        const persistedContentNotStale = order
+          ? classifyAudienceEnvelope(order, currentOrder) !== 'stale'
+          : !currentOrder;
+        if (persistedContentNotStale) {
+          // Apply the same reconciled snapshot to the sync client mirror. The
+          // client enforces its own ordering and never replaces newer state.
+          const client = clientForCurrentSettings();
+          await client.restorePersistedState(persisted);
+          if (restoreGeneration !== generation) return;
         }
-        const projectionActive =
-          typeof persisted.projectionActive === 'boolean'
-            ? persisted.projectionActive
-            : latest.projectionActive;
-        return {
-          projectionActive,
-          publishedState: persisted.state ?? (persisted.cleared ? null : latest.publishedState),
-          outputCleared: persisted.cleared,
-          lastMessage: order
-            ? {
+
+        let contentApplied = false;
+        let stateForMedia: LiveState | null = null;
+        let metadataApplied = false;
+        set((latest) => {
+          const updates: Partial<AudienceOutputState> = {};
+
+          // ---- Content authority (independent of projection metadata) -----
+          const contentDisposition = order
+            ? classifyAudienceEnvelope(order, latest.lastMessage)
+            : latest.lastMessage
+              ? 'stale'
+              : 'apply';
+          if (contentDisposition === 'apply') {
+            updates.publishedState =
+              persisted.state ?? (persisted.cleared ? null : latest.publishedState);
+            updates.outputCleared = persisted.cleared;
+            if (order) {
+              updates.lastMessage = {
                 session: order.session,
                 seq: order.seq,
                 ts: order.ts,
                 messageId: order.messageId,
+              };
+            }
+            contentApplied = true;
+            stateForMedia = persisted.state;
+          }
+
+          // ---- Projection metadata authority (independent of content) -----
+          // Guarded against a Project/Stop that happened while this restore was
+          // awaiting storage or the sync client, and by its own monotonic
+          // metadata revision.
+          const epochUnchanged = projectionStateEpoch === startEpoch;
+          if (epochUnchanged && typeof persisted.projectionActive === 'boolean') {
+            const persistedRevision =
+              typeof persisted.projectionRevision === 'number' ? persisted.projectionRevision : 0;
+            const currentRevision = latest.projectionRevision ?? 0;
+            let nextProjectionActive: boolean | undefined;
+            if (persistedRevision > currentRevision) {
+              // Explicit newer metadata revision has independent authority,
+              // even when the persisted content itself is stale.
+              nextProjectionActive = persisted.projectionActive;
+            } else if (persistedRevision === currentRevision) {
+              if (currentRevision === 0 && contentDisposition !== 'stale') {
+                // Legacy metadata without a revision: apply only with accepted
+                // content. A conflicting duplicate fails closed (active wins).
+                nextProjectionActive =
+                  contentDisposition === 'duplicate' &&
+                  latest.projectionActive !== persisted.projectionActive
+                    ? true
+                    : persisted.projectionActive;
+              } else if (
+                currentRevision > 0 &&
+                latest.projectionActive !== persisted.projectionActive
+              ) {
+                // Conflicting metadata at the same explicit revision: fail
+                // closed so update activation is never wrongly enabled.
+                nextProjectionActive = true;
               }
-            : latest.lastMessage,
-        };
-      });
-      if (contentApplies && persisted.state) syncPublishedMedia(persisted.state);
-    } finally {
-      restoring = false;
-    }
+            }
+            if (nextProjectionActive !== undefined) {
+              updates.projectionActive = nextProjectionActive;
+              updates.projectionRevision = persistedRevision;
+              metadataApplied = true;
+            }
+          }
+          return updates;
+        });
+        if (metadataApplied) projectionStateEpoch += 1;
+        if (contentApplied && stateForMedia) syncPublishedMedia(stateForMedia);
+      } finally {
+        if (restoreGeneration === generation) {
+          restoring = false;
+          restorePromise = null;
+        }
+      }
+    })();
+    restorePromise = operation;
+    return operation;
   },
 
   replayLatest: () => {
@@ -387,6 +449,10 @@ export function getAudienceOutputSyncState(): {
 /** Tear down sync wiring and reset store state (tests / teardown). */
 export function resetAudienceOutputStore(): void {
   syncGeneration += 1;
+  projectionStateEpoch += 1;
+  restoreGeneration += 1;
+  restoring = false;
+  restorePromise = null;
   detachClientSubscriptions();
   if (settingsUnsubscribe) settingsUnsubscribe();
   settingsUnsubscribe = null;

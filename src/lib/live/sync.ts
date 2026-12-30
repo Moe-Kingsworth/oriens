@@ -20,6 +20,7 @@ import {
   persistAudienceClear,
   savePersistedAudienceOutput,
   type OutputOrder,
+  type PersistedAudienceOutput,
 } from './outputState';
 
 export type SyncRole = 'operator' | 'output';
@@ -110,14 +111,10 @@ export function getLatestPublishedState(): LiveState | null {
   return getLatestPublishedEnvelope()?.envelope.state ?? null;
 }
 
-/**
- * Restore the latest persisted audience output into memory (control-panel
- * reload / display reconnect). Reads IndexedDB asynchronously and returns the
- * persisted record, seeding the synchronous mirror.
- */
-export async function restoreLatestOutputFromStorage(): Promise<OutputEnvelopeRecord | null> {
-  const stored = await loadPersistedAudienceOutput();
-  if (!stored || (!stored.state && !stored.cleared)) return latestPublishedEnvelope;
+function envelopeRecordFromPersisted(
+  stored: PersistedAudienceOutput | null | undefined,
+): OutputEnvelopeRecord | null {
+  if (!stored || (!stored.state && !stored.cleared)) return null;
   const envelope: SyncEnvelope = {
     op: stored.cleared ? 'CLEAR' : 'PROJECT',
     session: stored.order?.session ?? 'persisted',
@@ -126,7 +123,7 @@ export async function restoreLatestOutputFromStorage(): Promise<OutputEnvelopeRe
     messageId: stored.order?.messageId ?? messageIdFor(stored.order?.session ?? 'persisted', 0),
     state: stored.state ?? null,
   };
-  const record: OutputEnvelopeRecord = {
+  return {
     envelope,
     order: {
       session: envelope.session,
@@ -135,6 +132,20 @@ export async function restoreLatestOutputFromStorage(): Promise<OutputEnvelopeRe
       messageId: envelope.messageId ?? '',
     },
   };
+}
+
+/**
+ * Restore the latest reconciled persisted audience output into memory
+ * (control-panel reload / display reconnect), seeding the synchronous mirror.
+ * An optional already-reconciled snapshot can be supplied so the store and
+ * client apply the exact same authoritative record.
+ */
+export async function restoreLatestOutputFromStorage(
+  persisted?: PersistedAudienceOutput | null,
+): Promise<OutputEnvelopeRecord | null> {
+  const stored = persisted === undefined ? await loadPersistedAudienceOutput() : persisted;
+  const record = envelopeRecordFromPersisted(stored);
+  if (!record) return latestPublishedEnvelope;
   // Never let older persisted state replace a newer in-memory accepted state.
   if (latestPublishedEnvelope) {
     const disposition = classifyAudienceEnvelope(record.order, latestPublishedEnvelope.order);
@@ -395,9 +406,13 @@ export class LiveSyncClient {
     return this.latestAck;
   }
 
-  /** Seed the control session from persisted state (after reload). */
-  async restorePersistedState(): Promise<void> {
-    const record = await restoreLatestOutputFromStorage();
+  /**
+   * Seed the control session from persisted state (after reload). When an
+   * already-reconciled snapshot is supplied, the client and store apply the
+   * same authoritative record rather than reading storage independently.
+   */
+  async restorePersistedState(persisted?: PersistedAudienceOutput | null): Promise<void> {
+    const record = await restoreLatestOutputFromStorage(persisted);
     if (!record) return;
     // Adopt the persisted state only when no newer accepted envelope exists.
     const current = this.lastPublishedEnvelope;
