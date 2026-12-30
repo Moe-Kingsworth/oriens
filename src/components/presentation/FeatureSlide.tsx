@@ -337,6 +337,56 @@ function ChoirBody({ slide }: { slide: Slide }) {
 }
 
 /**
+ * Urgent announcement broadcast lower third: urgent/breaking indicator,
+ * headline, main announcement text and optional image holder. Without an
+ * image the layout remains complete and balanced.
+ */
+function UrgentAnnouncementBody({
+  slide,
+  style,
+  mediaTypes,
+}: {
+  slide: Slide;
+  style: FeatureStyleSettings;
+  mediaTypes: Record<string, string>;
+}) {
+  const showIndicator = style.urgentIndicatorEnabled !== false;
+  const imageMime = slide.mediaId ? (mediaTypes[slide.mediaId] ?? '') : '';
+  const hasImage = Boolean(slide.mediaId);
+  const indicatorText =
+    slide.kicker && /^(urgent|breaking)$/i.test(slide.kicker.trim())
+      ? slide.kicker.trim()
+      : 'URGENT';
+  const heightStyle = (style.urgentBarHeight ?? 0) > 0 ? `${style.urgentBarHeight}%` : undefined;
+  return (
+    <div className="urgent-lt">
+      <div className="urgent-lt-panel" style={{ minHeight: heightStyle }}>
+        <FeatureBackground style={style} mediaTypes={mediaTypes} kind="band" />
+        <div className="urgent-lt-content">
+          {showIndicator && (
+            <span className="urgent-lt-indicator">
+              <span className="urgent-lt-dot" aria-hidden="true" />
+              {indicatorText}
+            </span>
+          )}
+          <div className="urgent-lt-body">
+            <div className="urgent-lt-text">
+              {slide.title && <h2 className="urgent-lt-headline">{parseEmphasis(slide.title)}</h2>}
+              {slide.body && <p className="urgent-lt-message">{slide.body}</p>}
+            </div>
+            {hasImage && (
+              <div className="urgent-lt-image" aria-hidden="true">
+                <MediaVisual mediaId={slide.mediaId} mime={imageMime} allowVideo={false} alt="" />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Reference-accurate feature slide renderer with full per-feature
  * customization. Uses the same output for Preview, Live and OBS.
  */
@@ -364,7 +414,7 @@ export function FeatureSlide({
       ? 'center'
       : style.textAlign;
   const horizontal = style.contentHorizontal;
-  const vertical = style.contentVertical;
+  const vertical = feature === 'announcements' && slide.urgent ? 'bottom' : style.contentVertical;
   const baseFont = BASE_FONT_BY_FEATURE[feature] ?? 62;
   const scale = style.fontSize / baseFont;
   const showPartIndicator =
@@ -380,7 +430,12 @@ export function FeatureSlide({
     style.slideNumberLightOutlineOpacity,
   );
 
+  const isUrgentAnnouncement = feature === 'announcements' && slide.urgent === true;
+  const isChoir = feature === 'choir';
   const vars = {
+    '--urgent-bar-width': `${style.urgentBarWidth ?? 86}%`,
+    '--urgent-bar-bottom': `${style.urgentBarBottom ?? 5}%`,
+    '--urgent-bar-position': style.urgentBarPosition ?? 'bottom',
     '--feature-body-font': style.fontFamily,
     '--feature-heading-font': style.headingFontFamily,
     '--feature-text-color': textColor,
@@ -407,11 +462,14 @@ export function FeatureSlide({
   const rootClassName = cx(
     'slide',
     'feature-slide',
+    (isChoir || isUrgentAnnouncement) && 'feature-transparent-host',
     `feature-${feature}`,
     `slide-layout-${slide.layout}`,
     broadcastClass,
     light && 'slide-light',
     showNumber && 'show-slide-number',
+    isUrgentAnnouncement && 'feature-urgent-announcement',
+    isChoir && 'feature-choir-liner',
     alignment === 'center' && 'slide-align-center',
     alignment === 'right' && 'slide-align-right',
   );
@@ -442,10 +500,15 @@ export function FeatureSlide({
       data-n={slide.slideNumber}
       data-animation={animationAttr}
       data-feature={feature}
+      data-urgent-position={
+        isUrgentAnnouncement ? (style.urgentBarPosition ?? 'bottom') : undefined
+      }
     >
-      <FeatureBackground style={style} mediaTypes={mediaTypes} kind="slide" />
+      {!isChoir && !isUrgentAnnouncement && (
+        <FeatureBackground style={style} mediaTypes={mediaTypes} kind="slide" />
+      )}
 
-      {slide.mediaId && feature === 'announcements' && (
+      {slide.mediaId && feature === 'announcements' && !slide.urgent && (
         <div className="ref-sd-image" aria-hidden="true">
           <MediaVisual
             mediaId={slide.mediaId}
@@ -485,13 +548,25 @@ export function FeatureSlide({
 
       <div className="feature-content" style={contentStyle}>
         <div className="feature-inner" style={innerStyle}>
-          {feature === 'announcements' && <AnnouncementBody slide={slide} style={style} />}
+          {feature === 'announcements' &&
+            (slide.urgent ? (
+              <UrgentAnnouncementBody slide={slide} style={style} mediaTypes={mediaTypes} />
+            ) : (
+              <AnnouncementBody slide={slide} style={style} />
+            ))}
           {feature === 'hymns' && <HymnBody slide={slide} style={style} />}
           {feature === 'prayers' && <PrayerBody slide={slide} style={style} />}
           {feature === 'bible' && <BibleBody slide={slide} style={style} />}
           {feature === 'notes' && <NotesBody slide={slide} style={style} />}
           {feature === 'testimony' && <TestimonyBody slide={slide} style={style} />}
-          {feature === 'choir' && <ChoirBody slide={slide} />}
+          {feature === 'choir' && (
+            <div className="choir-liner">
+              <FeatureBackground style={style} mediaTypes={mediaTypes} kind="band" />
+              <div className="choir-liner-content">
+                <ChoirBody slide={slide} />
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

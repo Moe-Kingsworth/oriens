@@ -214,8 +214,8 @@ export function MediaPage() {
   return (
     <div className="page">
       <PageHeader
-        title="Media Library"
-        subtitle="Upload images, logos, backgrounds, videos and documents once and reuse them across presentations, announcements, testimonies, speakers and themes."
+        title="Media"
+        subtitle="Images, logos, backgrounds, videos and documents reused across ORIENS."
         actions={
           <Badge tone="gold" icon="folder">
             {media.length} file{media.length === 1 ? '' : 's'} · {formatBytes(totalBytes)}
@@ -223,10 +223,7 @@ export function MediaPage() {
         }
       />
 
-      <Card
-        title="Upload files"
-        description="Files are stored locally in this browser. Duplicate files are detected by content hash and reused."
-      >
+      <Card title="Upload files" description="Stored locally in this browser.">
         <div className="col">
           <div
             className="upload-drop"
@@ -277,8 +274,7 @@ export function MediaPage() {
               {uploading ? 'Uploading…' : 'Choose files'}
             </Button>
             <span className="small muted grow" style={{ minWidth: 180 }}>
-              Drag and drop files here. Images, logos, backgrounds, videos, PDFs and documents are
-              supported (up to 250 MB each).
+              Drag and drop files here (up to 250 MB each). Duplicate files are reused.
             </span>
           </div>
 

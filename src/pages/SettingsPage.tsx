@@ -18,13 +18,15 @@ import { PastorCardSettings } from '../components/settings/PastorCardSettings';
 import { downloadTextFile, exportBackup, importBackup, readFileAsText } from '../lib/importExport';
 import { clearMediaUrlCache } from '../lib/media';
 import { isValidRelayUrl, normalizeRelayUrl } from '../lib/live/relayUrl';
-import { STUDIO_MODE_REQUIRED_MESSAGE, isLoopbackObsAddress } from '../lib/obs/controller';
+import { isLoopbackObsAddress } from '../lib/obs/controller';
 import { formatBytes } from '../lib/mediaLibrary';
 import { getRepository } from '../lib/storage/repository';
 import { flushPersist, useAppStore } from '../store/appStore';
 import { clearTranslationCache, useBibleStore } from '../store/bibleStore';
 import { useLiveStore } from '../store/liveStore';
-import { useObsStore, getPreviewOutputUrl } from '../store/obsStore';
+import { useObsStore, getOutputUrl } from '../store/obsStore';
+import { useAudienceOutputStore } from '../store/audienceOutputStore';
+import { getControlPanelUrl } from '../lib/output';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -41,25 +43,14 @@ import {
   Select,
   Toggle,
 } from '../components/ui';
-import { SLIDE_LAYOUTS } from '../lib/slides/layouts';
 import { createSlide } from '../lib/slides/generate';
+import { SLIDE_LAYOUTS } from '../lib/slides/layouts';
 import { PresentationStage } from '../components/presentation/PresentationStage';
 
-type SettingsTab =
-  | 'general'
-  | 'presets'
-  | 'bible'
-  | 'prayers'
-  | 'announcements'
-  | 'hymns'
-  | 'notes'
-  | 'testimony'
-  | 'choir'
-  | 'pastor'
-  | 'animations'
-  | 'obs'
-  | 'overlays'
-  | 'data';
+type SettingsTab = 'interface' | 'presentation' | 'appearance' | 'overlays' | 'obs' | 'data';
+
+type AppearanceFeature =
+  'bible' | 'prayers' | 'announcements' | 'hymns' | 'notes' | 'testimony' | 'choir';
 
 const SAMPLE_SLIDE: Slide = createSlide('scripture', {
   kicker: 'SUNDAY SERVICE',
@@ -91,9 +82,11 @@ export function SettingsPage() {
   const settings = useAppStore((s) => s.data.settings);
   const data = useAppStore((s) => s.data);
   const liveState = useLiveStore((s) => s.liveState);
-  const relayConnected = useLiveStore((s) => s.relayConnected);
+  const relayConnected = useAudienceOutputStore((s) => s.relayConnected);
+  const audienceOutput = useAudienceOutputStore();
   const obs = useObsStore();
-  const [tab, setTab] = useState<SettingsTab>('general');
+  const [tab, setTab] = useState<SettingsTab>('interface');
+  const [appearanceFeature, setAppearanceFeature] = useState<AppearanceFeature>('bible');
   const [animationFeature, setAnimationFeature] = useState<FeatureKey>('announcements');
   const preview = usePreviewStore();
   const [includeMedia, setIncludeMedia] = useState(true);
@@ -133,24 +126,7 @@ export function SettingsPage() {
     [liveState, settings.previewShowSample],
   );
 
-  const activeFeature: FeatureKey | null =
-    tab === 'bible'
-      ? 'bible'
-      : tab === 'prayers'
-        ? 'prayers'
-        : tab === 'announcements'
-          ? 'announcements'
-          : tab === 'hymns'
-            ? 'hymns'
-            : tab === 'notes'
-              ? 'notes'
-              : tab === 'testimony'
-                ? 'testimony'
-                : tab === 'choir'
-                  ? 'choir'
-                  : tab === 'animations'
-                    ? animationFeature
-                    : null;
+  const activeFeature: FeatureKey | null = tab === 'appearance' ? appearanceFeature : null;
 
   const settingsPreviewState = useMemo(() => {
     if (!activeFeature) return previewState;
@@ -267,10 +243,10 @@ export function SettingsPage() {
     );
   }, [activeFeature, preview, previewState, settings, data.media, liveState]);
 
-  const copyOutputUrl = async () => {
+  const copyText = async (value: string, message: string) => {
     try {
-      await navigator.clipboard.writeText(getPreviewOutputUrl(settings.relayUrl));
-      toast('Preview URL copied.');
+      await navigator.clipboard.writeText(value);
+      toast(message);
     } catch {
       toast('Could not copy automatically — select and copy the URL manually.', 'error');
     }
@@ -365,25 +341,17 @@ export function SettingsPage() {
               onChange={setTab}
               ariaLabel="Settings sections"
               options={[
-                { value: 'general', label: 'General' },
-                { value: 'presets', label: 'Presets' },
-                { value: 'bible', label: 'Bible' },
-                { value: 'prayers', label: 'Prayers' },
-                { value: 'announcements', label: 'Announcements' },
-                { value: 'hymns', label: 'Hymns' },
-                { value: 'notes', label: 'Notes' },
-                { value: 'testimony', label: 'Testimony' },
-                { value: 'choir', label: 'Choir Lyrics' },
-                { value: 'pastor', label: 'Pastor Card' },
-                { value: 'animations', label: 'Animations' },
-                { value: 'obs', label: 'OBS output' },
-                { value: 'overlays', label: 'Lower 3rd & ticker' },
+                { value: 'interface', label: 'Interface' },
+                { value: 'presentation', label: 'Presentation & presets' },
+                { value: 'appearance', label: 'Feature appearance' },
+                { value: 'overlays', label: 'Speaker card & ticker' },
+                { value: 'obs', label: 'OBS & output' },
                 { value: 'data', label: 'Data & backup' },
               ]}
             />
           </div>
 
-          {tab === 'general' && (
+          {tab === 'interface' && (
             <>
               <Card
                 title="Interface theme"
@@ -427,6 +395,23 @@ export function SettingsPage() {
                 </div>
               </Card>
 
+              <Card title="Navigation preferences">
+                <div className="col">
+                  <Toggle
+                    checked={settings.quickActionsOpen}
+                    onChange={(quickActionsOpen) =>
+                      useAppStore.getState().updateSettings({ quickActionsOpen })
+                    }
+                    label="Show Quick Actions panel"
+                    description="Quick Actions occupy a reserved layout column beside the workspace on wide screens and an inline area above the workspace on narrower screens. They never cover the workspace."
+                  />
+                </div>
+              </Card>
+            </>
+          )}
+
+          {tab === 'presentation' && (
+            <>
               <Card
                 title="Presentation themes"
                 description="Choose a starting point for your church presentation appearance, then fine-tune it below."
@@ -629,7 +614,7 @@ export function SettingsPage() {
             </>
           )}
 
-          {tab === 'obs' && (
+          {tab === 'presentation' && (
             <>
               <Card
                 title="Display resolution & aspect ratio"
@@ -740,116 +725,44 @@ export function SettingsPage() {
                   </Select>
                 </Field>
               </Card>
+              <PresetsPanel />
             </>
           )}
 
-          {tab === 'presets' && <PresetsPanel />}
-
-          {tab === 'bible' && <FeatureStyleEditor key="bible" feature="bible" />}
-
-          {tab === 'prayers' && <FeatureStyleEditor key="prayers" feature="prayers" />}
-
-          {tab === 'announcements' && (
-            <FeatureStyleEditor key="announcements" feature="announcements" />
-          )}
-
-          {tab === 'hymns' && <FeatureStyleEditor key="hymns" feature="hymns" />}
-
-          {tab === 'notes' && <FeatureStyleEditor key="notes" feature="notes" />}
-
-          {tab === 'testimony' && <FeatureStyleEditor key="testimony" feature="testimony" />}
-
-          {tab === 'choir' && <FeatureStyleEditor key="choir" feature="choir" />}
-
-          {tab === 'pastor' && <PastorCardSettings />}
-
-          {tab === 'animations' && (
-            <AnimationEditor feature={animationFeature} onFeatureChange={setAnimationFeature} />
+          {tab === 'appearance' && (
+            <>
+              <div className="settings-tab-row">
+                <Segmented
+                  value={appearanceFeature}
+                  onChange={(value) => setAppearanceFeature(value as AppearanceFeature)}
+                  ariaLabel="Appearance feature"
+                  options={[
+                    { value: 'bible', label: 'Bible' },
+                    { value: 'prayers', label: 'Prayers' },
+                    { value: 'announcements', label: 'Announcements' },
+                    { value: 'hymns', label: 'Hymns' },
+                    { value: 'notes', label: 'Notes' },
+                    { value: 'testimony', label: 'Testimony' },
+                    { value: 'choir', label: 'Choir Lyrics' },
+                  ]}
+                />
+              </div>
+              <FeatureStyleEditor key={appearanceFeature} feature={appearanceFeature} />
+              <Card
+                title="Animation"
+                description="Per-feature animation for the selected appearance feature."
+              >
+                <AnimationEditor
+                  feature={animationFeature}
+                  onFeatureChange={(value) => setAnimationFeature(value)}
+                />
+              </Card>
+            </>
           )}
 
           {tab === 'overlays' && (
             <>
-              <Card
-                title="Lower third appearance"
-                description="Global colours and sizing for speaker lower thirds. Element visibility and presets are managed on the Speakers page."
-              >
-                <div className="form-grid">
-                  <ColorField
-                    label="Panel background"
-                    value={theme.lowerThird.backgroundColor}
-                    onChange={(backgroundColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ backgroundColor })
-                    }
-                  />
-                  <ColorField
-                    label="Name colour"
-                    value={theme.lowerThird.textColor}
-                    onChange={(textColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ textColor })
-                    }
-                  />
-                  <ColorField
-                    label="Title colour"
-                    value={theme.lowerThird.titleColor}
-                    onChange={(titleColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ titleColor })
-                    }
-                  />
-                  <ColorField
-                    label="Accent colour"
-                    value={theme.lowerThird.accentColor}
-                    onChange={(accentColor) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ accentColor })
-                    }
-                  />
-                  <RangeField
-                    label="Name font size"
-                    value={theme.lowerThird.fontSize}
-                    min={24}
-                    max={88}
-                    unit="px"
-                    onChange={(fontSize) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ fontSize })
-                    }
-                  />
-                  <RangeField
-                    label="Corner radius"
-                    value={theme.lowerThird.radius}
-                    min={0}
-                    max={36}
-                    unit="px"
-                    onChange={(radius) =>
-                      useAppStore.getState().updateLowerThirdAppearance({ radius })
-                    }
-                  />
-                  <Field label="Horizontal position">
-                    <Segmented
-                      value={theme.lowerThird.position}
-                      onChange={(position) =>
-                        useAppStore.getState().updateLowerThirdAppearance({ position })
-                      }
-                      ariaLabel="Lower third horizontal position"
-                      options={[
-                        { value: 'left', label: 'Left' },
-                        { value: 'center', label: 'Centre' },
-                        { value: 'right', label: 'Right' },
-                      ]}
-                    />
-                  </Field>
-                  <Field label="Elements (edit on Speakers page)">
-                    <div className="row-wrap" style={{ paddingTop: 4 }}>
-                      {settings.lowerThird.showPhoto && <Badge tone="gold">Photo</Badge>}
-                      {settings.lowerThird.showName && <Badge tone="gold">Name</Badge>}
-                      {settings.lowerThird.showTitle && <Badge tone="gold">Title</Badge>}
-                      {settings.lowerThird.showDescription && (
-                        <Badge tone="gold">Description</Badge>
-                      )}
-                      <Badge>{settings.lowerThird.layout}</Badge>
-                    </div>
-                  </Field>
-                </div>
-              </Card>
-
+              <PastorCardSettings />
               <Card
                 title="Announcement ticker appearance"
                 description="Enable and edit ticker text on the Announcements page. These settings control how it looks and moves."
@@ -927,8 +840,133 @@ export function SettingsPage() {
           {tab === 'obs' && (
             <>
               <Card
-                title="OBS WebSocket connection"
-                description="Optional integration with OBS Studio 28+ (WebSocket Server 5.x). ORIENS works fully without OBS."
+                title="OBS Browser Source — two URLs only"
+                description="ORIENS publishes ordinary content directly to one persistent audience output. Add one OBS Studio Browser Source pointing at the Audience Output URL; OBS Studio chooses scenes and transitions."
+              >
+                <div className="col col-gap-lg">
+                  <div className="obs-status-row">
+                    <span className="grow small">
+                      <strong>1 · ORIENS Control Panel</strong> — open this in your browser (or as
+                      an OBS Custom Browser Dock). Select content in the internal preview and press
+                      Project to publish it.
+                    </span>
+                  </div>
+                  <div className="row-wrap">
+                    <code
+                      className="mono"
+                      style={{
+                        padding: '7px 9px',
+                        background: 'var(--bg-input)',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        flex: 1,
+                        minWidth: 200,
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {getControlPanelUrl()}
+                    </code>
+                    <Button
+                      icon="copy"
+                      onClick={() =>
+                        void copyText(getControlPanelUrl(), 'Control Panel URL copied.')
+                      }
+                    >
+                      Copy Control URL
+                    </Button>
+                  </div>
+                  <div className="row-wrap">
+                    <code
+                      className="mono"
+                      style={{
+                        padding: '7px 9px',
+                        background: 'var(--bg-input)',
+                        borderRadius: 8,
+                        border: '1px solid var(--border)',
+                        flex: 1,
+                        minWidth: 200,
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      {getOutputUrl(settings.relayUrl)}
+                    </code>
+                    <Button
+                      icon="copy"
+                      onClick={() =>
+                        void copyText(
+                          getOutputUrl(settings.relayUrl),
+                          'Audience Output URL copied.',
+                        )
+                      }
+                    >
+                      Copy Output URL
+                    </Button>
+                    <Button
+                      icon="external"
+                      onClick={() => window.open(getOutputUrl(settings.relayUrl), 'oriens-output')}
+                    >
+                      Open Audience Output
+                    </Button>
+                  </div>
+                  <Notice tone="info">
+                    <strong>2 · Audience Output</strong> — add exactly one Browser Source in OBS
+                    Studio pointing at the Audience Output URL above, sized {settings.display.width}{' '}
+                    × {settings.display.height} ({settings.display.aspectRatio}). This URL is stable
+                    and never changes by category, scene, slot or content. No additional OBS URLs,
+                    Preview scene allocation or OBS WebSocket connection are required. The output is
+                    transparent when nothing is published, so it composites cleanly over cameras.
+                  </Notice>
+                  <div className="obs-status-row">
+                    <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
+                    <span className="grow">
+                      {relayConnected
+                        ? 'Local relay connected — the Audience Output Browser Source and other browsers receive updates.'
+                        : 'No relay connection — same-browser audience output tabs still sync via BroadcastChannel and IndexedDB persistence.'}
+                    </span>
+                    <Badge tone={relayConnected ? 'green' : 'neutral'}>
+                      {relayConnected ? 'Relay linked' : 'Local channel'}
+                    </Badge>
+                  </div>
+                  <div className="obs-status-row">
+                    <span className={`status-dot${audienceOutput.delivered ? ' ready' : ''}`} />
+                    <span className="grow small">
+                      <strong>Audience display delivery:</strong>{' '}
+                      {audienceOutput.projectionActive
+                        ? audienceOutput.delivered
+                          ? 'Audience display acknowledged the latest published output.'
+                          : 'Published — waiting for the audience display acknowledgement (not yet confirmed received).'
+                        : audienceOutput.publishedState
+                          ? 'Projection is inactive; the last published audience output is preserved.'
+                          : 'Nothing has been published yet.'}
+                    </span>
+                    <Badge
+                      tone={
+                        audienceOutput.delivered
+                          ? 'green'
+                          : audienceOutput.projectionActive
+                            ? 'gold'
+                            : 'neutral'
+                      }
+                    >
+                      {audienceOutput.projectionActive
+                        ? 'Projection active'
+                        : 'Projection inactive'}
+                    </Badge>
+                  </div>
+                  <Toggle
+                    checked={settings.previewShowSample}
+                    onChange={(previewShowSample) =>
+                      useAppStore.getState().updateSettings({ previewShowSample })
+                    }
+                    label="Show sample slide in appearance previews when nothing is selected"
+                    description="Only affects ORIENS appearance previews in Settings; the audience output is unaffected."
+                  />
+                </div>
+              </Card>
+
+              <Card
+                title="OBS WebSocket — optional diagnostics only"
+                description="OBS WebSocket (OBS Studio 28+ / WebSocket Server 5.x) is optional. ORIENS does not use it to publish content, assign scenes, inspect Program identity or trigger transitions. Configure the single Browser Source manually using the Audience Output URL; connect here only to view read-only OBS status."
               >
                 <div className="col col-gap-lg">
                   <div className="form-grid">
@@ -968,7 +1006,7 @@ export function SettingsPage() {
                         autoComplete="off"
                       />
                     </Field>
-                    <Field label="Browser source name in OBS">
+                    <Field label="Expected Browser Source name (reference only)">
                       <Input
                         value={settings.obs.sourceName}
                         onChange={(e) =>
@@ -982,8 +1020,8 @@ export function SettingsPage() {
                         onChange={(autoReconnect) =>
                           useAppStore.getState().updateObsSettings({ autoReconnect })
                         }
-                        label="Reconnect automatically"
-                        description="If OBS closes, restarts or drops the connection, ORIENS retries with increasing back-off."
+                        label="Reconnect diagnostics automatically"
+                        description="If OBS closes, restarts or drops the diagnostics connection, ORIENS retries with increasing back-off."
                       />
                     </div>
                   </div>
@@ -992,12 +1030,9 @@ export function SettingsPage() {
                     <Notice tone="warning">
                       <strong>HTTPS browser restriction:</strong> this deployment is served over
                       HTTPS, and browsers block insecure <code className="mono">ws://</code>{' '}
-                      connections to non-loopback hosts. Connect to OBS on this computer using{' '}
-                      <code className="mono">127.0.0.1</code> or{' '}
-                      <code className="mono">localhost</code> (supported in Chromium-based
-                      browsers), or run ORIENS locally over <code className="mono">http://</code>{' '}
-                      with <code className="mono">npm start</code> to control OBS on another
-                      computer.
+                      connections to non-loopback hosts. Diagnostics connect to OBS on this computer
+                      using <code className="mono">127.0.0.1</code> or{' '}
+                      <code className="mono">localhost</code>.
                     </Notice>
                   )}
 
@@ -1018,35 +1053,17 @@ export function SettingsPage() {
                           ? 'Connecting…'
                           : obs.status === 'reconnecting'
                             ? 'Reconnecting…'
-                            : 'Not connected'}
+                            : 'Not connected (optional; publishing works without OBS WebSocket)'}
                     </span>
                     {obs.status === 'connected' && (
-                      <Badge
-                        tone={
-                          obs.previewSourceReady
-                            ? 'green'
-                            : obs.studioModeEnabled === false
-                              ? 'gold'
-                              : 'gold'
-                        }
-                      >
-                        {obs.previewSourceReady
-                          ? `OBS Preview ready${obs.previewSceneName ? ` · ${obs.previewSceneName}` : ''}`
-                          : obs.studioModeEnabled === false
-                            ? 'Studio Mode required'
-                            : 'OBS Preview not set up'}
+                      <Badge tone={obs.outputSourceFound ? 'green' : 'neutral'}>
+                        {obs.outputSourceFound
+                          ? `Audience output source found${obs.outputSourceNames.length ? ` · ${obs.outputSourceNames.join(', ')}` : ''}`
+                          : 'No Browser Source matched the Audience Output URL'}
                       </Badge>
                     )}
                   </div>
-                  {obs.status === 'connected' && obs.studioModeEnabled === false && (
-                    <Notice tone="warning">
-                      <strong>Enable Studio Mode in OBS Studio.</strong> Studio Mode is disabled, so
-                      OBS Preview is unavailable. ORIENS will not set up, update, refresh or assign
-                      its Preview source until Studio Mode is enabled in OBS Studio. ORIENS never
-                      enables Studio Mode itself.
-                    </Notice>
-                  )}
-                  {obs.error && <Notice tone="error">{obs.error}</Notice>}
+                  {obs.error && <Notice tone="info">{obs.error}</Notice>}
                   {obs.lastMessage && <Notice tone="success">{obs.lastMessage}</Notice>}
 
                   <div className="toolbar">
@@ -1054,191 +1071,85 @@ export function SettingsPage() {
                     obs.status === 'connecting' ||
                     obs.status === 'reconnecting' ? (
                       <Button icon="x" variant="danger" onClick={() => void obs.disconnect()}>
-                        Disconnect
+                        Disconnect diagnostics
                       </Button>
                     ) : (
                       <Button icon="radio" variant="primary" onClick={() => void obs.connect()}>
-                        Connect to OBS
+                        Connect diagnostics
                       </Button>
                     )}
                     <Button
-                      icon="monitor"
-                      disabled={obs.status !== 'connected'}
-                      title="Create or update the Preview browser source in a verified Preview-only scene (never Program)"
-                      onClick={() =>
-                        void obs.ensurePreviewSource().then((ok) => {
-                          if (!ok) {
-                            const error = useObsStore.getState().error;
-                            toast(
-                              error && /Studio Mode/i.test(error)
-                                ? STUDIO_MODE_REQUIRED_MESSAGE
-                                : (error ?? 'OBS Preview could not be updated safely.'),
-                              'error',
-                            );
-                          }
-                        })
-                      }
-                    >
-                      {obs.previewSourceReady
-                        ? 'Update OBS Preview source'
-                        : 'Set up OBS Preview source'}
-                    </Button>
-                    <Button
                       icon="refresh"
-                      disabled={obs.status !== 'connected' || !obs.previewSourceReady}
-                      title="Reload the Preview browser source (never touches Program)"
-                      onClick={() =>
-                        void obs.refreshPreviewSource().then((ok) => {
-                          if (!ok) {
-                            const error = useObsStore.getState().error;
-                            toast(
-                              error && /Studio Mode/i.test(error)
-                                ? STUDIO_MODE_REQUIRED_MESSAGE
-                                : (error ?? 'OBS Preview refresh failed.'),
-                              'error',
-                            );
-                          }
-                        })
-                      }
+                      disabled={obs.status !== 'connected'}
+                      onClick={() => void obs.refreshProgramState()}
+                      title="Refresh read-only OBS diagnostics"
                     >
-                      Refresh OBS Preview source
+                      Refresh diagnostics
                     </Button>
                   </div>
                   <Notice tone="info">
-                    <strong>OBS Preview source:</strong> “{settings.obs.sourceName} Preview” ·{' '}
-                    {settings.display.width} × {settings.display.height} (
-                    {settings.display.aspectRatio}) · Preview URL{' '}
-                    {getPreviewOutputUrl(settings.relayUrl)}. ORIENS prepares and publishes content
-                    only to OBS Studio Preview; OBS Studio&apos;s native Studio Mode transition
-                    controls when it goes to Program (Live). ORIENS never changes the Program scene,
-                    its sources, or triggers a transition.
+                    ORIENS never calls SetCurrentProgramScene, TriggerStudioModeTransition,
+                    TriggerStudioModeTransitionWithDuration or any scene/source mutation over OBS
+                    WebSocket. OBS Studio remains solely responsible for scene selection and
+                    transitions. Publishing works even when OBS WebSocket is disconnected.
                   </Notice>
+                  {obs.status === 'connected' && obs.studioModeEnabled === false && (
+                    <Notice tone="info">
+                      OBS Studio Mode is off. That is fine: ORIENS does not require Studio Mode or
+                      any internal preview scene. Add the single Audience Output Browser Source to
+                      your chosen OBS scene and use OBS Studio&apos;s own scene controls.
+                    </Notice>
+                  )}
                 </div>
               </Card>
 
-              <Card title="How to connect OBS Studio">
+              <Card
+                title="How to set up OBS Studio"
+                description="Manual two-URL setup; no OBS WebSocket required."
+              >
                 <ol
                   className="small muted"
                   style={{ margin: 0, paddingLeft: 20, lineHeight: 1.75 }}
                 >
                   <li>
-                    In OBS Studio enable <strong>Studio Mode</strong> (it has its own Preview and
-                    Program panes) and add a scene you will use as Program.
+                    Open <strong>{getControlPanelUrl()}</strong> in your browser to use the ORIENS
+                    control panel (this page is also usable as an OBS Custom Browser Dock).
                   </li>
                   <li>
-                    In OBS Studio open <strong>Tools → WebSocket Server Settings</strong>, enable
-                    the WebSocket server, and copy the port and password.
+                    In OBS Studio add one <strong>Browser</strong> source to the scene you want to
+                    display it. Set its URL to <strong>{getOutputUrl(settings.relayUrl)}</strong>,
+                    width {settings.display.width}, height {settings.display.height}. This is the
+                    only OBS Browser Source ORIENS needs.
                   </li>
                   <li>
-                    Enter the address, port and password above and click{' '}
-                    <strong>Connect to OBS</strong>. The status indicator turns green.
+                    Select Bible verses, hymns, choir lyrics, prayers, announcements, notes or
+                    testimonies in ORIENS. They appear only in the control panel&apos;s internal
+                    preview.
                   </li>
                   <li>
-                    Click <strong>Set up OBS Preview source</strong>. ORIENS creates (or updates) a
-                    Browser Source named “{settings.obs.sourceName} Preview” in a dedicated Preview
-                    scene outside Program, sized {settings.display.width} ×{' '}
-                    {settings.display.height}, pointing at the Preview URL, and makes that scene
-                    OBS&apos;s current Preview scene.
+                    Press <strong>Project</strong>. The selected content is published to the
+                    persistent audience output and appears in the OBS Browser Source. While
+                    projection is active, selecting another item automatically updates that same
+                    output.
                   </li>
                   <li>
-                    Prepare content in ORIENS (or press <strong>Enter</strong> /{' '}
-                    <strong>OBS Preview</strong>). ORIENS publishes only to OBS Preview. Review it
-                    in OBS Studio&apos;s Preview pane, then use OBS Studio&apos;s own Studio Mode
-                    transition to take it to Program.
+                    Use OBS Studio&apos;s own scene controls and transitions whenever you want to
+                    show or hide the output scene. <strong>Stop projection</strong> stops automatic
+                    ORIENS updates but leaves the last published content on screen;{' '}
+                    <strong>Clear output</strong> explicitly blanks it.
                   </li>
                 </ol>
-                <p className="tiny dim" style={{ marginTop: 10 }}>
-                  You can also add a Browser Source manually in OBS with the Preview URL from
-                  Settings → OBS output. Add it to your OBS Preview scene and use OBS Studio&apos;s
-                  Studio Mode transition to take it Live. Media files used on slides are pushed
-                  through the local relay cache automatically.
-                </p>
-              </Card>
-            </>
-          )}
-
-          {tab === 'obs' && (
-            <>
-              <Card
-                title="OBS Preview output"
-                description="The Preview output is a separate renderer at #/output?view=preview. Use it as the OBS Preview Browser Source; ORIENS publishes only to this Preview channel and OBS Studio's own Studio Mode transition takes content to Program."
-              >
-                <div className="col col-gap-lg">
-                  <div className="row-wrap">
-                    <code
-                      className="mono"
-                      style={{
-                        padding: '7px 9px',
-                        background: 'var(--bg-input)',
-                        borderRadius: 8,
-                        border: '1px solid var(--border)',
-                        flex: 1,
-                        minWidth: 200,
-                        wordBreak: 'break-all',
-                      }}
-                    >
-                      {getPreviewOutputUrl(settings.relayUrl)}
-                    </code>
-                    <Button icon="copy" onClick={() => void copyOutputUrl()}>
-                      Copy Preview URL
-                    </Button>
-                    <Button
-                      icon="external"
-                      onClick={() =>
-                        window.open(getPreviewOutputUrl(settings.relayUrl), 'oriens-preview')
-                      }
-                    >
-                      Open Preview output
-                    </Button>
-                  </div>
-                  <div className="obs-status-row">
-                    <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
-                    <span className="grow">
-                      {relayConnected
-                        ? 'Broadcast relay connected — OBS Preview Browser Source and other browsers receive Preview updates.'
-                        : 'No relay connection — same-browser output tabs still sync via BroadcastChannel and local storage.'}
-                    </span>
-                    <Badge tone={relayConnected ? 'green' : 'neutral'}>
-                      {relayConnected ? 'Linked' : 'Local only'}
-                    </Badge>
-                  </div>
-                  <Notice tone="info">
-                    <strong>Browser source size:</strong> {settings.display.width} ×{' '}
-                    {settings.display.height}. The output canvas is transparent when nothing is
-                    displayed, so it composites cleanly over cameras in OBS.
-                  </Notice>
-                </div>
               </Card>
 
               <Card
-                title="Preview settings"
-                description="Controls the 16:9 preview shown in the dock and Settings. Live content is always shown when something is playing."
-              >
-                <div className="col">
-                  <Toggle
-                    checked={settings.previewShowSample}
-                    onChange={(previewShowSample) =>
-                      useAppStore.getState().updateSettings({ previewShowSample })
-                    }
-                    label="Show sample slide when nothing is live"
-                    description="When disabled, the preview stays blank/transparent until you present or preview content."
-                  />
-                  <p className="tiny dim">
-                    Current preview canvas: {settings.display.width} × {settings.display.height} (
-                    {settings.display.aspectRatio}).
-                  </p>
-                </div>
-              </Card>
-
-              <Card
-                title="Live relay for static hosting (Vercel)"
-                description="The operator and audience output share live state through BroadcastChannel in the same browser. To sync an OBS Browser Source (separate browser storage) or another browser on a static deployment, point both at the existing local relay server."
+                title="Local relay for static hosting (Vercel) and OBS Browser Source"
+                description="BroadcastChannel syncs the control panel and audience output tabs in the same browser. To reach an OBS Browser Source (separate browser storage) or another browser on static hosting, run the existing local relay and point both ORIENS and the Audience Output URL at it. The relay works entirely on your computer without internet."
               >
                 <div className="col col-gap-lg">
                   <Field
-                    label="Live relay URL (optional)"
+                    label="Local relay URL (optional)"
                     error={relayUrlError}
-                    hint="Leave blank to use the relay included with npm run dev (port 5173), npm run preview / npm start (port 4173) on the same origin. For Vercel, run the existing local relay with npm start on the OBS computer and enter ws://127.0.0.1:4173 here (use ws://127.0.0.1:5173 for npm run dev). The output URL below then includes ?relay=… automatically."
+                    hint="Leave blank to use the relay included with npm run dev (port 5173) and npm run preview / npm start (port 4173) on the same origin. For Vercel, run the local relay with npm start on the OBS computer and enter ws://127.0.0.1:4173 here (use ws://127.0.0.1:5173 for npm run dev). The Audience Output URL above then includes ?relay=… automatically."
                   >
                     <Input
                       value={settings.relayUrl}
@@ -1251,17 +1162,18 @@ export function SettingsPage() {
                   </Field>
                   {relayEndpoint ? (
                     <Notice tone="info" icon="radio">
-                      Custom relay: WebSocket <code className="mono">{relayEndpoint.wsUrl}</code>,
+                      Local relay: WebSocket <code className="mono">{relayEndpoint.wsUrl}</code>,
                       media cache{' '}
-                      <code className="mono">{relayEndpoint.httpBase}/live/media/…</code>. Output
-                      links opened from ORIENS include this relay automatically.
+                      <code className="mono">{relayEndpoint.httpBase}/live/media/…</code>. The
+                      control panel and audience output both connect to this relay; the Audience
+                      Output URL above includes it automatically.
                     </Notice>
                   ) : !relayUrlError ? (
                     <Notice tone="info" icon="radio">
                       Using the same-origin relay when available. On static hosting without a relay
-                      (such as Vercel), operator and output tabs in the same browser still sync
-                      automatically through BroadcastChannel and local storage; an OBS Browser
-                      Source requires the local relay URL above.
+                      (such as Vercel), operator and audience output tabs in the same browser still
+                      sync through BroadcastChannel and IndexedDB persistence; an OBS Browser Source
+                      requires the local relay URL above.
                     </Notice>
                   ) : null}
                 </div>
@@ -1381,7 +1293,7 @@ export function SettingsPage() {
             title={activeFeature ? `${FEATURE_LABELS[activeFeature]} preview` : 'Output preview'}
             description={
               activeFeature
-                ? 'Reflects the current feature settings instantly and publishes changes to OBS Preview. OBS Studio controls when content goes live.'
+                ? 'Reflects the current feature settings instantly in the internal preview; use Project to publish to the persistent audience output.'
                 : 'Reflects the current appearance. When a service is live, this shows the actual output.'
             }
           >

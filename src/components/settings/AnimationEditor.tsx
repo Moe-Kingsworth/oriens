@@ -31,7 +31,7 @@ export function AnimationEditor({
     <div className="col col-gap-lg">
       <Card
         title="Animations & transitions"
-        description="Each feature has its own animation. Choose an effect, duration, direction, easing and when it applies. Preview uses the same renderer as OBS output."
+        description="Each feature has its own animation. Choose an effect, duration, direction, easing and when it applies. The internal preview uses the same renderer as the audience output."
       >
         <div className="col col-gap-lg">
           <Field label="Feature">
@@ -102,13 +102,13 @@ export function AnimationEditor({
               />
               <span className="tiny dim">
                 “Every slide” animates next/previous and direct slide selection. “Only when
-                presentation content changes” animates when a new deck/feature is sent or Preview is
-                prepared in Preview, but not while stepping through slides in the same deck.
+                presentation content changes” animates when a new deck or feature is selected, but
+                not while stepping through slides in the same deck.
               </span>
             </Field>
           </div>
           <Notice tone="info">
-            Animations apply consistently to Preview, OBS Preview, next/previous, direct slide
+            Animations apply consistently to Preview, internal preview, next/previous, direct slide
             selection and feature switches. Only one slide layer is ever rendered — no stacked or
             overlapping transitions.
           </Notice>

@@ -21,6 +21,7 @@ export interface LiveComputationInput {
   total: number;
   sourceTitle: string;
   contentKey?: string;
+  presentationKey?: string | null;
   lowerThird: Omit<LiveLowerThird, 'options' | 'appearance'>;
   settings: AppSettings;
   announcements: Announcement[];
@@ -106,6 +107,7 @@ export function buildLiveState(input: LiveComputationInput): LiveState {
     total: input.total,
     sourceTitle: input.sourceTitle,
     contentKey: input.contentKey,
+    presentationKey: input.presentationKey ?? null,
     theme: settings.theme,
     display: { ...settings.display },
     mediaTypes,

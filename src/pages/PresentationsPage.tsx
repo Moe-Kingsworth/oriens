@@ -4,7 +4,7 @@ import { newId } from '../lib/id';
 import { navigate, useRoute } from '../lib/router';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { navigatePrepared, preparePreview } from '../lib/live/previewBridge';
 import { usePreviewStore } from '../store/previewStore';
 import { toast } from '../store/uiStore';
 import {
@@ -52,7 +52,8 @@ import {
 } from '../components/ui';
 import { Icon } from '../components/ui/Icon';
 import { SlidePreview } from '../components/presentation/SlidePreview';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 
 export function PresentationsPage() {
   const route = useRoute();
@@ -99,7 +100,7 @@ function PresentationList() {
           <EmptyState
             icon="slides"
             title="No presentations yet"
-            message="Create a presentation to prepare slides for a service, or generate slides directly from any library and present them live."
+            message="Create a presentation to prepare slides for a service, or generate slides directly from any library and publish them to internal preview."
             action={
               <Button variant="primary" icon="plus" onClick={() => setCreateOpen(true)}>
                 New presentation
@@ -233,20 +234,88 @@ function PresentationEditor({ id }: { id: string }) {
   const presentationId = presentation?.id ?? null;
   const presentationTitle = presentation?.title ?? '';
 
-  // Editing slides while this presentation is in Preview refreshes OBS Preview.
+  // Editing slides while this presentation is prepared updates its preview
+  // content (and the audience output automatically while projection mode is active).
   useEffect(() => {
     if (!presentationId || slides.length === 0) return;
     const preview = usePreviewStore.getState();
-    if (preview.sourceId !== presentationId) return;
-    usePreviewStore.getState().setPreview({
+    const key = `presentation:${presentationId}`;
+    if (preview.presentationKey !== key) return;
+    preparePreview({
       slides,
       title: presentationTitle,
       feature: slides[0]?.feature ?? null,
+      format: preview.format,
       index: Math.min(preview.index, slides.length - 1),
-      sourceId: presentationId,
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
-    syncPreviewToChannel();
   }, [presentationId, presentationTitle, slides]);
+
+  const previewState = usePreviewStore();
+  const presentationKey = `presentation:${presentation?.id ?? ''}`;
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      <div className="qa-section">
+        <div className="qa-section-title">Slides</div>
+        <div className="qa-info">
+          {previewState.presentationKey === presentationKey && slides.length > 0
+            ? `Slide ${previewState.index + 1} of ${slides.length}`
+            : `${slides.length} slide${slides.length === 1 ? '' : 's'}`}
+        </div>
+        <div className="qa-actions">
+          <Button
+            size="sm"
+            icon="chevronLeft"
+            disabled={previewState.presentationKey !== presentationKey || previewState.index <= 0}
+            onClick={() => navigatePrepared(-1)}
+          >
+            Previous slide
+          </Button>
+          <Button
+            size="sm"
+            icon="chevronRight"
+            disabled={
+              previewState.presentationKey !== presentationKey ||
+              previewState.index >= slides.length - 1
+            }
+            onClick={() => navigatePrepared(1)}
+          >
+            Next slide
+          </Button>
+        </div>
+        <Select
+          aria-label="Presentation slides"
+          value={selectedSlideId ?? ''}
+          onChange={(e) => {
+            const index = slides.findIndex((slide) => slide.id === e.target.value);
+            if (index < 0) return;
+            setSelectedSlideId(e.target.value);
+            presentFrom(index);
+          }}
+        >
+          <option value="">— Choose a slide —</option>
+          {slides.map((slide, index) => (
+            <option key={slide.id} value={slide.id}>
+              {index + 1}. {slideSummary(slide)}
+            </option>
+          ))}
+        </Select>
+        {selectedIndex >= 0 && (
+          <Button
+            size="sm"
+            variant="primary"
+            icon="play"
+            onClick={() => presentFrom(selectedIndex)}
+          >
+            Preview current slide
+          </Button>
+        )}
+      </div>
+      <PreviewQuickActions showFormat={false} showNavigation={false} />
+    </div>,
+  );
 
   if (!presentation) {
     return (
@@ -328,21 +397,26 @@ function PresentationEditor({ id }: { id: string }) {
       toast('Add at least one slide before presenting.', 'error');
       return;
     }
+    const key = `presentation:${presentation.id}`;
     preparePreview({
       slides,
       title: presentation.title,
       feature: slides[0]?.feature ?? null,
       index: Math.max(0, Math.min(startIndex, slides.length - 1)),
-      sourceId: presentation.id,
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
-    toast(`Prepared in Preview: ${presentation.title}. Published to OBS Preview.`);
+    toast(
+      `Prepared in internal preview: ${presentation.title}. Press Project to publish to the audience output.`,
+    );
   };
 
   return (
     <div className="page">
       <PageHeader
         title="Edit presentation"
-        subtitle="Click a slide to edit it. Drag slides or use the arrows to reorder. Changes are saved automatically."
+        subtitle="Select a slide to edit it. Drag slides or use the arrows to reorder. Preview prepares slides in internal preview."
         actions={
           <>
             <Button icon="chevronLeft" onClick={() => navigate('/presentations')}>
@@ -354,19 +428,9 @@ function PresentationEditor({ id }: { id: string }) {
             <Button icon="plus" onClick={() => setLayoutOpen(true)}>
               Add slide
             </Button>
-            <Button
-              variant="primary"
-              icon="play"
-              disabled={slides.length === 0}
-              onClick={() => presentFrom(selectedIndex >= 0 ? selectedIndex : 0)}
-            >
-              Preview
-            </Button>
           </>
         }
       />
-
-      <PreviewPanel title="Presentation Preview" />
 
       <Card>
         <div className="row-wrap" style={{ alignItems: 'flex-end' }}>
@@ -493,38 +557,24 @@ function PresentationEditor({ id }: { id: string }) {
             </div>
           </Card>
 
-          <div className="sticky-preview">
-            <Card title="Preview">
-              {selectedSlide ? (
+          <Card
+            title="Edit slide"
+            actions={
+              selectedSlide ? (
                 <>
-                  <div className="stage-frame">
-                    <SlidePreview slide={selectedSlide} />
-                  </div>
-                  <div className="row-wrap" style={{ marginTop: 10 }}>
-                    <Badge tone="gold">{layoutLabel(selectedSlide.layout)}</Badge>
-                    {selectedSlide.source?.label && <Badge>{selectedSlide.source.kind}</Badge>}
-                  </div>
-                  <div className="toolbar" style={{ marginTop: 10 }}>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon="play"
-                      onClick={() => presentFrom(selectedIndex)}
-                    >
-                      Present this slide
-                    </Button>
-                    <Button size="sm" icon="chevronLeft" onClick={() => presentFrom(0)}>
-                      From start
-                    </Button>
-                  </div>
+                  <Badge tone="gold">{layoutLabel(selectedSlide.layout)}</Badge>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    icon="play"
+                    onClick={() => presentFrom(selectedIndex)}
+                  >
+                    Preview from this slide
+                  </Button>
                 </>
-              ) : (
-                <EmptyState compact icon="slides" title="No slide selected" />
-              )}
-            </Card>
-          </div>
-
-          <Card title="Edit slide">
+              ) : undefined
+            }
+          >
             {selectedSlide ? (
               <SlideEditorForm
                 slide={selectedSlide}

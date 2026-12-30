@@ -5,7 +5,8 @@ import { parseReference } from '../lib/bible/books';
 import { slidesForProgrammeItem } from '../lib/slides/fromProgramme';
 import { useAppStore } from '../store/appStore';
 import { useBibleStore } from '../store/bibleStore';
-import { preparePreview, prepareSpeakerPreview } from '../lib/live/previewBridge';
+import { navigatePrepared, preparePreview, prepareSpeakerPreview } from '../lib/live/previewBridge';
+import { usePreviewStore } from '../store/previewStore';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -21,7 +22,8 @@ import {
   Textarea,
 } from '../components/ui';
 import { Icon, type IconName } from '../components/ui/Icon';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 
 const SERVICE_TYPES: { value: ServiceType; label: string }[] = [
   { value: 'sunday', label: 'Sunday Service' },
@@ -257,15 +259,20 @@ export function ProgrammePage() {
         toast(`No content could be generated for "${item.title}".`, 'error');
         return;
       }
+      const key = `programme:${item.id}`;
       preparePreview({
         slides,
         title: item.title || selected?.title || 'Programme',
         feature: slides[0]?.feature ?? null,
         format: 'fullscreen',
         index: 0,
-        sourceId: item.id,
+        sourceId: key,
+        presentationKey: key,
+        deck: slides,
       });
-      toast(`Prepared in Preview: ${item.title}. OBS Studio controls when it goes live.`);
+      toast(
+        `Prepared in internal preview: ${item.title}. OBS Studio controls when it is published to the audience output.`,
+      );
     } finally {
       setBusyItemId(null);
     }
@@ -280,14 +287,79 @@ export function ProgrammePage() {
     setDragOverIndex(null);
   };
 
+  const previewState = usePreviewStore();
+  const currentItemIndex = selected
+    ? selected.items.findIndex((item) => `programme:${item.id}` === previewState.presentationKey)
+    : -1;
+  const currentItem = currentItemIndex >= 0 ? selected?.items[currentItemIndex] : undefined;
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      {selected && (
+        <div className="qa-section">
+          <div className="qa-section-title">Programme navigation</div>
+          <div className="qa-info">
+            {selected.title} · {selected.items.length} item
+            {selected.items.length === 1 ? '' : 's'}
+          </div>
+          <div className="qa-actions">
+            <Button
+              size="sm"
+              icon="chevronLeft"
+              disabled={currentItemIndex < 0 || previewState.index <= 0}
+              onClick={() => navigatePrepared(-1)}
+            >
+              Previous slide
+            </Button>
+            <Button
+              size="sm"
+              icon="chevronRight"
+              disabled={
+                previewState.slides.length === 0 ||
+                previewState.index >= previewState.slides.length - 1
+              }
+              onClick={() => navigatePrepared(1)}
+            >
+              Next slide
+            </Button>
+          </div>
+          <Select
+            aria-label="Programme items"
+            value={currentItem ? currentItem.id : ''}
+            onChange={(e) => {
+              const item = selected.items.find((entry) => entry.id === e.target.value);
+              if (item) void presentItem(item);
+            }}
+          >
+            <option value="">— Choose a programme item —</option>
+            {selected.items.map((item, index) => (
+              <option key={item.id} value={item.id}>
+                {index + 1}. {item.title}
+              </option>
+            ))}
+          </Select>
+          {currentItem && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon="play"
+              disabled={busyItemId === currentItem.id}
+              onClick={() => void presentItem(currentItem)}
+            >
+              Preview current item
+            </Button>
+          )}
+        </div>
+      )}
+      <PreviewQuickActions showFormat={false} showNavigation />
+    </div>,
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="Service Programme"
-        subtitle="Plan Sunday services, midweek services, prayer meetings, special programmes, conferences and conventions, then preview any item before sending it live."
+        subtitle="Plan the order of service, then select any item to prepare it in the internal preview."
       />
-
-      <PreviewPanel title="Programme Preview" />
 
       <div className="two-pane">
         <div className="col col-gap-lg side-sticky">
@@ -656,7 +728,7 @@ export function ProgrammePage() {
 
               <Card
                 title={`Order of service (${selected.items.length})`}
-                description="Drag items or use the arrows to reorder. Preview loads the item into Preview and publishes it to OBS Preview; OBS Studio controls when it goes live."
+                description="Drag items or use the arrows to reorder. Preview loads the item into the internal preview; OBS Studio controls when it is published to the audience output."
               >
                 {selected.items.length === 0 ? (
                   <EmptyState
@@ -735,7 +807,7 @@ export function ProgrammePage() {
                               const sp = speakers.find((s) => s.id === item.refId);
                               if (sp) {
                                 prepareSpeakerPreview(sp, sp.id);
-                                toast(`Speaker card prepared in OBS Preview: ${sp.name}`);
+                                toast(`Speaker card prepared in the internal preview: ${sp.name}`);
                               }
                             }}
                           >

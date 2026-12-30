@@ -1,121 +1,35 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link, navigate } from '../../lib/router';
 import { openOutputWindow } from '../../lib/output';
 import { useAppStore } from '../../store/appStore';
-import { useLiveStore } from '../../store/liveStore';
 import { useObsStore } from '../../store/obsStore';
 import { hasPreviewContent, usePreviewStore } from '../../store/previewStore';
+import { useAudienceOutputStore } from '../../store/audienceOutputStore';
 import {
   initPreviewChannelBridge,
-  publishPreviewToObs,
-  syncPreviewToChannel,
+  navigatePrepared,
+  projectSelected,
+  stopProjection,
 } from '../../lib/live/previewBridge';
-import { Icon, type IconName } from '../ui/Icon';
+import { initAudienceOutput } from '../../store/audienceOutputStore';
+import { restoreControlPanelState } from '../../lib/live/presentationRouting';
+import { Icon } from '../ui/Icon';
 import { IconButton, ToastHost } from '../ui';
-import { modeLabel } from '../../lib/live/labels';
-
-import type { FeatureKey } from '../../types';
-
-interface NavEntry {
-  to: string;
-  label: string;
-  short: string;
-  icon: IconName;
-}
-
-/**
- * Compact pill navigation modelled on the supplied reference dock. Every
- * existing Oriens module remains available; the original reference sidebar is
- * reduced to a short header row so the dock fits narrow OBS panels.
- */
-const NAV_GROUPS: { label: string; items: NavEntry[] }[] = [
-  {
-    label: 'Control',
-    items: [
-      { to: '/', label: 'Dock', short: 'Dock', icon: 'dashboard' },
-      { to: '/programme', label: 'Programme', short: 'Programme', icon: 'calendar' },
-      { to: '/presentations', label: 'Presentations', short: 'Slides', icon: 'slides' },
-    ],
-  },
-  {
-    label: 'Libraries',
-    items: [
-      { to: '/bible', label: 'Bible', short: 'Bible', icon: 'book' },
-      { to: '/hymns', label: 'Hymns & Songs', short: 'Hymns', icon: 'music' },
-      { to: '/choir-lyrics', label: 'Choir Lyrics', short: 'Choir', icon: 'mic' },
-      { to: '/prayer', label: 'Prayer & Intercession', short: 'Prayer', icon: 'pray' },
-      {
-        to: '/announcements',
-        label: 'Announcements & Ticker',
-        short: 'Announce',
-        icon: 'megaphone',
-      },
-      { to: '/notes', label: 'Notes', short: 'Notes', icon: 'notes' },
-      { to: '/speakers', label: 'Speakers & Lower Thirds', short: 'Lower 3rd', icon: 'user' },
-      { to: '/sermon-notes', label: 'Sermon Notes', short: 'Sermon', icon: 'notes' },
-      { to: '/testimonies', label: 'Testimonies', short: 'Testimony', icon: 'heart' },
-      { to: '/media', label: 'Media Library', short: 'Media', icon: 'folder' },
-    ],
-  },
-  {
-    label: 'System',
-    items: [{ to: '/settings', label: 'Settings', short: 'Setup', icon: 'settings' }],
-  },
-];
-
-const NAV_ITEMS: NavEntry[] = NAV_GROUPS.flatMap((group) => group.items);
-
-const QUICK_FEATURES: NavEntry[] = [
-  { to: '/bible', label: 'Bible', short: 'Bible', icon: 'book' },
-  { to: '/prayer', label: 'Prayers', short: 'Prayers', icon: 'pray' },
-  { to: '/announcements', label: 'Announcements', short: 'Announcements', icon: 'megaphone' },
-  { to: '/hymns', label: 'Hymns', short: 'Hymns', icon: 'music' },
-  { to: '/choir-lyrics', label: 'Choir Lyrics', short: 'Choir', icon: 'mic' },
-  { to: '/notes', label: 'Notes', short: 'Notes', icon: 'notes' },
-  { to: '/testimonies', label: 'Testimony', short: 'Testimony', icon: 'heart' },
-];
-
-const QUICK_OTHER: NavEntry[] = [
-  { to: '/', label: 'Dock', short: 'Dock', icon: 'dashboard' },
-  { to: '/programme', label: 'Programme', short: 'Programme', icon: 'calendar' },
-  { to: '/presentations', label: 'Presentations', short: 'Presentations', icon: 'slides' },
-  { to: '/speakers', label: 'Speakers & Lower Thirds', short: 'Lower 3rd', icon: 'user' },
-  { to: '/sermon-notes', label: 'Sermon Notes', short: 'Sermons', icon: 'notes' },
-  { to: '/media', label: 'Media Library', short: 'Media', icon: 'folder' },
-  { to: '/settings', label: 'Settings', short: 'Settings', icon: 'settings' },
-];
-
-const ROUTE_FEATURE: Record<string, FeatureKey> = {
-  '/bible': 'bible',
-  '/prayer': 'prayers',
-  '/announcements': 'announcements',
-  '/hymns': 'hymns',
-  '/choir-lyrics': 'choir',
-  '/notes': 'notes',
-  '/testimonies': 'testimony',
-};
-
-const ROUTE_TITLES: Record<string, string> = {
-  '/': 'Oriens OBS Control',
-  '/programme': 'Service Programme',
-  '/presentations': 'Presentations',
-  '/bible': 'Bible & Scripture',
-  '/hymns': 'Hymns & Songs',
-  '/choir-lyrics': 'Choir Lyrics',
-  '/prayer': 'Prayer Points & Intercessions',
-  '/announcements': 'Announcements & Ticker',
-  '/notes': 'Notes',
-  '/speakers': 'Speakers & Lower Thirds',
-  '/sermon-notes': 'Sermon Notes',
-  '/testimonies': 'Testimony',
-  '/media': 'Media Library',
-  '/settings': 'Settings',
-};
-
-function isActive(currentPath: string, to: string): boolean {
-  if (to === '/') return currentPath === '/';
-  return currentPath === to || currentPath.startsWith(`${to}/`);
-}
+import { InternalPreview } from '../presentation/InternalPreview';
+import {
+  NAV_GROUPS,
+  featureForPath,
+  isActivePath,
+  pageTitleForPath,
+  quickActionsWorkspaceForPath,
+} from '../../lib/navigation';
+import { QuickActionsContext } from './QuickActionsContext';
+import {
+  applyServiceWorkerUpdate,
+  getServiceWorkerUpdateState,
+  subscribeServiceWorkerUpdate,
+} from '../../lib/offline/swRegistration';
+import { toast } from '../../store/uiStore';
 
 function useLiveShortcuts(enabled: boolean): void {
   useEffect(() => {
@@ -142,30 +56,28 @@ function useLiveShortcuts(enabled: boolean): void {
         case 'PageDown':
           if (!hasPreview) break;
           event.preventDefault();
-          // Navigation publishes the resulting Preview selection to OBS Preview.
-          preview.next();
-          syncPreviewToChannel();
+          // Navigation updates internal preview; while projection is active the
+          // same change updates the persistent audience output.
+          navigatePrepared(1);
           break;
         case 'ArrowLeft':
         case 'PageUp':
           if (!hasPreview) break;
           event.preventDefault();
-          preview.prev();
-          syncPreviewToChannel();
+          navigatePrepared(-1);
           break;
         case ' ':
           if (hasPreview && !interactive) {
             event.preventDefault();
-            preview.next();
-            syncPreviewToChannel();
+            navigatePrepared(1);
           }
           break;
         case 'Enter':
-          // Enter sends the selected content to OBS Studio Preview only.
-          // It never targets Program (Live) and never triggers a transition.
+          // Enter projects the selected content (or updates the active
+          // projection). It is not an OBS scene transition.
           if (hasPreview && !interactive) {
             event.preventDefault();
-            publishPreviewToObs();
+            projectSelected();
           }
           break;
         case 'f':
@@ -182,21 +94,35 @@ function useLiveShortcuts(enabled: boolean): void {
 }
 
 export function AppShell({ currentPath, children }: { currentPath: string; children: ReactNode }) {
-  const [quickNavOpen, setQuickNavOpen] = useState(false);
-  const mode = useLiveStore((s) => s.mode);
-  const sourceTitle = useLiveStore((s) => s.sourceTitle);
-  const queueLength = useLiveStore((s) => s.queue.length);
-  const index = useLiveStore((s) => s.index);
   const obsStatus = useObsStore((s) => s.status);
-  const relayConnected = useLiveStore((s) => s.relayConnected);
   const storageError = useAppStore((s) => s.storageError);
   const uiTheme = useAppStore((s) => s.data.settings.uiTheme);
+  const initialQuickActions = useAppStore((s) => s.data.settings.quickActionsOpen);
+  const projectionActive = useAudienceOutputStore((s) => s.projectionActive);
+  const publishedState = useAudienceOutputStore((s) => s.publishedState);
+  const delivered = useAudienceOutputStore((s) => s.delivered);
+  const outputCleared = useAudienceOutputStore((s) => s.outputCleared);
+  const relayConnected = useAudienceOutputStore((s) => s.relayConnected);
+  const outputError = useAudienceOutputStore((s) => s.error);
+  const swUpdate = useSyncExternalStore(
+    subscribeServiceWorkerUpdate,
+    getServiceWorkerUpdateState,
+    getServiceWorkerUpdateState,
+  );
+
+  const [quickActionsOpen, setQuickActionsOpen] = useState(initialQuickActions);
+  const [quickActionsContent, setQuickActionsContent] = useState<ReactNode | null>(null);
 
   useLiveShortcuts(true);
 
-  // Keep the shared Preview channel in sync with the internal Preview during
-  // this operator session (the output page is a pure renderer and needs none).
-  useEffect(() => initPreviewChannelBridge(), []);
+  // Initialise the single persistent audience-output channel and internal
+  // preview bridge, then restore persisted output/projection state safely.
+  useEffect(() => {
+    initAudienceOutput();
+    const cleanupBridge = initPreviewChannelBridge();
+    void restoreControlPanelState();
+    return cleanupBridge;
+  }, []);
 
   // Apply the operator interface theme (independent from OBS presentation output).
   useEffect(() => {
@@ -204,12 +130,10 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
     document.documentElement.style.colorScheme = uiTheme;
   }, [uiTheme]);
 
-  // Switching to another production feature updates Preview to that feature's
-  // workspace; switching back to Bible restores its preserved workspace state
-  // (which republishes the Bible preview). Live output is never cleared or
-  // switched here. Non-feature routes (Settings, Media, Programme) keep Preview.
+  // Choosing a production workspace updates the internal preview feature
+  // scope; audience output is never cleared or switched here.
   useEffect(() => {
-    const feature = ROUTE_FEATURE[currentPath];
+    const feature = featureForPath(currentPath);
     if (!feature) return;
     const preview = usePreviewStore.getState();
     if (preview.slides.length > 0 && preview.feature && preview.feature !== feature) {
@@ -217,197 +141,302 @@ export function AppShell({ currentPath, children }: { currentPath: string; child
     }
   }, [currentPath]);
 
-  const pageTitle =
-    ROUTE_TITLES[currentPath] ??
-    (currentPath.startsWith('/presentations/') ? 'Presentation Editor' : 'ORIENS');
+  const pageTitle = pageTitleForPath(currentPath);
+  const hasQuickActions = quickActionsWorkspaceForPath(currentPath) !== null;
 
-  const liveBadge =
-    mode === 'live' && queueLength > 0
-      ? { label: `PROGRAM · ${index + 1}/${queueLength}`, tone: 'live' as const }
-      : mode === 'blank'
-        ? { label: 'PROGRAM · BLANK', tone: 'warn' as const }
-        : { label: 'PROGRAM · OFF', tone: 'idle' as const };
+  const quickActionsApi = useMemo(
+    () => ({
+      setQuickActions: (node: ReactNode | null) => {
+        setQuickActionsContent(node);
+      },
+    }),
+    [],
+  );
+
+  const toggleQuickActions = () => {
+    setQuickActionsOpen((open) => {
+      const next = !open;
+      useAppStore.getState().updateSettings({ quickActionsOpen: next });
+      return next;
+    });
+  };
+
+  const projectionBadge = projectionActive
+    ? { label: 'PROJECTION ON', tone: 'live' as const }
+    : publishedState
+      ? { label: 'PROJECTION OFF · OUTPUT PRESERVED', tone: 'warn' as const }
+      : { label: 'PREVIEW ONLY', tone: 'idle' as const };
+
+  const deliveryBadge =
+    outputCleared && !projectionActive
+      ? 'OUTPUT CLEARED'
+      : projectionActive
+        ? delivered
+          ? 'DELIVERED'
+          : 'PUBLISHED · WAITING FOR DISPLAY'
+        : publishedState
+          ? 'LAST OUTPUT PRESERVED'
+          : 'NO OUTPUT';
+
+  const showQuickActionsColumn = hasQuickActions && quickActionsOpen;
 
   return (
-    <div className={`app-shell${quickNavOpen ? ' quick-nav-open' : ''}`}>
-      <a
-        href="#main-content"
-        className="skip-link"
-        onClick={(event) => {
-          // Hash routing owns the URL fragment, so focus the main region without changing it.
-          event.preventDefault();
-          const main = document.getElementById('main-content');
-          main?.focus();
-          main?.scrollIntoView({ block: 'start' });
-        }}
+    <QuickActionsContext.Provider value={quickActionsApi}>
+      <div
+        className={`app-shell workspace-shell${showQuickActionsColumn ? ' qa-open' : ''}${
+          hasQuickActions ? ' has-qa' : ''
+        }`}
       >
-        Skip to main content
-      </a>
-      <header className="dock-header">
-        <IconButton
-          icon={quickNavOpen ? 'x' : 'menu'}
-          label="Toggle quick access navigation"
-          variant="secondary"
-          className="quick-nav-toggle"
-          aria-expanded={quickNavOpen}
-          aria-controls="quick-access-navigation"
-          onClick={() => setQuickNavOpen((v) => !v)}
-        />
-        <Link to="/" className="dock-brand" aria-label="ORIENS dock home">
-          <span className="brand-mark" aria-hidden="true">
-            O
-          </span>
-          <span className="dock-brand-text">
-            <b className="brand-name">ORIENS</b>
-            <small>OBS Control</small>
-          </span>
-        </Link>
-        <nav className="dock-pills" aria-label="Sections">
-          {NAV_ITEMS.map((item) => (
+        <a
+          href="#main-content"
+          className="skip-link"
+          onClick={(event) => {
+            event.preventDefault();
+            const main = document.getElementById('main-content');
+            main?.focus();
+            main?.scrollIntoView({ block: 'start' });
+          }}
+        >
+          Skip to main content
+        </a>
+
+        <aside className="workspace-nav" aria-label="Workspace navigation">
+          <Link to="/" className="workspace-brand" aria-label="ORIENS home">
+            <span className="brand-mark" aria-hidden="true">
+              O
+            </span>
+            <span className="dock-brand-text">
+              <b className="brand-name">ORIENS</b>
+              <small>{currentPath === '/' ? 'Home' : 'OBS Control'}</small>
+            </span>
+          </Link>
+          <nav className="workspace-nav-groups dock-pills" aria-label="Workspaces">
+            {NAV_GROUPS.map((group) => (
+              <div
+                className="workspace-nav-group"
+                key={group.label}
+                role="group"
+                aria-label={group.label}
+              >
+                <span className="workspace-nav-label">{group.label}</span>
+                {group.items.map((item) => (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={`workspace-nav-item${isActivePath(currentPath, item.to) ? ' active' : ''}`}
+                    aria-current={isActivePath(currentPath, item.to) ? 'page' : undefined}
+                    title={item.label}
+                  >
+                    <Icon name={item.icon} size={17} />
+                    <span>{item.short}</span>
+                  </Link>
+                ))}
+              </div>
+            ))}
+          </nav>
+          <div className="workspace-nav-foot">
             <Link
-              key={item.to}
-              to={item.to}
-              className={`dock-pill${isActive(currentPath, item.to) ? ' active' : ''}`}
-              aria-current={isActive(currentPath, item.to) ? 'page' : undefined}
-              title={item.label}
+              to="/"
+              className={`workspace-nav-item home-link${currentPath === '/' ? ' active' : ''}`}
+              aria-current={currentPath === '/' ? 'page' : undefined}
             >
-              <Icon name={item.icon} size={13} />
-              <span>{item.short}</span>
+              <Icon name="dashboard" size={17} />
+              <span>Home</span>
             </Link>
-          ))}
-        </nav>
-        <div className="dock-chips">
-          <button
-            type="button"
-            className={`dock-chip${mode === 'live' && queueLength > 0 ? ' live' : mode === 'blank' ? ' warn' : ''}`}
-            onClick={() => navigate('/')}
-            title="Current broadcast status"
-          >
-            {liveBadge.label}
-          </button>
-          <button
-            type="button"
-            className={`dock-chip${relayConnected ? ' ok' : ''}`}
-            onClick={() => navigate('/settings')}
-            title={
-              relayConnected
-                ? 'Audience output / relay connected'
-                : 'Audience output relay not connected (same-browser output uses BroadcastChannel)'
-            }
-          >
-            <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
-            Output
-          </button>
-          <button
-            type="button"
-            className={`dock-chip${obsStatus === 'connected' ? ' ok' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
-            onClick={() => navigate('/settings')}
-            title="OBS WebSocket connection status"
-          >
-            <span
-              className={`status-dot${obsStatus === 'connected' ? ' ready' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
-            />
-            OBS{' '}
-            {obsStatus === 'connected'
-              ? 'On'
-              : obsStatus === 'reconnecting'
-                ? 'Retry'
-                : obsStatus === 'connecting'
-                  ? '…'
-                  : 'Off'}
-          </button>
-          <IconButton
-            icon="external"
-            label="Open audience output window"
-            variant="secondary"
-            className="dock-output-btn"
-            onClick={() => openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)}
-          />
-        </div>
-      </header>
-      <aside
-        id="quick-access-navigation"
-        className={`quick-nav${quickNavOpen ? ' open' : ''}`}
-        aria-label="Quick access navigation"
-        aria-hidden={!quickNavOpen}
-      >
-        <div className="quick-nav-head">
-          <span>Quick access</span>
-          <IconButton
-            icon="x"
-            label="Close quick access navigation"
-            variant="secondary"
-            onClick={() => setQuickNavOpen(false)}
-          />
-        </div>
-        <div className="quick-nav-scroll">
-          <div className="quick-nav-section">
-            <div className="quick-nav-label">Production features</div>
-            {QUICK_FEATURES.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`quick-nav-item${isActive(currentPath, item.to) ? ' active' : ''}`}
-                aria-current={isActive(currentPath, item.to) ? 'page' : undefined}
+          </div>
+        </aside>
+
+        <header className="workspace-header">
+          <div className="workspace-heading">
+            <span className="workspace-title">{pageTitle}</span>
+            <span className="dock-subbar-now">
+              <span className={`status-dot${projectionActive ? ' ready' : ''}`} />
+              <strong title={projectionActive ? 'Projection active' : 'Internal preview only'}>
+                {projectionActive
+                  ? publishedState?.sourceTitle || 'Projecting'
+                  : 'Internal preview only'}
+              </strong>
+            </span>
+          </div>
+          <div className="workspace-header-actions">
+            {hasQuickActions && (
+              <button
+                type="button"
+                className={`dock-chip${quickActionsOpen ? ' ok' : ''}`}
+                aria-expanded={quickActionsOpen}
+                aria-controls="workspace-quick-actions"
+                onClick={toggleQuickActions}
+                title="Show or hide Quick Actions for this workspace"
+              >
+                <Icon name="sliders" size={13} />
+                Quick Actions
+              </button>
+            )}
+            <button
+              type="button"
+              className={`dock-chip${projectionActive ? ' live' : publishedState ? ' warn' : ''}`}
+              onClick={() => navigate('/')}
+              title="Projection mode status"
+            >
+              {projectionBadge.label}
+            </button>
+            <button
+              type="button"
+              className={`dock-chip${delivered && projectionActive ? ' ok' : ''}`}
+              onClick={() => navigate('/')}
+              title="Audience output delivery status"
+            >
+              {deliveryBadge}
+            </button>
+            <button
+              type="button"
+              className={`dock-chip${relayConnected ? ' ok' : ''}`}
+              onClick={() => navigate('/settings')}
+              title={
+                relayConnected
+                  ? 'Local relay connected — audience output display receives updates across browsers/OBS'
+                  : 'No relay connection — same-browser output uses BroadcastChannel and IndexedDB'
+              }
+            >
+              <span className={`status-dot${relayConnected ? ' ready' : ''}`} />
+              Output
+            </button>
+            <button
+              type="button"
+              className={`dock-chip${obsStatus === 'connected' ? ' ok' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
+              onClick={() => navigate('/settings')}
+              title="OBS WebSocket optional diagnostics status (never required for publishing)"
+            >
+              <span
+                className={`status-dot${obsStatus === 'connected' ? ' ready' : obsStatus === 'connecting' || obsStatus === 'reconnecting' ? ' warn' : ''}`}
+              />
+              OBS{' '}
+              {obsStatus === 'connected'
+                ? 'Diag On'
+                : obsStatus === 'reconnecting'
+                  ? 'Retry'
+                  : obsStatus === 'connecting'
+                    ? '…'
+                    : 'Off'}
+            </button>
+            {projectionActive ? (
+              <button
+                type="button"
+                className="dock-chip"
+                onClick={() => stopProjection()}
+                title="Stop automatic projection updates without clearing the audience output"
+              >
+                Stop projection
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="dock-chip"
+                onClick={() => projectSelected()}
+                title="Publish the selected content to the persistent audience output"
+              >
+                Project
+              </button>
+            )}
+            {swUpdate.updateAvailable ? (
+              <button
+                type="button"
+                className={`dock-chip${projectionActive ? ' warn' : ' ok'}`}
+                disabled={projectionActive || swUpdate.applying}
                 onClick={() => {
-                  const feature = ROUTE_FEATURE[item.to];
-                  if (feature) {
-                    const preview = usePreviewStore.getState();
-                    if (
-                      preview.slides.length > 0 &&
-                      preview.feature &&
-                      preview.feature !== feature
-                    ) {
-                      preview.clearPreview();
+                  void applyServiceWorkerUpdate({
+                    isProjectionActive: () => useAudienceOutputStore.getState().projectionActive,
+                  }).then((result) => {
+                    if (result.applied) return;
+                    if (result.reason === 'projection-active') {
+                      toast(
+                        'Stop projection before applying the update. The audience output is preserved.',
+                        'error',
+                      );
+                    } else if (result.reason === 'timeout' || result.reason === 'error') {
+                      toast('The update could not be applied. Try again.', 'error');
                     }
-                  }
+                  });
                 }}
+                title={
+                  projectionActive
+                    ? 'Update ready — stop projection to apply the update safely'
+                    : 'Apply the downloaded update and reload the control panel safely'
+                }
               >
-                <Icon name={item.icon} size={15} />
-                <span>{item.label}</span>
-              </Link>
-            ))}
+                {swUpdate.applying
+                  ? 'Updating…'
+                  : projectionActive
+                    ? 'Update ready · stop projection'
+                    : 'Apply update'}
+              </button>
+            ) : null}
+            <IconButton
+              icon="external"
+              label="Open audience output window"
+              variant="secondary"
+              className="dock-output-btn"
+              onClick={() => openOutputWindow(false, useAppStore.getState().data.settings.relayUrl)}
+            />
           </div>
-          <div className="quick-nav-section">
-            <div className="quick-nav-label">All modules</div>
-            {QUICK_OTHER.map((item) => (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={`quick-nav-item${isActive(currentPath, item.to) ? ' active' : ''}`}
-                aria-current={isActive(currentPath, item.to) ? 'page' : undefined}
-              >
-                <Icon name={item.icon} size={15} />
-                <span>{item.short}</span>
-              </Link>
-            ))}
-          </div>
+          <span className="dock-subbar-hint">
+            ← → navigate · Enter project · F output · Preview only until Project
+          </span>
+        </header>
+
+        <div className="workspace-body">
+          {storageError || outputError ? (
+            <div className="workspace-error">
+              {storageError && (
+                <div className="notice notice-error" role="alert">
+                  <Icon name="alert" size={15} />
+                  <div>{storageError}</div>
+                </div>
+              )}
+              {outputError && (
+                <div className="notice notice-error" role="alert">
+                  <Icon name="alert" size={15} />
+                  <div>
+                    <strong>Audience output error:</strong> {outputError}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
+          <main className="content workspace-main" id="main-content" tabIndex={-1}>
+            {children}
+          </main>
+          <aside
+            id="workspace-quick-actions"
+            className={`workspace-quick-actions${showQuickActionsColumn ? ' open' : ''}`}
+            aria-label="Quick Actions"
+            aria-hidden={!showQuickActionsColumn}
+          >
+            <div className="workspace-quick-actions-head">
+              <span>Quick Actions</span>
+              <IconButton
+                icon="x"
+                label="Hide Quick Actions"
+                variant="ghost"
+                size={15}
+                onClick={toggleQuickActions}
+              />
+            </div>
+            <div className="workspace-quick-actions-body">
+              {hasQuickActions && <InternalPreview compact />}
+              {quickActionsContent ?? (
+                <p className="tiny dim">
+                  {hasQuickActions
+                    ? 'No quick actions for the current selection.'
+                    : 'No contextual quick actions on this page.'}
+                </p>
+              )}
+            </div>
+          </aside>
         </div>
-      </aside>
-      <div className="dock-subbar">
-        <span className="dock-subbar-title">{pageTitle}</span>
-        <span className="dock-subbar-now">
-          <span className="status-dot" data-tone={liveBadge.tone} />
-          {mode === 'live' && queueLength > 0 ? (
-            <strong title={sourceTitle}>{sourceTitle || 'Presentation'}</strong>
-          ) : (
-            <span>{modeLabel(mode)}</span>
-          )}
-        </span>
-        <span className="dock-subbar-hint">← → preview · Enter send to OBS Preview · F output</span>
+
+        <ToastHost />
       </div>
-      {storageError && (
-        <div style={{ padding: '8px 10px 0' }}>
-          <div className="notice notice-error" role="alert">
-            <Icon name="alert" size={15} />
-            <div>{storageError}</div>
-          </div>
-        </div>
-      )}
-      <main className="content" id="main-content" tabIndex={-1}>
-        {children}
-      </main>
-      <ToastHost />
-    </div>
+    </QuickActionsContext.Provider>
   );
 }

@@ -10,8 +10,8 @@ import { snapshotSlidesForLive, testimonyToFeatureSlides } from '../src/lib/slid
 import { useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
-import { usePreviewStore } from '../src/store/previewStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Testimony } from '../src/types';
 
@@ -225,30 +225,32 @@ describe('Testimony production feature', () => {
     expect(custom.slideNumberEnabled).toBe(true);
   });
 
-  it('exposes Testimony in the Settings sections and quick-access navigation', () => {
+  it('exposes Testimony in the Settings Feature appearance section', () => {
     window.location.hash = '#/settings';
     render(<App />);
     const nav = document.querySelector('.settings-nav') as HTMLElement;
-    fireEvent.click(within(nav).getByRole('tab', { name: 'Testimony' }));
+    fireEvent.click(within(nav).getByRole('tab', { name: 'Feature appearance' }));
+    fireEvent.click(screen.getAllByRole('tab', { name: 'Testimony' })[0]);
     expect(screen.getByText('Testimony presentation appearance')).toBeInTheDocument();
     expect(screen.getByText('Outlined slide number')).toBeInTheDocument();
   });
 
-  it('opens the left quick-access menu on request with all six production features', () => {
+  it('opens the workspaces from the single grouped navigation (no duplicate quick-access menu)', () => {
     window.location.hash = '#/';
     const { container } = render(<App />);
-    const aside = container.querySelector('#quick-access-navigation') as HTMLElement;
-    expect(aside.className).not.toContain('open');
-
-    const toggle = screen.getByRole('button', { name: 'Toggle quick access navigation' });
-    fireEvent.click(toggle);
-    expect(aside.className).toContain('open');
-    for (const label of ['Bible', 'Prayers', 'Announcements', 'Hymns', 'Notes', 'Testimony']) {
-      expect(within(aside).getByText(label)).toBeInTheDocument();
+    expect(container.querySelector('#quick-access-navigation')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Toggle quick access navigation' })).toBeNull();
+    const nav = container.querySelector('nav.dock-pills') as HTMLElement;
+    for (const label of [
+      'Bible',
+      'Prayers',
+      'Announcements',
+      'Hymns & Songs',
+      'Notes',
+      'Testimonies',
+    ]) {
+      expect(within(nav).getByText(label)).toBeInTheDocument();
     }
-    // It stays open until explicitly closed.
-    fireEvent.click(within(aside).getByRole('button', { name: 'Close quick access navigation' }));
-    expect(aside.className).not.toContain('open');
   });
 
   it('creates, edits, searches, previews and sends a testimony to Live without direct publishing', async () => {
@@ -276,38 +278,32 @@ describe('Testimony production feature', () => {
       expect(usePreviewStore.getState().slides.length).toBeGreaterThan(1);
     });
     expect(usePreviewStore.getState().feature).toBe('testimony');
-    expect(document.querySelector('.preview-stage-frame .slide.feature-testimony')).toBeTruthy();
     expect(
-      document.querySelector('.preview-stage-frame .show-slide-number')?.getAttribute('data-n'),
-    ).toBe('01');
-    // Nothing is sent to Live/Program by previewing; content is published to OBS Preview only.
+      buildPreviewPresentation(
+        usePreviewStore.getState(),
+        useAppStore.getState().data.settings,
+        [],
+        null,
+      ).slide?.feature,
+    ).toBe('testimony');
+    // Nothing is published by previewing; content stays in the internal preview.
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(useLiveStore.getState().mode).toBe('hidden');
-    expect(usePreviewChannelStore.getState().active).toBe(true);
-    expect(usePreviewChannelStore.getState().state.slide?.feature).toBe('testimony');
-    expect(usePreviewChannelStore.getState().state.slide?.slideNumber).toBe('01');
+    expect(usePreviewStore.getState().feature).toBe('testimony');
+    expect(usePreviewStore.getState().slides[0]?.slideNumber).toBe('01');
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
     expect(screen.queryByRole('button', { name: /Send to Live/i })).toBeNull();
 
-    // Enter publishes the selected testimony to OBS Preview only.
+    // Enter projects the selected testimony to the audience output.
     fireEvent.keyDown(document.body, { key: 'Enter' });
-    expect(usePreviewChannelStore.getState().state.slide?.feature).toBe('testimony');
+    expect(useAudienceOutputStore.getState().projectionActive).toBe(true);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.feature).toBe('testimony');
     expect(useLiveStore.getState().queue).toHaveLength(0);
 
-    // Clearing Preview never clears Live; clearing Live never clears Preview.
-    act(() => {
-      usePreviewStore.getState().setPreview({
-        slides: testimonyToFeatureSlides({ ...created, title: 'Preview only' }),
-        title: 'Testimony',
-        feature: 'testimony',
-      });
-      const current = useAppStore.getState().data.testimonies.find((t) => t.id === created.id)!;
-      useLiveStore
-        .getState()
-        .presentSlides(testimonyToFeatureSlides({ ...current, title: 'Program' }), 'Program');
-    });
+    // Clearing the internal preview never clears the published audience output.
     fireEvent.click(screen.getByRole('button', { name: 'Clear preview' }));
     expect(usePreviewStore.getState().slides).toHaveLength(0);
-    expect(useLiveStore.getState().queue.length).toBeGreaterThan(1);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.feature).toBe('testimony');
 
     act(() => {
       usePreviewStore.getState().setPreview({
@@ -316,10 +312,9 @@ describe('Testimony production feature', () => {
         feature: 'testimony',
       });
     });
-    // No application-level Live controls exist: Preview actions never clear Program.
+    // No application-level Live controls exist: Preview actions never clear the audience output.
     expect(screen.queryByRole('button', { name: 'Clear live' })).toBeNull();
-    expect(useLiveStore.getState().queue.length).toBeGreaterThan(1);
-    expect(usePreviewStore.getState().slides.length).toBeGreaterThan(0);
+    expect(useAudienceOutputStore.getState().publishedState?.slide?.feature).toBe('testimony');
 
     // Search, duplicate and delete work in the production panel.
     fireEvent.change(screen.getByLabelText('Search testimonies'), {

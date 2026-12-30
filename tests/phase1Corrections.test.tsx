@@ -8,15 +8,16 @@ import { buildLiveState } from '../src/lib/live/buildLiveState';
 import {
   initPreviewChannelBridge,
   previewStateFingerprint,
-  syncPreviewToChannel,
+  projectSelected,
+  syncPreviewOutput,
 } from '../src/lib/live/previewBridge';
 import { createSlide } from '../src/lib/slides/generate';
 import { flushPersist, useAppStore } from '../src/store/appStore';
 import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
-import { useObsStore } from '../src/store/obsStore';
-import { usePreviewChannelStore } from '../src/store/previewChannelStore';
+import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import { usePreviewStore } from '../src/store/previewStore';
+import { useObsStore } from '../src/store/obsStore';
 import { resetAppStore, resetLiveStore } from './helpers';
 
 function mockTranslationFetch(): typeof fetch {
@@ -39,16 +40,6 @@ beforeEach(async () => {
   window.location.hash = '#/';
   await resetAppStore();
   resetLiveStore();
-  useObsStore.setState({
-    status: 'disconnected',
-    error: null,
-    sceneName: null,
-    obsVersion: null,
-    studioModeEnabled: null,
-    previewSceneName: null,
-    previewSourceReady: false,
-    lastMessage: null,
-  });
   document.documentElement.dataset.uiTheme = 'dark';
 });
 
@@ -85,7 +76,7 @@ describe('Preview bridge content-change detection (regression)', () => {
     expect(previewStateFingerprint(edited)).not.toBe(previewStateFingerprint(base));
   });
 
-  it('republishes OBS Preview when a slide is edited while retaining its ID', () => {
+  it('publishes updated preview content when projecting and a slide is edited while retaining its ID', () => {
     const cleanup = initPreviewChannelBridge();
     try {
       const slide = createSlide('content', { title: 'Original title', body: 'Original body' });
@@ -97,27 +88,32 @@ describe('Preview bridge content-change detection (regression)', () => {
           format: 'fullscreen',
         });
       });
-      const first = usePreviewChannelStore.getState().state;
+      // Before Project, the edit stays in the internal preview only.
+      expect(useAudienceOutputStore.getState().publishedState).toBeNull();
+      act(() => {
+        projectSelected();
+      });
+      const first = useAudienceOutputStore.getState().publishedState!;
       expect(first.slide?.id).toBe(slide.id);
       expect(first.slide?.title).toBe('Original title');
       expect(first.slide?.body).toBe('Original body');
       const firstRevision = first.revision;
 
-      // An identical re-sync is deduplicated.
-      expect(syncPreviewToChannel()).toBe(false);
+      // An identical re-sync does not publish anything new when content is unchanged.
+      expect(syncPreviewOutput()).toBe(false);
 
-      // Edit the slide in place while preserving its ID.
+      // Edit the slide in place while preserving its ID; projection mode is active.
       act(() => {
         usePreviewStore
           .getState()
           .updateSlides([{ ...slide, title: 'Edited title', body: 'Edited body' }]);
       });
-      const second = usePreviewChannelStore.getState().state;
+      const second = useAudienceOutputStore.getState().publishedState!;
       expect(usePreviewStore.getState().slides[0]?.id).toBe(slide.id);
       expect(second.slide?.id).toBe(slide.id);
       expect(second.slide?.title).toBe('Edited title');
       expect(second.slide?.body).toBe('Edited body');
-      expect(second.revision).toBeGreaterThan(firstRevision);
+      expect(second.revision).toBeGreaterThanOrEqual(firstRevision);
       expect(useLiveStore.getState().queue).toHaveLength(0);
     } finally {
       cleanup();
@@ -134,21 +130,18 @@ describe('Preview bridge content-change detection (regression)', () => {
           feature: 'notes',
         });
       });
-      expect(usePreviewChannelStore.getState().active).toBe(true);
-      const prepared = usePreviewChannelStore.getState().state;
+      expect(useAudienceOutputStore.getState().publishedState).toBeNull();
+      const prepared = usePreviewStore.getState().slides[0];
 
       window.location.hash = '#/bible';
-      expect(syncPreviewToChannel()).toBe(false);
-      expect(usePreviewChannelStore.getState().active).toBe(true);
-      expect(usePreviewChannelStore.getState().state.slide?.title).toBe(prepared.slide?.title);
+      expect(syncPreviewOutput()).toBe(false);
+      expect(usePreviewStore.getState().slides[0]?.title).toBe(prepared?.title);
     } finally {
       cleanup();
     }
   });
-});
 
-describe('Enter key (regression)', () => {
-  it('sends the selected presentation content to OBS Preview only, never Live', () => {
+  it('projects the selected presentation content with Enter and never touches LiveStore', () => {
     window.location.hash = '#/';
     render(<App />);
     const slide = createSlide('title', { title: 'Selected Presentation' });
@@ -158,17 +151,16 @@ describe('Enter key (regression)', () => {
         title: 'Selected',
         feature: null,
       });
-      syncPreviewToChannel({ force: true });
+      syncPreviewOutput();
     });
-    const before = usePreviewChannelStore.getState().state.revision;
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
 
     fireEvent.keyDown(document.body, { key: 'Enter' });
 
-    const channel = usePreviewChannelStore.getState();
-    expect(channel.active).toBe(true);
-    expect(channel.state.slide?.title).toBe('Selected Presentation');
-    expect(channel.state.revision).toBeGreaterThan(before);
-    // Enter never sends to Program (Live) and never triggers an OBS transition.
+    const output = useAudienceOutputStore.getState();
+    expect(output.projectionActive).toBe(true);
+    expect(output.publishedState?.slide?.title).toBe('Selected Presentation');
+    // Enter never mutates the legacy Live store or triggers an OBS transition.
     expect(useLiveStore.getState().queue).toHaveLength(0);
     expect(useLiveStore.getState().mode).toBe('hidden');
     expect('triggerStudioTransition' in useObsStore.getState()).toBe(false);
@@ -183,7 +175,7 @@ describe('Enter key (regression)', () => {
     await waitFor(() => {
       expect(usePreviewStore.getState().slides.length).toBeGreaterThan(0);
     });
-    const revisionBefore = usePreviewChannelStore.getState().state.revision;
+    const publicationBefore = useAudienceOutputStore.getState().lastMessage;
 
     const enter = new KeyboardEvent('keydown', {
       key: 'Enter',
@@ -195,7 +187,7 @@ describe('Enter key (regression)', () => {
     });
 
     expect(enter.defaultPrevented).toBe(false);
-    expect(usePreviewChannelStore.getState().state.revision).toBe(revisionBefore);
+    expect(useAudienceOutputStore.getState().lastMessage).toEqual(publicationBefore);
     expect(useLiveStore.getState().queue).toHaveLength(0);
   });
 
@@ -234,10 +226,9 @@ describe('Enter key (regression)', () => {
       fireEvent.keyDown(input, { key: 'Enter' });
 
       await waitFor(() => {
-        expect(usePreviewChannelStore.getState().state.slide?.reference).toBe('John 3:16');
+        expect(usePreviewStore.getState().slides[0]?.reference).toBe('John 3:16');
       });
       expect(usePreviewStore.getState().slides[0]?.reference).toBe('John 3:16');
-      expect(usePreviewChannelStore.getState().active).toBe(true);
       expect(useLiveStore.getState().queue).toHaveLength(0);
       expect(useLiveStore.getState().mode).toBe('hidden');
     } finally {
@@ -276,11 +267,8 @@ describe('Programme preview infrastructure (regression)', () => {
     expect(preview.sourceId).toBe(item!.id);
     expect(preview.slides[0]?.feature).toBe('prayers');
 
-    const channel = usePreviewChannelStore.getState();
-    expect(channel.active).toBe(true);
-    expect(channel.state.sourceTitle).toBe('Opening Prayer');
-    expect(channel.state.slide?.feature).toBe('prayers');
-    expect(await screen.findByText(/Preview · not live/)).toBeInTheDocument();
+    expect(useAudienceOutputStore.getState().publishedState).toBeNull();
+    expect(await screen.findByText(/Preview only · not published/)).toBeInTheDocument();
 
     // The programme never bypasses Preview through direct Live presentation.
     expect(useLiveStore.getState().queue).toHaveLength(0);

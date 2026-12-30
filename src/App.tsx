@@ -12,7 +12,6 @@ import { PrayerPage } from './pages/PrayerPage';
 import { AnnouncementsPage } from './pages/AnnouncementsPage';
 import { NotesPage } from './pages/NotesPage';
 import { SpeakersPage } from './pages/SpeakersPage';
-import { SermonsPage } from './pages/SermonsPage';
 import { TestimoniesPage } from './pages/TestimoniesPage';
 import { MediaPage } from './pages/MediaPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -29,7 +28,9 @@ function resolvePage(path: string): ReactNode {
   if (path === '/announcements') return <AnnouncementsPage />;
   if (path === '/notes') return <NotesPage />;
   if (path === '/speakers') return <SpeakersPage />;
-  if (path === '/sermon-notes') return <SermonsPage />;
+  // Sermon notes are part of the Notes workspace; the standalone route opens
+  // the Sermon notes tab so existing links and bookmarks keep working.
+  if (path === '/sermon-notes') return <NotesPage initialTab="sermon" />;
   if (path === '/testimonies') return <TestimoniesPage />;
   if (path === '/media') return <MediaPage />;
   if (path === '/settings') return <SettingsPage />;

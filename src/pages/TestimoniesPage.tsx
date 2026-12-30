@@ -6,7 +6,7 @@ import { acceptForCategory, importMediaFile } from '../lib/mediaLibrary';
 import { useMediaUrl } from '../lib/media';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -22,8 +22,8 @@ import {
   Select,
   Textarea,
 } from '../components/ui';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
-import { SlidePreview } from '../components/presentation/SlidePreview';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 
 function TestimonyThumb({ mediaId }: { mediaId: string }) {
   const url = useMediaUrl(mediaId);
@@ -75,69 +75,42 @@ export function TestimoniesPage() {
     setSelectedSlideIndexes((indexes) => indexes.filter((i) => i < slides.length));
   }, [slides.length]);
 
-  // Keep Preview in sync while the selected testimony is edited inline.
-  // Only the testimonies already in the Preview deck are rebuilt; the deck is
-  // never expanded to unrelated testimonies, and the active slide is kept.
+  // Keep the prepared testimony in sync while it is edited inline. Updates
+  // the audience output automatically while projection mode is active.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'testimony' || preview.slides.length === 0) return;
-
-    const deckIds: string[] = [];
-    for (const slide of preview.slides) {
-      const refId = slide.source?.refId;
-      if (refId && !deckIds.includes(refId)) deckIds.push(refId);
-    }
-    if (deckIds.length === 0) return;
-
-    let activeOffsetWithinRef = 0;
-    const activeSlide = preview.slides[preview.index];
-    const activeRefId = activeSlide?.source?.refId;
-    if (activeRefId) {
-      for (let i = 0; i < preview.index; i += 1) {
-        if (preview.slides[i]?.source?.refId === activeRefId) activeOffsetWithinRef += 1;
-      }
-    }
-
-    const lists = deckIds.map((id) => {
-      const testimony = testimonies.find((t) => t.id === id);
-      return testimony ? testimonyToFeatureSlides(testimony) : [];
+    if (!selected) return;
+    const key = `testimony:${selected.id}`;
+    if (preview.presentationKey !== key) return;
+    const nextSlides = testimonyToFeatureSlides(selected);
+    if (nextSlides.length === 0) return;
+    preparePreview({
+      slides: nextSlides,
+      title: selected.title?.trim() || selected.testifierName || 'Testimony',
+      feature: 'testimony',
+      format: preview.format,
+      index: Math.min(preview.index, nextSlides.length - 1),
+      sourceId: key,
+      presentationKey: key,
+      deck: nextSlides,
     });
-    const nextSlides = lists.flat();
-    if (nextSlides.length === 0) {
-      // Every testimony in the deck was removed; clear only the Preview deck.
-      usePreviewStore.getState().clearPreview();
-      syncPreviewToChannel();
-      return;
-    }
-
-    if (activeRefId && deckIds.includes(activeRefId)) {
-      const refIndex = deckIds.indexOf(activeRefId);
-      let base = 0;
-      for (let i = 0; i < refIndex; i += 1) base += lists[i].length;
-      const maxLocal = Math.max(0, lists[refIndex].length - 1);
-      const clampedLocal = Math.min(activeOffsetWithinRef, maxLocal);
-      const nextIndex = base + clampedLocal;
-      usePreviewStore.getState().updateSlides(nextSlides);
-      usePreviewStore.getState().goTo(Math.min(nextIndex, nextSlides.length - 1));
-      syncPreviewToChannel();
-      return;
-    }
-
-    usePreviewStore.getState().updateSlides(nextSlides);
-    usePreviewStore.getState().goTo(Math.min(preview.index, nextSlides.length - 1));
-    syncPreviewToChannel();
-  }, [testimonies]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testimonies, selected?.id]);
 
   const previewTestimony = (testimony: Testimony, startIndex = 0) => {
     // Selecting an individual testimony previews only that testimony.
     const slides = testimonyToFeatureSlides(testimony);
     if (slides.length === 0) return;
+    const key = `testimony:${testimony.id}`;
     preparePreview({
       slides,
       title: testimony.title?.trim() || testimony.testifierName || 'Testimony',
       feature: 'testimony',
       index: Math.max(0, Math.min(startIndex, slides.length - 1)),
-      sourceId: testimony.id,
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
   };
 
@@ -157,21 +130,19 @@ export function TestimoniesPage() {
       toast('Add testimony content to preview a slide.', 'error');
       return;
     }
+    const key = `testimony:${selected.id}`;
     preparePreview({
       slides: slidesToPreview,
       title: selected.title?.trim() || selected.testifierName || 'Testimony',
       feature: 'testimony',
       index: 0,
-      sourceId: selected.id,
+      sourceId: key,
+      presentationKey: key,
+      deck: slidesToPreview,
     });
     toast(
       `Loaded ${slidesToPreview.length} testimony slide${slidesToPreview.length === 1 ? '' : 's'} in Preview.`,
     );
-  };
-
-  const previewSlideAt = (index: number) => {
-    if (!selected) return;
-    previewTestimony(selected, index);
   };
 
   const updateSelected = (patch: Partial<Testimony>) => {
@@ -196,12 +167,15 @@ export function TestimoniesPage() {
     setSelectedSlideIndexes([0]);
     const initialSlides = testimonyToFeatureSlides(created);
     if (initialSlides.length > 0) {
+      const key = `testimony:${created.id}`;
       preparePreview({
         slides: initialSlides,
         title: 'Testimony',
         feature: 'testimony',
         index: 0,
-        sourceId: created.id,
+        sourceId: key,
+        presentationKey: key,
+        deck: initialSlides,
       });
     }
     toast('Testimony created. Edit the title, content and optional fields.');
@@ -255,20 +229,66 @@ export function TestimoniesPage() {
 
   const imageAssets = media.filter((m) => m.mime.startsWith('image/'));
 
+  const previewState = usePreviewStore();
+  const previewForSelected =
+    previewState.feature === 'testimony' &&
+    previewState.presentationKey === (selected ? `testimony:${selected.id}` : '__none__');
+  const previewSlideAt = (index: number) => {
+    if (!selected) return;
+    const all = testimonyToFeatureSlides(selected);
+    if (!all[index]) return;
+    const key = `testimony:${selected.id}`;
+    preparePreview({
+      slides: all,
+      title: selected.title?.trim() || selected.testifierName || 'Testimony',
+      feature: 'testimony',
+      index,
+      sourceId: key,
+      presentationKey: key,
+      deck: all,
+    });
+  };
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      {selected && (
+        <div className="qa-section">
+          <div className="qa-section-title">Slides</div>
+          <div className="qa-info">
+            {previewForSelected && slides.length > 0
+              ? `Slide ${previewState.index + 1} of ${slides.length}`
+              : slides.length > 0
+                ? `${slides.length} slide${slides.length === 1 ? '' : 's'}`
+                : 'No slides'}
+          </div>
+          <div className="qa-actions">
+            {slides.map((_, index) => (
+              <Button
+                key={`${selected.id}-qa-${index}`}
+                size="sm"
+                variant={
+                  previewForSelected && previewState.index === index ? 'primary' : 'secondary'
+                }
+                onClick={() => previewSlideAt(index)}
+              >
+                {`Slide ${index + 1}`}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      <PreviewQuickActions feature="testimony" showFormat showNavigation={false} />
+    </div>,
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="Testimony"
-        subtitle="Prepare testimonies as readable fullscreen slides. Select slides to prepare them in Preview and publish them to OBS Studio Preview."
+        subtitle="Select a testimony to prepare its slides in internal preview."
         actions={
-          <>
-            <Button icon="play" disabled={!selected} onClick={sendSelectedToPreview}>
-              Send to Preview
-            </Button>
-            <Button variant="primary" icon="plus" onClick={handleNew}>
-              New testimony
-            </Button>
-          </>
+          <Button variant="primary" icon="plus" onClick={handleNew}>
+            New testimony
+          </Button>
         }
       />
 
@@ -372,30 +392,19 @@ export function TestimoniesPage() {
         </Card>
 
         <div className="col col-gap-lg">
-          <PreviewPanel feature="testimony" title="Testimony Preview" />
-
           {selected ? (
             <>
               <Card
                 title="Testimony details"
-                description="Changes save automatically and update Preview instantly. Optional fields can be left empty."
                 actions={
-                  <>
-                    <Button size="sm" icon="calendar" onClick={() => addToProgramme(selected)}>
-                      Add to programme
-                    </Button>
-                    <Button size="sm" icon="copy" onClick={() => handleDuplicate(selected)}>
-                      Duplicate
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      icon="trash"
-                      onClick={() => setDeleteTarget(selected)}
-                    >
-                      Delete
-                    </Button>
-                  </>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    icon="trash"
+                    onClick={() => setDeleteTarget(selected)}
+                  >
+                    Delete
+                  </Button>
                 }
               >
                 <div className="form-grid">
@@ -490,16 +499,15 @@ export function TestimoniesPage() {
 
               <Card
                 title="Testimony slide previews"
-                description="Select individual slides to preview, or press Preview on a slide. The outlined slide number updates automatically."
+                description="Tick slides to prepare a selection, or click a slide to prepare it."
                 actions={
                   <>
                     <Button
                       size="sm"
-                      icon="play"
-                      onClick={() => previewTestimony(selected, 0)}
-                      disabled={slides.length === 0}
+                      icon="check"
+                      onClick={() => setSelectedSlideIndexes(slides.map((_, i) => i))}
                     >
-                      Preview all
+                      Select all
                     </Button>
                     <Button
                       size="sm"
@@ -514,55 +522,36 @@ export function TestimoniesPage() {
                         : `${selectedSlideIndexes.length} selected`}{' '}
                       to Preview
                     </Button>
-                    <Button
-                      size="sm"
-                      icon="check"
-                      onClick={() => setSelectedSlideIndexes(slides.map((_, i) => i))}
-                    >
-                      Select all
-                    </Button>
                   </>
                 }
               >
                 {slides.length === 0 ? (
                   <EmptyState compact icon="heart" title="No testimony slides yet" />
                 ) : (
-                  <div className="slide-preview-grid">
+                  <div className="slide-checklist">
                     {slides.map((slide, index) => {
                       const checked = selectedSlideIndexes.includes(index);
                       return (
-                        <div
+                        <label
                           key={`${selected.id}-${index}`}
-                          className={`slide-preview-card-wrap${checked ? ' active' : ''}`}
+                          className={`slide-preview-check${checked ? ' checked' : ''}`}
                         >
-                          <label className="slide-preview-check">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={(e) =>
-                                setSelectedSlideIndexes((indexes) =>
-                                  e.target.checked
-                                    ? [...indexes, index]
-                                    : indexes.filter((i) => i !== index),
-                                )
-                              }
-                            />
-                            <span className="mono">{String(index + 1).padStart(2, '0')}</span>
-                            <span className="truncate">
-                              {slide.title || slide.kicker || `Slide ${index + 1}`}
-                            </span>
-                          </label>
-                          <button
-                            type="button"
-                            className="slide-preview-card"
-                            onClick={() => previewSlideAt(index)}
-                            aria-label={`Preview testimony slide ${index + 1}`}
-                          >
-                            <span className="stage-frame slide-preview-thumb">
-                              <SlidePreview slide={slide} />
-                            </span>
-                          </button>
-                        </div>
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setSelectedSlideIndexes((indexes) =>
+                                e.target.checked
+                                  ? [...indexes, index].sort((a, b) => a - b)
+                                  : indexes.filter((i) => i !== index),
+                              )
+                            }
+                          />
+                          <span className="mono">{String(index + 1).padStart(2, '0')}</span>
+                          <span className="truncate">
+                            {slide.title || slide.kicker || `Slide ${index + 1}`}
+                          </span>
+                        </label>
                       );
                     })}
                   </div>

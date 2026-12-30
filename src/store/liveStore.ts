@@ -12,9 +12,7 @@ import type {
   Speaker,
 } from '../types';
 import { defaultData } from '../lib/defaults';
-import { buildLiveState, collectLiveMediaIds } from '../lib/live/buildLiveState';
-import { resetMediaRelayState, syncMediaToRelay } from '../lib/live/mediaRelay';
-import { getLiveSync, type SyncStatus } from '../lib/live/sync';
+import { buildLiveState } from '../lib/live/buildLiveState';
 import { snapshotSlidesForLive } from '../lib/slides/features';
 import { useAppStore } from './appStore';
 
@@ -29,7 +27,7 @@ export interface ActiveBibleLowerThird {
 
 export interface ActiveLowerThird {
   visible: boolean;
-  kind?: 'speaker' | 'note' | 'bible';
+  kind?: 'speaker' | 'note' | 'bible' | 'feature';
   name: string;
   title: string;
   description: string;
@@ -42,6 +40,8 @@ export interface ActiveLowerThird {
   noteStyle?: FeatureStyleSettings;
   noteAnimation?: AnimationSettings;
   noteFormat?: 'lower-third' | 'fullscreen';
+  noteReferences?: string[];
+  featureSlide?: { slide: Slide; feature: import('../types').FeatureKey };
   bible?: ActiveBibleLowerThird;
 }
 
@@ -58,6 +58,8 @@ export interface LiveStore {
   liveState: LiveState;
   /** Id of the presentation currently loaded from the library, if any. */
   presentationId: string | null;
+  /** Stable identity of the presentation currently on the Program/Live channel. */
+  presentationKey: string | null;
   /** True while the operator is connected to the live relay (OBS Browser Source / other browsers). */
   relayConnected: boolean;
 
@@ -67,8 +69,37 @@ export interface LiveStore {
     startIndex?: number,
     presentationId?: string | null,
     mode?: PresentationMode,
+    presentationKey?: string | null,
   ) => void;
   presentPresentation: (presentation: Presentation, startIndex?: number) => void;
+  /**
+   * Update content/index within the presentation already on air without
+   * changing presentation identity. This is a content update only; it never
+   * changes OBS scenes or triggers a transition.
+   */
+  updatePresentationContent: (slides: Slide[], index: number, title?: string) => void;
+  /** Update an on-air presentation that renders as a lower third (Notes, Bible, etc.). */
+  updatePresentationLowerThird: (input: {
+    slides: Slide[];
+    index: number;
+    title: string;
+    lowerThird: ActiveLowerThird;
+  }) => void;
+  /**
+   * Adopt the presentation currently displayed in OBS Program (after an
+   * external Studio Mode transition) so later updates within that same
+   * presentation can be applied to the on-air content. Never triggers a
+   * transition or changes OBS scenes.
+   */
+  adoptProgramPresentation: (input: {
+    slides: Slide[];
+    title: string;
+    index: number;
+    presentationKey: string | null;
+    presentationId?: string | null;
+    mode?: OutputMode;
+    presentationMode?: PresentationMode;
+  }) => void;
   /** Present the current queue in the given audience-facing mode without clearing it. */
   setPresentationMode: (mode: PresentationMode) => void;
   next: () => void;
@@ -117,6 +148,7 @@ function computeState(partial: {
   sourceTitle: string;
   contentKey: string;
   lowerThird: ActiveLowerThird;
+  presentationKey?: string | null;
 }): LiveState {
   const appData = useAppStore.getState().data;
   revision += 1;
@@ -129,16 +161,12 @@ function computeState(partial: {
     total: partial.queue.length,
     sourceTitle: partial.sourceTitle,
     contentKey: partial.contentKey,
+    presentationKey: partial.presentationKey ?? null,
     lowerThird: partial.lowerThird,
     settings: appData.settings,
     announcements: appData.announcements,
     media: appData.media,
   });
-}
-
-function publishLiveState(state: LiveState): void {
-  getLiveSync('operator').publish(state);
-  void syncMediaToRelay(collectLiveMediaIds(state));
 }
 
 const initialLiveState: LiveState = buildLiveState({
@@ -170,6 +198,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         | 'contentKey'
         | 'lowerThird'
         | 'presentationId'
+        | 'presentationKey'
       >
     >,
   ) => {
@@ -184,10 +213,11 @@ export const useLiveStore = create<LiveStore>((set, get) => {
       lowerThird: patch.lowerThird ?? current.lowerThird,
       presentationId:
         patch.presentationId !== undefined ? patch.presentationId : current.presentationId,
+      presentationKey:
+        patch.presentationKey !== undefined ? patch.presentationKey : current.presentationKey,
     };
     const liveState = computeState(next);
     set({ ...next, liveState });
-    publishLiveState(liveState);
   };
 
   return {
@@ -200,9 +230,17 @@ export const useLiveStore = create<LiveStore>((set, get) => {
     lowerThird: { ...EMPTY_LOWER_THIRD },
     liveState: initialLiveState,
     presentationId: null,
+    presentationKey: null,
     relayConnected: false,
 
-    presentSlides: (slides, title, startIndex = 0, presentationId = null, mode) => {
+    presentSlides: (
+      slides,
+      title,
+      startIndex = 0,
+      presentationId = null,
+      mode,
+      presentationKey,
+    ) => {
       if (slides.length === 0) return;
       const index = Math.max(0, Math.min(startIndex, slides.length - 1));
       const contentKey = `live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -211,6 +249,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         slides,
         useAppStore.getState().data.settings.featureStyles,
       );
+      const key = presentationKey ?? (presentationId ? `presentation:${presentationId}` : null);
       commit({
         queue: snapshot,
         index,
@@ -225,11 +264,73 @@ export const useLiveStore = create<LiveStore>((set, get) => {
             ? { ...EMPTY_LOWER_THIRD }
             : get().lowerThird,
         presentationId,
+        presentationKey: key,
       });
     },
 
     presentPresentation: (presentation, startIndex = 0) => {
-      get().presentSlides(presentation.slides, presentation.title, startIndex, presentation.id);
+      get().presentSlides(
+        presentation.slides,
+        presentation.title,
+        startIndex,
+        presentation.id,
+        'fullscreen',
+        `presentation:${presentation.id}`,
+      );
+    },
+
+    updatePresentationContent: (slides, index, title) => {
+      const current = get();
+      if (slides.length === 0) return;
+      const safeIndex = Math.max(0, Math.min(index, slides.length - 1));
+      const snapshot = snapshotSlidesForLive(
+        slides,
+        useAppStore.getState().data.settings.featureStyles,
+      );
+      // Same presentation, same contentKey: this is a content update inside
+      // the presentation already on air, not a new presentation.
+      commit({
+        queue: snapshot,
+        index: safeIndex,
+        sourceTitle: title ?? current.sourceTitle,
+        mode: 'live',
+      });
+    },
+
+    updatePresentationLowerThird: ({ slides, index, title, lowerThird }) => {
+      if (slides.length === 0) return;
+      const safeIndex = Math.max(0, Math.min(index, slides.length - 1));
+      const snapshot = snapshotSlidesForLive(
+        slides,
+        useAppStore.getState().data.settings.featureStyles,
+      );
+      commit({
+        queue: snapshot,
+        index: safeIndex,
+        sourceTitle: title,
+        mode: 'live',
+        presentationMode: 'lower-third',
+        lowerThird: JSON.parse(JSON.stringify(lowerThird)) as ActiveLowerThird,
+      });
+    },
+
+    adoptProgramPresentation: (input) => {
+      if (input.slides.length === 0) return;
+      const snapshot = snapshotSlidesForLive(
+        input.slides,
+        useAppStore.getState().data.settings.featureStyles,
+      );
+      const safeIndex = Math.max(0, Math.min(input.index, snapshot.length - 1));
+      commit({
+        queue: snapshot,
+        index: safeIndex,
+        sourceTitle: input.title,
+        contentKey: `live-adopt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        mode: input.mode ?? 'live',
+        presentationMode: input.presentationMode ?? 'fullscreen',
+        presentationId: input.presentationId ?? null,
+        presentationKey: input.presentationKey,
+      });
     },
 
     setPresentationMode: (mode) => {
@@ -279,6 +380,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         mode: 'hidden',
         presentationMode: 'fullscreen',
         presentationId: null,
+        presentationKey: null,
       }),
     setMode: (mode) => commit({ mode }),
 
@@ -338,6 +440,7 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         sourceTitle: frozenSlide.reference ?? frozenSlide.title ?? 'Scripture',
         contentKey: `live-lt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         presentationId: null,
+        presentationKey: null,
         lowerThird: {
           visible: true,
           kind: 'bible',
@@ -368,58 +471,25 @@ export const useLiveStore = create<LiveStore>((set, get) => {
         sourceTitle: current.sourceTitle,
         contentKey: current.contentKey,
         lowerThird: current.lowerThird,
+        presentationKey: current.presentationKey,
       });
       set({ liveState });
-      publishLiveState(liveState);
     },
   };
 });
 
-let unsubscribed: (() => void) | null = null;
-let statusUnsubscribed: (() => void) | null = null;
-let relayUrlApplied: string | null = null;
-
-function attachOperatorSync(): void {
-  const relayUrl = useAppStore.getState().data.settings.relayUrl || null;
-  relayUrlApplied = relayUrl;
-  if (statusUnsubscribed) statusUnsubscribed();
-  const client = getLiveSync('operator', relayUrl);
-  statusUnsubscribed = client.onStatus((status: SyncStatus) => {
-    useLiveStore.setState({ relayConnected: status === 'connected' });
-    if (status === 'connected') {
-      // The relay may have restarted (clearing its media cache); push the
-      // media referenced by the current live state again.
-      resetMediaRelayState();
-      useLiveStore.getState().refresh();
-    }
-  });
-}
-
 /**
- * Wire the live store to application settings so theme, ticker, lower-third,
- * urgent announcement and live relay changes propagate to output immediately.
+ * Legacy LiveStore initialisation hook retained as a no-op.
+ *
+ * The legacy LiveStore is local state only (used by Settings preview sample and
+ * compatibility tests). It must never publish audience output or subscribe to
+ * settings/announcements for publication. All audience-output synchronisation is
+ * owned by audienceOutputStore + the internal preview bridge.
  */
 export function initLive(): void {
-  attachOperatorSync();
-  useLiveStore.getState().refresh();
-  if (unsubscribed) unsubscribed();
-  unsubscribed = useAppStore.subscribe((state, prev) => {
-    if (
-      state.data.settings !== prev.data.settings ||
-      state.data.announcements !== prev.data.announcements
-    ) {
-      const nextRelay = state.data.settings.relayUrl || null;
-      if (nextRelay !== relayUrlApplied) attachOperatorSync();
-      useLiveStore.getState().refresh();
-    }
-  });
+  /* intentionally no-op: legacy LiveStore never publishes */
 }
 
 export function teardownLive(): void {
-  if (unsubscribed) unsubscribed();
-  unsubscribed = null;
-  if (statusUnsubscribed) statusUnsubscribed();
-  statusUnsubscribed = null;
-  relayUrlApplied = null;
   useLiveStore.setState({ relayConnected: false });
 }

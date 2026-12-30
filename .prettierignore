@@ -4,3 +4,7 @@ coverage
 package-lock.json
 public/translations
 src/lib/bible/bundledCatalog.ts
+
+test-results
+playwright-report
+blob-report

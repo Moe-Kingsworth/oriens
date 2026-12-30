@@ -5,8 +5,12 @@ import { MediaVisual } from './MediaVisual';
 interface FeatureBackgroundProps {
   style: FeatureStyleSettings;
   mediaTypes: Record<string, string>;
-  /** 'slide' uses the slide's broadcast gradient class on the root; 'note-panel' renders the reference lower-third gradient. */
-  kind?: 'slide' | 'note-panel';
+  /**
+   * 'slide' uses the slide's broadcast gradient class on the root; 'note-panel'
+   * renders the reference lower-third gradient; 'band' renders a self-contained
+   * opaque/translucent band background (choir liner / urgent lower third).
+   */
+  kind?: 'slide' | 'note-panel' | 'band';
 }
 
 /**
@@ -43,6 +47,11 @@ export function FeatureBackground({ style, mediaTypes, kind = 'slide' }: Feature
   } else if (type === 'broadcast' && kind === 'note-panel') {
     baseStyle = {
       backgroundImage: 'linear-gradient(90deg, rgba(26, 5, 5, 0.95), rgba(70, 8, 14, 0.92))',
+    };
+  } else if (type === 'broadcast' && kind === 'band') {
+    baseStyle = {
+      backgroundImage:
+        'radial-gradient(40% 60% at 80% 20%, rgba(200, 60, 120, 0.4), transparent 70%), linear-gradient(135deg, #2c1030, #12080e)',
     };
   } else {
     baseStyle = { backgroundColor: style.backgroundColor };

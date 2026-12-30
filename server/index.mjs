@@ -21,6 +21,16 @@ const distDir = path.join(root, 'dist');
 const host = process.env.HOST || '127.0.0.1';
 const port = Number(process.env.PORT || 4173);
 
+// The local relay is loopback-only: it has no remote authentication, so never
+// silently bind it to a non-loopback interface.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+if (!LOOPBACK_HOSTS.has(host.trim().toLowerCase())) {
+  console.error(
+    `ORIENS: refusing to bind the local relay to non-loopback host "${host}". Use 127.0.0.1 or localhost.`,
+  );
+  process.exit(1);
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -79,7 +89,13 @@ function serveStatic(req, res) {
   res.statusCode = 200;
   res.setHeader('Content-Type', MIME[ext] || 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (ext === '.html') res.setHeader('Cache-Control', 'no-cache');
+  if (
+    ext === '.html' ||
+    pathname === '/sw.js' ||
+    pathname === '/sw-assets.json' ||
+    pathname === '/offline.html'
+  )
+    res.setHeader('Cache-Control', 'no-cache');
   if (req.method === 'HEAD') {
     res.end();
     return;

@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Announcement, AnnouncementItem } from '../types';
-import { announcementToFeatureSlide, announcementsToFeatureSlides } from '../lib/slides/features';
+import { announcementsToFeatureSlides } from '../lib/slides/features';
 import { buildImportedRecord, type AnnouncementImportDraft } from '../lib/import/contentImport';
 import { ImportDialog } from '../components/import/ImportDialog';
 import { computeTickerText } from '../lib/live/buildLiveState';
+import { ANIMATION_OPTIONS } from '../lib/features';
+import type { AnimationType } from '../types';
 import { formatDate, todayIso } from '../lib/id';
 import { importMediaFile } from '../lib/mediaLibrary';
 import { downloadTextFile } from '../lib/importExport';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -22,6 +24,7 @@ import {
   Input,
   Notice,
   PageHeader,
+  RangeField,
   SearchInput,
   Segmented,
   Select,
@@ -29,8 +32,13 @@ import {
   Toggle,
 } from '../components/ui';
 import { MediaVisual } from '../components/presentation/MediaVisual';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
-import { SlidePreview } from '../components/presentation/SlidePreview';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
+import { useAudienceOutputStore } from '../store/audienceOutputStore';
+import {
+  buildUrgentAnnouncementSlide,
+  urgentScrollText as urgentText,
+} from '../lib/live/urgentAnnouncement';
 
 type Filter = 'all' | 'active' | 'urgent' | 'expired';
 
@@ -52,6 +60,7 @@ export function AnnouncementsPage() {
   const announcements = useAppStore((s) => s.data.announcements);
   const media = useAppStore((s) => s.data.media);
   const tickerSettings = useAppStore((s) => s.data.settings.ticker);
+  const urgentStyle = useAppStore((s) => s.data.settings.featureStyles.announcements);
   const activeProgrammeId = useAppStore((s) => s.data.activeProgrammeId);
   const programmes = useAppStore((s) => s.data.programmes);
 
@@ -84,40 +93,46 @@ export function AnnouncementsPage() {
     if (!selected && filtered.length > 0) setSelectedId(filtered[0].id);
   }, [selected, filtered]);
 
-  // Keep active preview content in sync while the announcement is edited inline.
+  // Keep the prepared announcement in sync while edited inline. Updates Live
+  // immediately when this presentation is on air.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'announcements' || preview.slides.length === 0) return;
-    const deckIds: string[] = [];
-    for (const slide of preview.slides) {
-      const refId = slide.source?.refId;
-      if (refId && !deckIds.includes(refId)) deckIds.push(refId);
-    }
-    const activeSlide = preview.slides[preview.index];
-    const activeRefId = activeSlide?.source?.refId;
-    let activeOffset = 0;
-    if (activeRefId) {
-      for (let i = 0; i < preview.index; i += 1) {
-        if (preview.slides[i]?.source?.refId === activeRefId) activeOffset += 1;
+    const key = preview.presentationKey;
+    if (!key) return;
+    if (key === 'announcement:urgent') {
+      const slide = buildUrgentAnnouncementSlide(announcements);
+      if (slide) {
+        preparePreview({
+          slides: [slide],
+          title: 'Urgent Announcements',
+          feature: 'announcements',
+          format: preview.format,
+          index: 0,
+          sourceId: key,
+          presentationKey: key,
+          deck: [slide],
+        });
       }
+      return;
     }
-    const lists = deckIds.map((id) => {
+    if (key.startsWith('announcement:')) {
+      const id = key.slice('announcement:'.length);
       const ann = announcements.find((a) => a.id === id);
-      return ann ? announcementsToFeatureSlides([ann]) : [];
-    });
-    const nextSlides = lists.flat();
-    if (nextSlides.length === 0) return;
-    let nextIndex = Math.min(preview.index, nextSlides.length - 1);
-    if (activeRefId && deckIds.includes(activeRefId)) {
-      const refIndex = deckIds.indexOf(activeRefId);
-      let base = 0;
-      for (let i = 0; i < refIndex; i += 1) base += lists[i].length;
-      const maxLocal = Math.max(0, lists[refIndex].length - 1);
-      nextIndex = Math.min(base + Math.min(activeOffset, maxLocal), nextSlides.length - 1);
+      if (!ann) return;
+      const slides = announcementsToFeatureSlides([ann]);
+      if (slides.length === 0) return;
+      preparePreview({
+        slides,
+        title: ann.title || 'Announcement',
+        feature: 'announcements',
+        format: preview.format,
+        index: Math.min(preview.index, slides.length - 1),
+        sourceId: key,
+        presentationKey: key,
+        deck: slides,
+      });
     }
-    usePreviewStore.getState().updateSlides(nextSlides);
-    usePreviewStore.getState().goTo(nextIndex);
-    syncPreviewToChannel();
   }, [announcements]);
 
   // Drop selections that no longer exist.
@@ -130,13 +145,38 @@ export function AnnouncementsPage() {
     useAppStore.getState().updateAnnouncement(selected.id, patch);
   };
 
-  const previewAnnouncements = (ids: string[], startId?: string) => {
+  const previewAnnouncementParts = (ann: Announcement, partIndex = 0) => {
+    const slides = announcementsToFeatureSlides([ann]);
+    if (slides.length === 0) return;
+    const key = `announcement:${ann.id}`;
+    preparePreview({
+      slides,
+      title: ann.title || 'Announcement',
+      feature: 'announcements',
+      index: Math.max(0, Math.min(partIndex, slides.length - 1)),
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
+    });
+  };
+
+  const sendSelectedToPreview = (startId?: string) => {
+    const ids =
+      selectedSlideIds.length > 0
+        ? filtered.filter((a) => selectedSlideIds.includes(a.id)).map((a) => a.id)
+        : filtered.map((a) => a.id);
     const ordered = filtered.filter((a) => ids.includes(a.id));
     if (ordered.length === 0) {
       toast('Select at least one announcement to preview.', 'error');
       return;
     }
+    if (ordered.length === 1 && !startId) {
+      previewAnnouncementParts(ordered[0], 0);
+      return;
+    }
+    // Multi-selection queue: prepare each announcement as one slide.
     const slides = announcementsToFeatureSlides(ordered);
+    const key = `announcements:${ordered.map((a) => a.id).join(',')}`;
     let startIndex = 0;
     if (startId) {
       const targetIndex = ordered.findIndex((a) => a.id === startId);
@@ -151,23 +191,26 @@ export function AnnouncementsPage() {
       title: 'Announcements',
       feature: 'announcements',
       index: startIndex,
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
-  };
-
-  const sendSelectedToPreview = (startId?: string) => {
-    const ids =
-      selectedSlideIds.length > 0
-        ? filtered.filter((a) => selectedSlideIds.includes(a.id)).map((a) => a.id)
-        : filtered.map((a) => a.id);
-    previewAnnouncements(ids, startId);
   };
 
   const selectAnnouncement = (ann: Announcement) => {
     setSelectedId(ann.id);
-    previewAnnouncements(
-      filtered.map((a) => a.id),
-      ann.id,
-    );
+    previewAnnouncementParts(ann, 0);
+  };
+
+  const navigateAnnouncementPart = (direction: -1 | 1) => {
+    if (!selected) return;
+    const slides = announcementsToFeatureSlides([selected]);
+    if (slides.length === 0) return;
+    const preview = usePreviewStore.getState();
+    const currentIndex =
+      preview.presentationKey === `announcement:${selected.id}` ? preview.index : 0;
+    const next = Math.max(0, Math.min(currentIndex + direction, slides.length - 1));
+    previewAnnouncementParts(selected, next);
   };
 
   const handleNew = () => {
@@ -182,12 +225,7 @@ export function AnnouncementsPage() {
     setSelectedId(created.id);
     setFilter('all');
     setSearch('');
-    preparePreview({
-      slides: announcementsToFeatureSlides([created]),
-      title: 'Announcements',
-      feature: 'announcements',
-      index: 0,
-    });
+    previewAnnouncementParts(created, 0);
     toast('Announcement created. Edit the slide on the right.');
   };
 
@@ -222,41 +260,25 @@ export function AnnouncementsPage() {
     }
   };
 
-  /** Urgent announcements contribute their scrolling text to the ticker. */
-  const urgentScrollText = (ann: Announcement) => (ann.scrollText ?? '').trim() || ann.title.trim();
-
+  /** Urgent announcements contribute their scrolling text to the ticker and the
+   * broadcast-style urgent lower third. */
   const sendUrgentScrollingToPreview = () => {
-    const urgent = announcements.filter((a) => a.urgent);
-    if (urgent.length === 0) {
+    const slide = buildUrgentAnnouncementSlide(announcements);
+    if (!slide) {
       toast('Mark at least one announcement as urgent first.', 'error');
       return;
     }
-    const lines = urgent.map((ann) => urgentScrollText(ann)).filter(Boolean);
-    const slide = announcementToFeatureSlide(
-      {
-        id: 'urgent-scroll',
-        title: 'Urgent Announcements',
-        description: lines.join('\n'),
-        label: 'Urgent',
-        slideType: 'content',
-        bgVariant: 3,
-        date: '',
-        expiryDate: '',
-        urgent: true,
-        createdAt: '',
-        updatedAt: '',
-      },
-      0,
-    );
+    const key = 'announcement:urgent';
     preparePreview({
-      slides: [
-        { ...slide, source: { kind: 'announcement', refId: 'urgent-scroll', label: 'Urgent' } },
-      ],
+      slides: [slide],
       title: 'Urgent Announcements',
       feature: 'announcements',
       index: 0,
+      sourceId: key,
+      presentationKey: key,
+      deck: [slide],
     });
-    toast('Urgent scrolling announcement prepared in OBS Preview.');
+    toast('Urgent announcement prepared in the internal preview.');
   };
 
   const addToProgramme = (ann: Announcement) => {
@@ -280,11 +302,190 @@ export function AnnouncementsPage() {
     ? media.find((m) => m.id === selected.imageMediaId)
     : undefined;
 
+  const previewState = usePreviewStore();
+  const publishedKey = useAudienceOutputStore((s) => s.publishedState?.presentationKey);
+  const selectedParts = selected ? announcementsToFeatureSlides([selected]) : [];
+  const urgentSlide = buildUrgentAnnouncementSlide(announcements);
+  const activeUrgentOnAir = publishedKey === 'announcement:urgent';
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      {selected && (
+        <div className="qa-section">
+          <div className="qa-section-title">Parts</div>
+          <div className="qa-info">
+            {previewState.presentationKey === `announcement:${selected.id}` &&
+            selectedParts.length > 0
+              ? `Part ${previewState.index + 1} of ${selectedParts.length}`
+              : selectedParts.length > 0
+                ? `${selected.title || 'Announcement'} · ${selectedParts.length} slide${selectedParts.length === 1 ? '' : 's'}`
+                : 'No slides'}
+          </div>
+          <div className="qa-actions">
+            <Button
+              size="sm"
+              icon="chevronLeft"
+              disabled={
+                previewState.presentationKey !== `announcement:${selected.id}` ||
+                previewState.index <= 0
+              }
+              onClick={() => navigateAnnouncementPart(-1)}
+            >
+              Previous part
+            </Button>
+            <Button
+              size="sm"
+              icon="chevronRight"
+              disabled={
+                previewState.presentationKey !== `announcement:${selected.id}` ||
+                previewState.index >= selectedParts.length - 1
+              }
+              onClick={() => navigateAnnouncementPart(1)}
+            >
+              Next part
+            </Button>
+          </div>
+        </div>
+      )}
+      <div className="qa-section">
+        <div className="qa-section-title">Urgent Announcement</div>
+        <div className="qa-actions">
+          <Button
+            size="sm"
+            icon="radio"
+            disabled={!urgentSlide}
+            onClick={sendUrgentScrollingToPreview}
+          >
+            Urgent lower third
+          </Button>
+          {selected && (
+            <Button
+              size="sm"
+              variant={selected.urgent ? 'primary' : 'secondary'}
+              icon={selected.urgent ? 'check' : 'plus'}
+              onClick={() => {
+                updateSelected({ urgent: !selected.urgent });
+                if (!selected.urgent) {
+                  // If the urgent presentation is on air, refresh its live content.
+                  if (activeUrgentOnAir) {
+                    const nextSlide = buildUrgentAnnouncementSlide(
+                      announcements.map((a) => (a.id === selected.id ? { ...a, urgent: true } : a)),
+                    );
+                    if (nextSlide) {
+                      const key = 'announcement:urgent';
+                      preparePreview({
+                        slides: [nextSlide],
+                        title: 'Urgent Announcements',
+                        feature: 'announcements',
+                        index: 0,
+                        sourceId: key,
+                        presentationKey: key,
+                        deck: [nextSlide],
+                      });
+                    }
+                  }
+                }
+              }}
+            >
+              {selected.urgent ? 'Urgent: on' : 'Mark urgent'}
+            </Button>
+          )}
+        </div>
+        <Field label="Scrolling text" hint="Used in the urgent lower third / ticker when urgent.">
+          <Input
+            value={selected?.scrollText ?? ''}
+            disabled={!selected}
+            placeholder="e.g. Youth Vigil this Friday at 10 PM"
+            onChange={(e) => updateSelected({ scrollText: e.target.value || undefined })}
+          />
+        </Field>
+        {urgentSlide && (
+          <div className="tiny dim">{urgentText(announcements.find((a) => a.urgent)!)}</div>
+        )}
+      </div>
+      <div className="qa-section">
+        <div className="qa-section-title">Urgent lower-third layout</div>
+        <RangeField
+          label="Background opacity"
+          value={Math.round(urgentStyle.backgroundOpacity * 100)}
+          min={0}
+          max={100}
+          unit="%"
+          onChange={(value) =>
+            useAppStore
+              .getState()
+              .updateFeatureStyle('announcements', { backgroundOpacity: value / 100 })
+          }
+        />
+        <RangeField
+          label="Font size"
+          value={urgentStyle.fontSize}
+          min={24}
+          max={120}
+          unit="px"
+          onChange={(fontSize) =>
+            useAppStore.getState().updateFeatureStyle('announcements', { fontSize })
+          }
+        />
+        <Field label="Position">
+          <Segmented
+            value={urgentStyle.urgentBarPosition ?? 'bottom'}
+            onChange={(urgentBarPosition) =>
+              useAppStore.getState().updateFeatureStyle('announcements', { urgentBarPosition })
+            }
+            ariaLabel="Urgent lower-third position"
+            options={[
+              { value: 'bottom', label: 'Bottom' },
+              { value: 'top', label: 'Top' },
+            ]}
+          />
+        </Field>
+        <RangeField
+          label="Width"
+          value={urgentStyle.urgentBarWidth ?? 86}
+          min={40}
+          max={100}
+          unit="%"
+          onChange={(urgentBarWidth) =>
+            useAppStore.getState().updateFeatureStyle('announcements', { urgentBarWidth })
+          }
+        />
+        <RangeField
+          label="Height (0 = automatic)"
+          value={urgentStyle.urgentBarHeight ?? 0}
+          min={0}
+          max={60}
+          unit="%"
+          onChange={(urgentBarHeight) =>
+            useAppStore.getState().updateFeatureStyle('announcements', { urgentBarHeight })
+          }
+        />
+        <Field label="Animation">
+          <Select
+            aria-label="Urgent lower-third animation"
+            value={urgentStyle.animation.type}
+            onChange={(e) =>
+              useAppStore.getState().updateFeatureAnimation('announcements', {
+                type: e.target.value as AnimationType,
+              })
+            }
+          >
+            {ANIMATION_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        </Field>
+      </div>
+      <PreviewQuickActions feature="announcements" showFormat showNavigation={false} />
+    </div>,
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="Announcements"
-        subtitle="Present each announcement as a slide in the reference bulletin style, prepared in Preview and published to OBS Studio Preview."
+        subtitle="Select an announcement to prepare it in the internal preview. Tick slides in the list to send a selection."
         actions={
           <>
             <Button icon="upload" onClick={() => setImportOpen(true)}>
@@ -301,7 +502,29 @@ export function AnnouncementsPage() {
       />
 
       <div className="production-grid">
-        <Card title={`Announcement slides (${filtered.length})`} className="production-list-card">
+        <Card
+          title={`Announcement slides (${filtered.length})`}
+          className="production-list-card"
+          actions={
+            <>
+              {selectedSlideIds.length > 0 && (
+                <Button size="sm" icon="x" onClick={() => setSelectedSlideIds([])}>
+                  Clear selection
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="primary"
+                icon="play"
+                disabled={filtered.length === 0}
+                onClick={() => sendSelectedToPreview()}
+              >
+                Send {selectedSlideIds.length > 0 ? `${selectedSlideIds.length} selected` : 'all'}{' '}
+                to Preview
+              </Button>
+            </>
+          }
+        >
           <div className="col">
             <SearchInput
               value={search}
@@ -449,7 +672,7 @@ export function AnnouncementsPage() {
                   <p className="tiny dim">No ticker text yet.</p>
                 )}
                 <p className="tiny dim">
-                  Ticker speed, colours and position are in Settings → Lower 3rd &amp; ticker.
+                  Ticker speed, colours and position are in Settings → Ticker.
                 </p>
                 <div className="toolbar">
                   <Button
@@ -475,100 +698,18 @@ export function AnnouncementsPage() {
         </Card>
 
         <div className="col col-gap-lg">
-          <PreviewPanel feature="announcements" title="Announcement Preview" />
-
-          <Card
-            title="Announcement slide previews"
-            description="Tick individual slides, then send the selection to Preview. Reorder slides with the arrows in the list."
-            actions={
-              <>
-                <Button
-                  size="sm"
-                  variant="primary"
-                  icon="play"
-                  disabled={filtered.length === 0}
-                  onClick={() => sendSelectedToPreview()}
-                >
-                  Send {selectedSlideIds.length > 0 ? `${selectedSlideIds.length} selected` : 'all'}{' '}
-                  to Preview
-                </Button>
-                {selectedSlideIds.length > 0 && (
-                  <Button size="sm" icon="x" onClick={() => setSelectedSlideIds([])}>
-                    Clear selection
-                  </Button>
-                )}
-              </>
-            }
-          >
-            {filtered.length === 0 ? (
-              <EmptyState compact icon="megaphone" title="No announcement slides yet" />
-            ) : (
-              <div className="slide-preview-grid">
-                {filtered.map((ann, index) => {
-                  const checked = selectedSlideIds.includes(ann.id);
-                  return (
-                    <div
-                      key={ann.id}
-                      className={`slide-preview-card-wrap${ann.id === selectedId ? ' active' : ''}`}
-                    >
-                      <label className="slide-preview-check">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setSelectedSlideIds((ids) =>
-                              e.target.checked
-                                ? [...ids, ann.id]
-                                : ids.filter((id) => id !== ann.id),
-                            )
-                          }
-                        />
-                        <span className="mono">{String(index + 1).padStart(2, '0')}</span>
-                        <span className="truncate">{ann.title || 'Announcement'}</span>
-                      </label>
-                      <button
-                        type="button"
-                        className="slide-preview-card"
-                        onClick={() => selectAnnouncement(ann)}
-                        aria-label={`Preview slide ${index + 1}: ${ann.title || 'Announcement'}`}
-                      >
-                        <span className="stage-frame slide-preview-thumb">
-                          <SlidePreview
-                            slide={
-                              announcementsToFeatureSlides([ann])[0] ??
-                              announcementToFeatureSlide(ann, index)
-                            }
-                          />
-                        </span>
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Card>
-
           {selected ? (
             <Card
-              title="Announcement slide editor"
-              description="Changes save automatically and refresh the Preview and OBS Preview instantly. OBS Studio controls when content goes live."
+              title="Announcement editor"
               actions={
-                <>
-                  <Button size="sm" icon="calendar" onClick={() => addToProgramme(selected)}>
-                    Add to programme
-                  </Button>
-                  <Button size="sm" icon="copy" onClick={() => handleDuplicate(selected)}>
-                    Duplicate
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    icon="trash"
-                    onClick={() => setDeleteTarget(selected)}
-                  >
-                    Delete
-                  </Button>
-                </>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  icon="trash"
+                  onClick={() => setDeleteTarget(selected)}
+                >
+                  Delete
+                </Button>
               }
             >
               <div className="form-grid">
@@ -636,7 +777,7 @@ export function AnnouncementsPage() {
                 <Field
                   label="Urgent scrolling text (optional)"
                   className="span-2"
-                  hint="Scrolling text used when this announcement is urgent. Urgent announcements also feed the independent ticker in Settings → Lower 3rd & ticker."
+                  hint="Scrolling text used when this announcement is urgent. Urgent announcements also feed the independent ticker in Settings → Ticker."
                 >
                   <Input
                     value={selected.scrollText ?? ''}

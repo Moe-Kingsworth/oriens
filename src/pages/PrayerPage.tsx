@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Prayer } from '../types';
-import { prayerToFeatureSlides, prayerToSlide, prayersToSlides } from '../lib/slides/features';
+import { prayerToFeatureSlides, prayerToSlide } from '../lib/slides/features';
 import { buildImportedRecord, type PrayerImportDraft } from '../lib/import/contentImport';
 import { ImportDialog } from '../components/import/ImportDialog';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import {
   Badge,
@@ -22,7 +22,8 @@ import {
   SearchInput,
   Textarea,
 } from '../components/ui';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 import { SlidePreview } from '../components/presentation/SlidePreview';
 
 interface PrayerDraft {
@@ -62,7 +63,6 @@ export function PrayerPage() {
     );
   }, [prayers, search]);
 
-  const selectedIndex = filtered.findIndex((p) => p.id === selectedId);
   const selected = prayers.find((p) => p.id === selectedId) ?? null;
 
   useEffect(() => {
@@ -97,32 +97,33 @@ export function PrayerPage() {
           updatedAt: '',
         }).length;
 
-  const sendQueueToPreview = (startIndex = 0, queue: Prayer[] = filtered) => {
-    if (queue.length === 0) return;
-    const slides = prayersToSlides(queue);
+  const previewPrayerParts = (prayer: Prayer, partIndex = 0) => {
+    const slides = prayerToFeatureSlides(prayer);
+    if (slides.length === 0) return;
+    const key = `prayer:${prayer.id}`;
     preparePreview({
       slides,
       title: 'Prayer Points',
       feature: 'prayers',
-      index: Math.max(0, Math.min(startIndex, slides.length - 1)),
+      index: Math.max(0, Math.min(partIndex, slides.length - 1)),
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
   };
 
   const previewPrayer = (prayer: Prayer) => {
-    const queue = filtered.some((p) => p.id === prayer.id) ? filtered : prayers;
-    const queueIndex = Math.max(
-      0,
-      queue.findIndex((p) => p.id === prayer.id),
-    );
-    const offset = queue
-      .slice(0, queueIndex)
-      .reduce((sum, p) => sum + prayersToSlides([p]).length, 0);
-    preparePreview({
-      slides: prayersToSlides(queue),
-      title: 'Prayer Points',
-      feature: 'prayers',
-      index: offset,
-    });
+    previewPrayerParts(prayer, 0);
+  };
+
+  const navigatePrayerPart = (direction: -1 | 1) => {
+    if (!selected) return;
+    const slides = prayerToFeatureSlides(selected);
+    if (slides.length === 0) return;
+    const preview = usePreviewStore.getState();
+    const currentIndex = preview.presentationKey === `prayer:${selected.id}` ? preview.index : 0;
+    const next = Math.max(0, Math.min(currentIndex + direction, slides.length - 1));
+    previewPrayerParts(selected, next);
   };
 
   const selectPrayer = (prayer: Prayer) => {
@@ -180,25 +181,7 @@ export function PrayerPage() {
         andPreview ||
         (currentPreview.feature === 'prayers' && currentPreview.slides.length > 0)
       ) {
-        const latestFiltered = (() => {
-          const q = search.trim().toLowerCase();
-          const list = useAppStore.getState().data.prayers;
-          if (!q) return list;
-          return list.filter((p) =>
-            [p.title, p.text, p.reference, p.scriptureText].join('\n').toLowerCase().includes(q),
-          );
-        })();
-        const queue = latestFiltered.some((p) => p.id === saved.id) ? latestFiltered : [saved];
-        const start = queue
-          .slice(
-            0,
-            Math.max(
-              0,
-              queue.findIndex((p) => p.id === saved.id),
-            ),
-          )
-          .reduce((sum, p) => sum + prayersToSlides([p]).length, 0);
-        sendQueueToPreview(start, queue);
+        previewPrayerParts(saved, 0);
       }
     }
     toast(editingId ? 'Prayer updated.' : 'Prayer created.');
@@ -222,11 +205,10 @@ export function PrayerPage() {
     if (preview.feature === 'prayers') {
       const remaining = useAppStore.getState().data.prayers;
       if (remaining.length > 0) {
-        usePreviewStore.getState().updateSlides(prayersToSlides(remaining));
-        syncPreviewToChannel();
+        previewPrayerParts(remaining[0], 0);
       } else {
         preview.clearPreview();
-        syncPreviewToChannel();
+        syncPreviewOutput();
       }
     }
     toast('Prayer deleted.');
@@ -236,38 +218,15 @@ export function PrayerPage() {
   const previewPartInfo = (prayer: Prayer) => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'prayers' || preview.slides.length === 0) return null;
+    if (preview.presentationKey !== `prayer:${prayer.id}`) return null;
     const active = preview.slides[preview.index];
-    if (!active || active.source?.refId !== prayer.id) return null;
+    if (!active) return null;
     const part = active.part;
     if (!part) return null;
     return (
-      <div className="row-wrap" style={{ marginTop: 4 }}>
-        <Badge tone="gold">
-          Preview part {part.index}/{part.total}
-        </Badge>
-        <Button
-          size="sm"
-          icon="chevronLeft"
-          disabled={preview.index === 0}
-          onClick={() => {
-            usePreviewStore.getState().prev();
-            syncPreviewToChannel();
-          }}
-        >
-          Previous part
-        </Button>
-        <Button
-          size="sm"
-          icon="chevronRight"
-          disabled={preview.index >= preview.slides.length - 1}
-          onClick={() => {
-            usePreviewStore.getState().next();
-            syncPreviewToChannel();
-          }}
-        >
-          Next part
-        </Button>
-      </div>
+      <Badge tone="gold">
+        Part {part.index}/{part.total}
+      </Badge>
     );
   };
 
@@ -284,20 +243,56 @@ export function PrayerPage() {
     toast('Added to the active service programme.');
   };
 
+  const previewState = usePreviewStore();
+  const selectedParts = selected ? prayerToFeatureSlides(selected) : [];
+  useWorkspaceQuickActions(
+    <div className="col" style={{ gap: 10 }}>
+      {selected && (
+        <div className="qa-section">
+          <div className="qa-section-title">Parts</div>
+          <div className="qa-info">
+            {previewState.presentationKey === `prayer:${selected.id}` && selectedParts.length > 0
+              ? `Part ${previewState.index + 1} of ${selectedParts.length}`
+              : selectedParts.length > 0
+                ? `${selected.title || 'Prayer'} · ${selectedParts.length} part${selectedParts.length === 1 ? '' : 's'}`
+                : 'No parts'}
+          </div>
+          <div className="qa-actions">
+            <Button
+              size="sm"
+              icon="chevronLeft"
+              disabled={
+                previewState.presentationKey !== `prayer:${selected.id}` || previewState.index <= 0
+              }
+              onClick={() => navigatePrayerPart(-1)}
+            >
+              Previous part
+            </Button>
+            <Button
+              size="sm"
+              icon="chevronRight"
+              disabled={
+                previewState.presentationKey !== `prayer:${selected.id}` ||
+                previewState.index >= selectedParts.length - 1
+              }
+              onClick={() => navigatePrayerPart(1)}
+            >
+              Next part
+            </Button>
+          </div>
+        </div>
+      )}
+      <PreviewQuickActions feature="prayers" showFormat showNavigation={false} />
+    </div>,
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="Prayers"
-        subtitle="Write individual prayers and present them one slide at a time through Preview."
+        subtitle="Select a prayer to prepare it in the internal preview. Use ← → to move through parts."
         actions={
           <>
-            <Button
-              icon="play"
-              disabled={filtered.length === 0}
-              onClick={() => sendQueueToPreview(0)}
-            >
-              Send all to Preview
-            </Button>
             <Button icon="upload" onClick={() => setImportOpen(true)}>
               Import (.docx / .txt)
             </Button>
@@ -417,64 +412,13 @@ export function PrayerPage() {
         </Card>
 
         <div className="col col-gap-lg">
-          <PreviewPanel feature="prayers" title="Prayer Preview" />
-
-          <Card
-            title="Prayer slide previews"
-            description="Each prayer is its own presentation slide. Select a slide to send it to Preview."
-            actions={
-              <Button
-                size="sm"
-                icon="play"
-                disabled={filtered.length === 0}
-                onClick={() => sendQueueToPreview(0)}
-              >
-                Preview all
-              </Button>
-            }
-          >
-            {filtered.length === 0 ? (
-              <EmptyState compact icon="pray" title="No prayer slides yet" />
-            ) : (
-              <div className="slide-preview-grid">
-                {filtered.map((prayer, index) => (
-                  <button
-                    key={prayer.id}
-                    type="button"
-                    className={`slide-preview-card${prayer.id === selectedId ? ' active' : ''}`}
-                    onClick={() => selectPrayer(prayer)}
-                    aria-label={`Send prayer slide ${prayer.title || 'Prayer Point'} to Preview`}
-                  >
-                    <span className="slide-preview-card-head">
-                      <span className="mono">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="truncate">{prayer.title || 'Prayer Point'}</span>
-                    </span>
-                    <span className="stage-frame slide-preview-thumb">
-                      <SlidePreview slide={prayerToSlide(prayer)} />
-                    </span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </Card>
-
           {selected && (
             <Card
               title="Selected prayer"
               actions={
-                <>
-                  <Button size="sm" icon="edit" onClick={() => openEditPrayer(selected)}>
-                    Edit
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    icon="play"
-                    onClick={() => previewPrayer(selected)}
-                  >
-                    Send to Preview
-                  </Button>
-                </>
+                <Button size="sm" icon="edit" onClick={() => openEditPrayer(selected)}>
+                  Edit
+                </Button>
               }
             >
               <div className="col col-gap-sm">
@@ -489,11 +433,6 @@ export function PrayerPage() {
                   </div>
                 )}
                 {previewPartInfo(selected)}
-                {selectedIndex >= 0 && (
-                  <span className="tiny dim">
-                    Slide {selectedIndex + 1} of {filtered.length} in the current list
-                  </span>
-                )}
               </div>
             </Card>
           )}

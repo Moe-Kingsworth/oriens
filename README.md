@@ -11,28 +11,30 @@ output in a browser window or an OBS Studio Browser Source.
 
 ## Highlights
 
-- **OBS operator dock** — compact header with ORIENS branding and output/OBS status chips, pill
-  tab navigation for every module, 16:9 Preview (published only to OBS Studio Preview), selectable
-  programme list where items are prepared and published to OBS Studio Preview (then reviewed in
-  OBS Studio and taken to Program only with OBS Studio's native Studio Mode transition), read-only
-  Program status rows (on-screen content and lower third), Preview navigation and OBS Preview
-  controls. The Dock never changes, hides, blanks, clears or replaces OBS Program content and
-  never triggers an OBS transition. Sized for narrow OBS Browser Dock panels.
-- **OBS Studio integration (optional)** — OBS WebSocket v5 connection with status indicator,
-  automatic reconnection, and a scene-safe Preview-only browser-source setup/update/refresh that
-  requires OBS Studio Mode to be enabled and never modifies a scene or source assigned to Program
-  (including sources nested in Program groups). ORIENS never triggers the Preview-to-Program
-  transition. ORIENS also works fully independently in a normal browser.
+- **OBS operator dock** — compact header with ORIENS branding and projection/output status chips,
+  grouped workspace navigation, one internal control-panel preview and contextual Quick Actions.
+  Selections update only the internal preview until **Project** is pressed; while projection mode
+  is active, further selections (including across categories) automatically update the single
+  persistent audience output. **Stop projection** preserves the last published output; **Clear
+  output** is explicit. ORIENS never changes OBS scenes or triggers transitions.
+- **OBS Studio integration (optional)** — OBS Studio needs only two URLs: the Control Panel and the
+  single Audience Output Browser Source (`/#/output`). Ordinary publishing does not use OBS
+  WebSocket, scene allocation, Program inspection or Studio Mode; OBS Studio is solely
+  responsible for scene selection and transitions. WebSocket connection is optional read-only
+  diagnostics.
+- **Offline support** — a service worker precaches the app shell, built JS/CSS, locally bundled
+  fonts, the audience output and all 13 bundled Bible translations; refreshing or opening routes
+  offline works after one online visit. IndexedDB/local state, imports, media and local relay
+  communication work without internet.
 - **Service programme** — Sunday, midweek, prayer meetings, special programmes, conferences,
   conventions and custom service types. Sections, hymns, Bible readings, prayer points, sermons,
   announcements, testimonies, speakers and the ticker can be reordered (drag-and-drop or arrows),
-  then prepared and published to OBS Studio Preview. OBS Studio's native Studio Mode transition
-  controls when content goes from Preview to Program; ORIENS never triggers that transition.
+  selected into the internal preview, and published with Project.
 - **Prayers** — a flat prayer list with title, prayer text, optional explicit prayer parts, Bible
   reference and scripture text (no forced categories, no CHOP schedules or date ranges). Create,
   edit, duplicate, reorder, delete and search; long or multi-part prayers split into readable
   slides with an outlined part indicator (1/4, 2/4 …) at the bottom-right. Operator-controlled
-  part navigation; import .docx/.txt; published to OBS Studio Preview only.
+  part navigation; import .docx/.txt; prepared in the internal preview; Project publishes to the audience output.
 - **Bible & scripture** — all 66 books with **13 bundled public-domain translations including the
   King James Version as the default**, working offline. Vertical book autocomplete from the first
   three letters, a horizontal book strip, and a keyboard-driven reference workflow: choose the
@@ -56,7 +58,7 @@ output in a browser window or an OBS Studio Browser Source.
 - **Choir Lyrics** — a dedicated manual line-by-line lyric workspace separate from Hymns/Songs:
   one lyric line per presentation step, explicit **Previous line** / **Next line** controls, and
   line selection. No automatic progression, no scrolling, no auto-cycling and no part-number
-  indicator. Uses the shared OBS Studio Preview infrastructure and Fullscreen/Lower Third modes.
+  indicator. Uses the internal preview and single audience output with Fullscreen/Lower Third modes.
   Supports .docx/.txt import that preserves every line break.
 - **Announcements & urgent scrolling text** — create/edit/delete announcements with dates, expiry
   dates, images, optional explicit announcement parts (part indicator 2/5 only for multi-part
@@ -78,14 +80,14 @@ output in a browser window or an OBS Studio Browser Source.
   **Scriptural References** and **Independent styles** (each section has its own font, size,
   weight, line height, spacing, alignment, colour and transformation; editing one section never
   alters another). Notes are presented as lower thirds by default with an optional fullscreen
-  format, outlined slide number, and the shared OBS Preview-only workflow. Sermon notes (markdown
+  format, outlined slide number, and the shared internal-preview/projection workflow. Sermon notes (markdown
   formatting, automatic Bible-reference detection, per-section selection, multi-slide splitting,
   add to programme) are available inside Notes as the **Sermon notes** tab, with existing Sermon
-  records preserved; the standalone Sermon Notes navigation item remains during Phase 2. Notes
-  support .docx/.txt import preserving heading, notes and references.
+  records preserved; the standalone `/sermon-notes` route opens the Sermon notes tab inside
+  Notes. Notes support .docx/.txt import preserving heading, notes and references.
 - **Testimony** — a separate fullscreen production feature with an optional title, testifier’s
   name, content, scripture reference and image. Testimonies split into readable numbered slides,
-  support individual slide selection, Preview/OBS Preview controls, search, duplicate, reorder and delete,
+  support individual slide selection, internal preview and Project controls, search, duplicate, reorder and delete,
   and have independent styling in **Settings → Testimony**. Private operator notes are never
   shown in previews or output; legacy documented testimonies keep their explicit projected-content
   list.
@@ -93,30 +95,17 @@ output in a browser window or an OBS Studio Browser Source.
   upload/drag-and-drop, search, category filters, preview, rename/tag, content-hash deduplication,
   file validation and a 250 MB per-file limit.
 - **Presentations** — create presentations, add slides in eight layouts, edit, duplicate, delete and
-  reorder slides (drag-and-drop or arrows), preview before preparing in OBS Preview, and
+  reorder slides (drag-and-drop or arrows), preview before preparing in the internal preview, and
   auto-generate slides from Bible passages, hymns, prayer points, announcements, sermon notes,
   testimonies and speakers.
-- **Preview / OBS Preview production system** — every feature prepares content in an independent
-  Preview and publishes it to OBS Studio Preview; OBS Studio's native Studio Mode transition
-  controls when content goes to Program (Live). ORIENS never triggers the transition, never sends
-  content to Live, never changes the OBS Program scene, never modifies a Program source (including
-  sources nested inside Program groups), and never blanks, hides, clears or replaces Program
-  content. Preview and Live have separate states, clearing Preview never clears Live, and feature
-  switching never replaces the current Live output. The left quick-access menu opens on request
-  and stays open until explicitly closed, listing all six production features (Bible, Prayers,
-  Announcements, Hymns, Notes, Testimony).
-- **Global appearance, feature settings, presets & Light Mode** — a dedicated Settings page with
-  sections for General, Presets, Bible, Prayers, Announcements, Hymns, Notes, Testimony, Choir
-  Lyrics, Pastor Card, Animations and OBS output. Each feature’s typography, background (solid/gradient/uploaded image/video,
-  opacity, blur, positioning, scaling, overlay, video speed/loop), layout, outlined slide number,
-  reference highlighting and animation are configured independently. Saved presets include Sunday
-  Service, Midweek Service, CHOP, Special Programme and Custom, and can be created, renamed,
-  edited, duplicated, applied and deleted. Light Mode uses the church website’s warm parchment
-  palette and is independent from the OBS presentation theme.
-- **Backups & import/export** — full JSON backup with optional inline media and translations,
-  hymn collection import/export, translation import/export, announcement export.
-- **Accessible, responsive, offline-friendly** — local-first storage, keyboard shortcuts, labelled
-  controls, focus styles, skip link and a responsive layout for tablets.
+- **Internal preview + single persistent audience output** — every feature selects content into
+  one internal control-panel preview. Pressing **Project** publishes the selection to the single
+  persistent audience output and activates projection mode; selecting anything else while active
+  updates the same output automatically. Stopping projection preserves the last output; Clear
+  output explicitly blanks it. The output is delivered over BroadcastChannel, the local relay and
+  IndexedDB persistence with session identity, monotonic sequence numbers, timestamps, duplicate
+  and stale-message rejection, `DISPLAY_HELLO`/`STATE_SYNC` recovery, state replay and
+  `DELIVERY_ACK` delivery confirmation. ORIENS never calls OBS scene/transition methods.
 
 ## Quick start
 
@@ -144,8 +133,8 @@ buttons do this for you) or use it as an OBS Browser Source.
 > `/live` so an OBS Browser Source — which has its own browser storage — receives live slides,
 > ticker, lower thirds and media. When the app is hosted as pure static files without the relay
 > (e.g. Vercel), operator and output tabs in the same browser still sync via BroadcastChannel +
-> localStorage; an OBS Browser Source uses the existing local relay through the optional
-> **Live relay URL** setting. See [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
+> IndexedDB persistence; an OBS Browser Source uses the existing local relay through the optional
+> **Local relay URL** setting. See [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
 
 ## Deploying to Vercel
 
@@ -160,10 +149,10 @@ Direct navigation and refresh work on both routes (hash routing + SPA fallback).
 Bible translations are served from `/translations/*.json` on the same deployment and remain
 offline-capable; KJV stays the default.
 
-**Live relay on static hosting:** operator and same-browser output windows sync automatically.
+**Local relay on static hosting:** operator and same-browser output windows sync automatically.
 An OBS Browser Source is a separate embedded browser, so on Vercel it needs a reachable relay:
-run the existing relay with `npm start` on the OBS computer and set **Settings → OBS Studio →
-Live relay URL** to `ws://127.0.0.1:4173`. Output URLs then include `?relay=…` automatically
+run the existing relay with `npm start` on the OBS computer and set **Settings → OBS & output →
+Local relay URL** to `ws://127.0.0.1:4173`. Output URLs then include `?relay=…` automatically
 (e.g. `https://YOUR-VERCEL-DOMAIN/#/output?relay=ws%3A%2F%2F127.0.0.1%3A4173`). Chromium-based
 browsers allow HTTPS pages to connect to loopback OBS WebSocket (`ws://127.0.0.1:4455`) and the
 loopback relay; non-loopback `ws://` hosts are blocked as mixed content on HTTPS. No secrets or
@@ -172,28 +161,47 @@ OBS passwords belong in Vercel environment variables.
 Full deployment, browser-limitation and verification details are in
 [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
 
+## Offline support
+
+After one online visit, ORIENS works without internet: start ORIENS from your browser cache and
+refresh offline, open the audience output, use all 13 bundled Bible translations, Bible search,
+hymns, choir lyrics, prayers, announcements, notes/sermon notes, testimonies, speakers, custom
+presentations, local media/imports, settings, internal preview and local relay projection. Only
+inherently external services (e.g. external links) require internet. The production server and
+service worker cache the app shell, built assets and fonts locally; see
+[docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md).
+
+**Safe app updates:** a newly downloaded service worker waits; it is never auto-activated and
+the control panel/audience output are never auto-reloaded. When an update is waiting, the control
+panel shows **Apply update**. It is disabled while projection mode is active (stop projection
+first); applying it checks authoritative persisted projection state, activates the waiting worker
+and reloads the control panel once. The audience output stays visible and restores the latest
+persisted content on its next reload. First installation activates normally with no prompt.
+
 ## OBS integration in one minute
 
-1. Run `npm run build && npm start` and open the operator dashboard.
-2. In OBS Studio enable **Studio Mode** (it has its own Preview and Program panes) and choose the
-   scene you use as Program.
-3. In OBS Studio: **Tools → WebSocket Server Settings**, enable the server and note the port and
-   password (OBS Studio 28+ / obs-websocket 5.x).
-4. In ORIENS: **Settings → OBS Studio**, enter address/port/password and click **Connect to OBS**.
-5. Click **Set up OBS Preview source** — ORIENS requires Studio Mode to be enabled and creates or
-   updates a Browser Source named `ORIENS Presentation Preview` in a dedicated scene outside
-   Program, sized to your configured display resolution and pointing at the Preview URL
-   (`#/output?view=preview`), and makes that scene OBS's current Preview scene. Program is never
-   modified.
-6. Prepare content from the dashboard or any library, then press **Enter** (when not typing) or
-   **OBS Preview** to publish it to OBS Studio Preview. Review it in OBS Studio, then use OBS
-   Studio's own Studio Mode transition to take it to Program (Live).
+You need exactly two OBS URLs:
 
-ORIENS never changes the OBS Program scene, never modifies a source assigned to Program (including
-sources nested in Program groups), never blanks, hides, clears or replaces Program content, and
-never triggers the Preview-to-Program Studio Mode transition. OBS Studio alone controls that
-transition. OBS is optional. Full details and troubleshooting are in
-[docs/OBS_INTEGRATION.md](docs/OBS_INTEGRATION.md).
+1. **Control Panel:** `http://127.0.0.1:4173/` (local) or `https://shiloh-six.vercel.app/`
+   (Vercel).
+2. **Audience Output:** `http://127.0.0.1:4173/#/output` or
+   `https://shiloh-six.vercel.app/#/output` (append `?relay=ws%3A%2F%2F127.0.0.1%3A4173` when
+   using Vercel with the local relay — the Settings page generates this automatically).
+
+Setup:
+
+1. Run `npm run build && npm start` and open the Control Panel URL.
+2. In OBS Studio add **one Browser Source** pointing at the Audience Output URL, sized to your
+   display resolution.
+3. Select content in ORIENS (it updates only the internal preview), then press **Project**. The
+   OBS Browser Source displays it. Select other items while projection is active to update the
+   same output. OBS Studio handles scenes and transitions; ORIENS never changes OBS scenes,
+   allocates Preview scenes or triggers transitions.
+4. **Stop projection** leaves the last output on screen; **Clear output** explicitly clears it.
+
+OBS WebSocket is **not required** for publishing. Settings → OBS & output offers optional
+read-only diagnostics (version, current scene names and whether a matching Browser Source
+exists). Full details are in [docs/OBS_INTEGRATION.md](docs/OBS_INTEGRATION.md).
 
 ## Content import (Phase 2)
 
@@ -210,20 +218,19 @@ clear message and leave the workspace unchanged.
 
 Shortcuts are ignored while typing in a field or when a dialog is open.
 
-| Key              | Action                                                                   |
-| ---------------- | ------------------------------------------------------------------------ |
-| `→` / `PageDown` | Next Preview slide — the resulting selection is published to OBS Preview |
-| `←` / `PageUp`   | Previous Preview slide — published to OBS Preview                        |
-| `Space`          | Next Preview slide (when not typing in a field)                          |
-| `Enter`          | Publish the selected Preview content to OBS Studio Preview               |
-| `F`              | Open full-screen audience output                                         |
+| Key              | Action                                                                       |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `→` / `PageDown` | Next internal preview slide (also updates the audience output if projecting) |
+| `←` / `PageUp`   | Previous internal preview slide                                              |
+| `Space`          | Next internal preview slide (when not typing in a field)                     |
+| `Enter`          | Project the selected content to the persistent audience output               |
+| `F`              | Open full-screen audience output                                             |
 
-`B` and `H` no longer blank or hide anything — no shortcut modifies the Live store or OBS Program.
-Inside the Bible reference input the keys are handled by the reference workflow instead: `Space`
-advances from chapter to verse (and from verse to ending verse), `Enter` first accepts a
-highlighted autocomplete suggestion (with no second action), and once the reference is resolved
-and selected `Enter` publishes that passage to OBS Studio Preview. `Enter` never sends content to
-Program.
+`B` and `H` do not modify the audience output or OBS scenes. Inside the Bible reference input the
+keys are handled by the reference workflow instead: `Space` advances from chapter to verse (and
+from verse to ending verse), `Enter` first accepts a highlighted autocomplete suggestion (with no
+second action), and once the reference is resolved and selected `Enter` opens it in the internal
+preview; press Project to publish it.
 
 Output window: double-click or press `F` to toggle full screen.
 
@@ -303,19 +310,19 @@ src/
     bible/             66-book metadata, reference parsing, bundled catalogue/loader,
                        full-text search, translation import/lookup
     slides/            Slide generation from every library + programme resolution
-    live/              Live-state snapshot builder, relay/BroadcastChannel sync, media relay
+    live/              Audience-output protocol, sync/relay/BroadcastChannel, IndexedDB persistence, media relay
     obs/               Testable OBS WebSocket controller + obs-websocket-js adapter
     storage/           IndexedDB repository, in-memory test repository, data normalisation
     markdown / text    Lightweight formatting and slide chunking
     importExport       Backup and hymn collection import/export
   store/               Zustand stores (app data, live state, Bible translation, OBS, UI toasts)
   components/          Reusable UI, app shell, presentation stage (slide/lower third/ticker)
-  pages/               Dashboard, Programme, Presentations, Bible, Hymns, Choir Lyrics, Prayer,
-                       Announcements, Speakers, Sermon Notes, Testimonies, Media, Settings, Output
+  pages/               Control (Dashboard), Programme, Presentations, Bible, Hymns, Choir Lyrics,
+                       Prayers, Announcements, Notes, Testimonies, Speakers, Media, Settings, Output
 public/translations/   Bundled offline Bible translation JSON files + SOURCES.md
 scripts/               build-bundled-translations.mjs (verifiable download/extraction pipeline)
 server/
-  relay.mjs            Live WebSocket relay + media cache middleware
+  relay.mjs            Audience-output WebSocket relay + media cache middleware
   index.mjs            Production static server with relay
 tests/                 Vitest tests (business logic, bundled translations, persistence, OBS, relay, rendering)
 docs/                  Architecture, OBS guide, Bible translations and import format, user guide
@@ -325,35 +332,39 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
 
 - `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test` and `npm run build`
   are all expected to pass locally and are enforced by GitHub Actions (`.github/workflows/ci.yml`).
+- **Current automated suites:** **367 Vitest unit tests across 33 files** (`npm test`) and **8 Playwright browser integration tests** (`npm run test:e2e`).
+- **Browser integration tests (Playwright):** `npm run test:e2e` builds the production app, starts
+  the real local server/relay (`node server/index.mjs`) and runs `e2e/audience-output.spec.mjs` in
+  Chromium using separate browser contexts. It verifies internal preview isolation, Project and
+  automatic category updates, stop/clear behaviour, output/control-panel reload recovery,
+  duplicate/stale rejection, real local WebSocket relay communication and relay restart recovery,
+  and offline app-shell/output/translation/local-data operation. Playwright browsers must be
+  installed (`npx playwright install chromium`) once. Use `npm run test:e2e:headed` to watch.
+  These browser tests are separate from the Vitest unit suite; mocked unit tests are not reported
+  as browser or OBS verification.
 - The test suite covers slide generation and navigation/state transitions, ticker composition,
   Bible metadata/reference parsing, bundled translation catalogue/files/loading, KJV default and
   translation switching, verse retrieval, full-text search, translation-labelled slide projection,
   translation import/validation/lookup, persistence (IndexedDB + store reload), backup round-trips,
-  hymn collection import/export, media validation and deduplication, the OBS controller
-  (connection, reconnect/back-off, source creation/update, visibility, refresh) against a fake OBS
-  socket, the live relay WebSocket protocol and media cache, OBS Preview scene safety (including
-  native Studio Mode Preview/Program swaps and refusal when scene assignments cannot be verified),
-  Phase 2 workspace behaviour (Notes sections and styles, Prayer/Announcement/Hymn part numbers,
-  urgent scrolling text, manual Choir Lyrics, .docx/.txt import parsing and validation),
-  and slide rendering (including testimony privacy).
+  hymn collection import/export, media validation and deduplication, optional OBS read-only
+  diagnostics against a fake OBS socket, the audience-output relay protocol and media cache,
+  the 32 projection/communication/architecture/offline requirements, Phase 2 workspace behaviour
+  (Notes sections and styles, Prayer/Announcement/Hymn part numbers, urgent scrolling text, manual
+  Choir Lyrics, .docx/.txt import parsing and validation), and slide rendering (including
+  testimony privacy).
 
 ## Known limitations
 
-- **OBS WebSocket** behaviour is verified against a protocol-faithful fake socket in unit tests and
-  in a headless Chromium HTTPS→loopback test against a fake OBS v5 JSON server; it has not been
-  exercised against a running OBS Studio instance on Windows in this environment. The Browser
-  Source path is verified end-to-end with an isolated browser context (including the deployed
-  `?relay=` URL).
+- **OBS WebSocket** is optional diagnostics only and does not participate in publishing. It has
+  not been exercised against a running OBS Studio instance in this environment; automated tests
+  use a protocol-faithful fake socket. Ordinary publishing works without it.
 - **Static hosting (Vercel):** there is no `/live` relay on Vercel. Operator and same-browser
-  output windows sync automatically via BroadcastChannel/localStorage; an OBS Browser Source
-  (separate browser storage) needs the existing local relay configured in Settings → OBS Studio
+  output windows sync automatically via BroadcastChannel/IndexedDB; an OBS Browser Source
+  (separate browser storage) needs the existing local relay configured in Settings → OBS & output
   (see [docs/VERCEL_DEPLOYMENT.md](docs/VERCEL_DEPLOYMENT.md)). From an HTTPS deployment,
-  Chromium-based browsers allow direct OBS WebSocket connections only to loopback addresses
-  (`127.0.0.1`/`localhost`); non-loopback `ws://` hosts are blocked as mixed content, and other
-  browsers may block loopback too — use local `http://` mode in that case.
-- The Live output queue is held in the operator tab's memory. Reloading the operator page clears
-  the operator's Live output queue/status (all library data, settings and media persist locally).
-  ORIENS cannot and does not modify the OBS Program scene or its sources.
+  Chromium-based browsers allow loopback `ws://` connections (`127.0.0.1`/`localhost`).
+- Projection state, last published output and the current selection survive operator reload via
+  IndexedDB/localStorage persistence. ORIENS cannot and does not modify OBS scenes or sources.
 - The relay's media cache is in memory only and resets if the server process restarts. The operator
   re-pushes media referenced by the live state automatically after the relay reconnects.
 - Theme background images, speaker photos and announcement images support images; videos can be
@@ -373,8 +384,9 @@ docs/                  Architecture, OBS guide, Bible translations and import fo
 - Bundled translation files total roughly 52 MB in `public/translations/` (copied to `dist/` on
   build) and are loaded lazily on first selection; the active translation is fetched locally and
   cached in memory.
-- No service worker / installable PWA; ORIENS is served locally or from any static host (relay
-  features require the local server).
+- Offline support is provided by a service worker caching the app shell, built assets, fonts and
+  bundled translations. It is not an installable PWA (no web app manifest/install prompt).
+  External services are not available offline; the relay works locally without internet.
 - Backup export inline media is capped at 20 MB per file; very large media files must be kept
   alongside the backup or re-uploaded.
 - Accessibility follows good practice (semantic landmarks, labels, focus styles, keyboard shortcuts,

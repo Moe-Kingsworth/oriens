@@ -90,7 +90,8 @@ describe('LiveSyncClient relay probing and custom relays', () => {
     expect(getRelayMediaUrl('img1')).toBeNull();
 
     const state = sampleLiveState(2);
-    client.publish(state);
+    client.project(state);
+    expect(JSON.parse(localStorage.getItem('oriens-output') ?? '{}').state.revision).toBe(2);
     expect(JSON.parse(localStorage.getItem('oriens-live-state') ?? '{}').revision).toBe(2);
   });
 
@@ -106,9 +107,9 @@ describe('LiveSyncClient relay probing and custom relays', () => {
     socket.open();
     expect(client.getStatus()).toBe('connected');
     const state = sampleLiveState(3);
-    client.publish(state);
+    client.project(state);
     const sent = socket.sent.map((raw) => JSON.parse(raw));
-    expect(sent.some((m) => m.type === 'state' && m.state.revision === 3)).toBe(true);
+    expect(sent.some((m) => m.op === 'PROJECT' && m.state.revision === 3)).toBe(true);
   });
 
   it('connects directly to a configured relay URL without same-origin probing', () => {
@@ -138,7 +139,7 @@ describe('LiveSyncClient relay probing and custom relays', () => {
     expect(getLiveSync('operator')).toBe(second);
   });
 
-  it('output clients request state and receive live updates over a custom relay', () => {
+  it('output clients announce DISPLAY_HELLO and receive state updates over a custom relay', () => {
     stubFetchStatus(404);
     const client: LiveSyncClient = getLiveSync('output', 'ws://127.0.0.1:4173');
     const socket = FakeWebSocket.instances[0];
@@ -146,12 +147,23 @@ describe('LiveSyncClient relay probing and custom relays', () => {
     const received: LiveState[] = [];
     client.subscribe((state) => received.push(state));
     socket.open();
-    expect(socket.sent.map((raw) => JSON.parse(raw).type)).toContain('request-state');
+    expect(socket.sent.map((raw) => JSON.parse(raw).op)).toContain('DISPLAY_HELLO');
 
     const state = sampleLiveState(4);
-    socket.emitMessage({ type: 'state', state });
+    socket.emitMessage({
+      op: 'PROJECT',
+      session: 'control-test',
+      seq: 1,
+      ts: 5000,
+      messageId: 'control-test:1',
+      state,
+    });
     expect(received).toHaveLength(1);
     expect(received[0].slide?.title).toBe('Hello Church');
     expect(client.getCachedState()?.revision).toBe(4);
+    // Display acknowledges receipt with the matching session/message id.
+    const ack = socket.sent.map((raw) => JSON.parse(raw)).find((m) => m.op === 'DELIVERY_ACK');
+    expect(ack?.session).toBe('control-test');
+    expect(ack?.replyTo).toBe('control-test:1');
   });
 });

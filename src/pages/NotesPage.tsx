@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Note } from '../types';
-import { noteToFullscreenSlide, notesToFullscreenSlides } from '../lib/slides/features';
+import { notesToFullscreenSlides } from '../lib/slides/features';
 import { useAppStore } from '../store/appStore';
 import { usePreviewStore } from '../store/previewStore';
-import { preparePreview, syncPreviewToChannel } from '../lib/live/previewBridge';
+import { preparePreview, syncPreviewOutput } from '../lib/live/previewBridge';
 import { toast } from '../store/uiStore';
 import { buildImportedRecord, type NotesImportDraft } from '../lib/import/contentImport';
 import {
-  Badge,
   Button,
   Card,
   ConfirmDialog,
@@ -15,22 +14,26 @@ import {
   Field,
   IconButton,
   Input,
-  Notice,
   PageHeader,
   SearchInput,
   Segmented,
   Textarea,
 } from '../components/ui';
-import { PreviewPanel } from '../components/presentation/PreviewPanel';
+import { useWorkspaceQuickActions } from '../components/layout/QuickActionsContext';
+import { PreviewQuickActions } from '../components/presentation/PreviewQuickActions';
 import { SermonNotesPanel } from '../components/notes/SermonNotesPanel';
 import { ImportDialog } from '../components/import/ImportDialog';
 
 type NotesTab = 'service' | 'sermon';
 
-export function NotesPage() {
+export function NotesPage({ initialTab = 'service' }: { initialTab?: NotesTab }) {
   const notes = useAppStore((s) => s.data.notes);
   const sermons = useAppStore((s) => s.data.sermons);
-  const [tab, setTab] = useState<NotesTab>('service');
+  const [tab, setTab] = useState<NotesTab>(initialTab);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
   const [search, setSearch] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(notes[0]?.id ?? null);
   const [deleteTarget, setDeleteTarget] = useState<Note | null>(null);
@@ -53,30 +56,46 @@ export function NotesPage() {
     else setSelectedId(null);
   }, [selected, filtered]);
 
-  // Keep the Preview note content in sync while the selected note is edited inline.
+  // Keep the prepared note queue in sync while notes are edited inline.
+  // Updates the audience output automatically while projection mode is active.
   useEffect(() => {
     const preview = usePreviewStore.getState();
     if (preview.feature !== 'notes' || preview.slides.length === 0) return;
-    const mapped = preview.slides.map((slide, index) => {
-      const note = notes.find((n) => n.id === slide.source?.refId);
-      if (!note) return slide;
-      const fresh = noteToFullscreenSlide(note, index, preview.slides.length);
-      return { ...fresh, slideNumber: slide.slideNumber };
+    if (!preview.sourceId || !preview.sourceId.startsWith('notes:')) return;
+    const ids = preview.sourceId.slice('notes:'.length).split(',').filter(Boolean);
+    const queue = ids
+      .map((id) => notes.find((n) => n.id === id))
+      .filter((n): n is Note => Boolean(n));
+    if (queue.length === 0) return;
+    const slides = notesToFullscreenSlides(queue);
+    const activeOffset = preview.index;
+    preparePreview({
+      slides,
+      title: 'Notes',
+      feature: 'notes',
+      format: preview.format,
+      index: Math.min(activeOffset, slides.length - 1),
+      sourceId: preview.sourceId,
+      presentationKey: preview.sourceId,
+      deck: slides,
     });
-    usePreviewStore.getState().updateSlides(mapped);
-    syncPreviewToChannel();
   }, [notes]);
 
   const previewNotes = (queue: Note[], startIndex = 0) => {
     if (queue.length === 0) return;
     const current = usePreviewStore.getState();
     const format = current.feature === 'notes' ? current.format : ('lower-third' as const);
+    const slides = notesToFullscreenSlides(queue);
+    const key = `notes:${queue.map((note) => note.id).join(',')}`;
     preparePreview({
-      slides: notesToFullscreenSlides(queue),
+      slides,
       title: 'Notes',
       feature: 'notes',
       format,
-      index: Math.max(0, Math.min(startIndex, queue.length - 1)),
+      index: Math.max(0, Math.min(startIndex, slides.length - 1)),
+      sourceId: key,
+      presentationKey: key,
+      deck: slides,
     });
   };
 
@@ -88,18 +107,6 @@ export function NotesPage() {
       queue.findIndex((n) => n.id === note.id),
     );
     previewNotes(queue, start);
-  };
-
-  const sendSelectedToPreview = () => {
-    if (!selected) return;
-    const queue = filtered.some((n) => n.id === selected.id) ? filtered : notes;
-    previewNotes(
-      queue,
-      Math.max(
-        0,
-        queue.findIndex((n) => n.id === selected.id),
-      ),
-    );
   };
 
   const handleNew = () => {
@@ -123,27 +130,26 @@ export function NotesPage() {
     }
   };
 
+  useWorkspaceQuickActions(
+    tab === 'service' ? <PreviewQuickActions feature="notes" showFormat showNavigation /> : null,
+  );
+
   return (
     <div className="page">
       <PageHeader
         title="Notes"
-        subtitle="General service notes and consolidated sermon notes. Notes have Heading, Notes and Scriptural References sections; everything is prepared in Preview and published to OBS Studio Preview."
+        subtitle="Service notes and sermon notes. Selecting an item prepares it in internal preview."
         actions={
-          <>
-            {tab === 'service' && (
-              <>
-                <Button icon="upload" onClick={() => setImportOpen(true)}>
-                  Import (.docx / .txt)
-                </Button>
-                <Button icon="play" disabled={!selected} onClick={sendSelectedToPreview}>
-                  Send to Preview
-                </Button>
-                <Button variant="primary" icon="plus" onClick={handleNew}>
-                  New note
-                </Button>
-              </>
-            )}
-          </>
+          tab === 'service' ? (
+            <>
+              <Button variant="primary" icon="plus" onClick={handleNew}>
+                New note
+              </Button>
+              <Button icon="upload" onClick={() => setImportOpen(true)}>
+                Import (.docx / .txt)
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
@@ -252,102 +258,59 @@ export function NotesPage() {
           </Card>
 
           <div className="col col-gap-lg">
-            <PreviewPanel feature="notes" title="Notes Preview" />
-
             {selected ? (
               <Card
                 title="Note editor"
-                description="Changes save automatically and update Preview instantly. Use the format switch above to choose Lower third (default) or Full screen."
                 actions={
-                  <>
-                    <Button size="sm" variant="primary" icon="play" onClick={sendSelectedToPreview}>
-                      Send to Preview
-                    </Button>
-                    <Button size="sm" icon="copy" onClick={() => handleDuplicate(selected)}>
-                      Duplicate
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      icon="trash"
-                      onClick={() => setDeleteTarget(selected)}
-                    >
-                      Delete
-                    </Button>
-                  </>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    icon="trash"
+                    onClick={() => setDeleteTarget(selected)}
+                  >
+                    Delete
+                  </Button>
                 }
               >
                 <div className="col col-gap-lg">
-                  <div className="verse-block">
-                    <div className="row-between">
-                      <span className="section-label" style={{ marginBottom: 0 }}>
-                        Section 1 · Heading
-                      </span>
-                      <Badge tone="gold">Heading style</Badge>
-                    </div>
-                    <Field label="Heading">
-                      <Input
-                        value={selected.heading}
-                        onChange={(e) => updateSelected({ heading: e.target.value })}
-                        placeholder="e.g. Faith pleases God"
-                      />
-                    </Field>
-                  </div>
+                  <Field label="Heading">
+                    <Input
+                      value={selected.heading}
+                      onChange={(e) => updateSelected({ heading: e.target.value })}
+                      placeholder="e.g. Faith pleases God"
+                    />
+                  </Field>
 
-                  <div className="verse-block">
-                    <div className="row-between">
-                      <span className="section-label" style={{ marginBottom: 0 }}>
-                        Section 2 · Notes
-                      </span>
-                      <Badge tone="gold">Notes style</Badge>
-                    </div>
-                    <Field label="Notes">
-                      <Textarea
-                        rows={4}
-                        value={selected.text}
-                        onChange={(e) => updateSelected({ text: e.target.value })}
-                        placeholder="Write the note to display as a lower third."
-                      />
-                    </Field>
-                  </div>
+                  <Field label="Notes">
+                    <Textarea
+                      rows={4}
+                      value={selected.text}
+                      onChange={(e) => updateSelected({ text: e.target.value })}
+                      placeholder="Write the note to display as a lower third."
+                    />
+                  </Field>
 
-                  <div className="verse-block">
-                    <div className="row-between">
-                      <span className="section-label" style={{ marginBottom: 0 }}>
-                        Section 3 · Scriptural References
-                      </span>
-                      <Badge tone="gold">References style</Badge>
-                    </div>
-                    <Field
-                      label="Scriptural references"
-                      hint="Comma separated references shown in their own section beneath the notes."
-                    >
-                      <Input
-                        value={(selected.references ?? []).join(', ')}
-                        onChange={(e) =>
-                          updateSelected({
-                            references: e.target.value
-                              .split(',')
-                              .map((ref) => ref.trim())
-                              .filter(Boolean),
-                          })
-                        }
-                        placeholder="e.g. Hebrews 11:6, Romans 10:17"
-                      />
-                    </Field>
-                  </div>
+                  <Field
+                    label="Scriptural references"
+                    hint="Comma separated. Each section has its own style in Settings → Notes."
+                  >
+                    <Input
+                      value={(selected.references ?? []).join(', ')}
+                      onChange={(e) =>
+                        updateSelected({
+                          references: e.target.value
+                            .split(',')
+                            .map((ref) => ref.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      placeholder="e.g. Hebrews 11:6, Romans 10:17"
+                    />
+                  </Field>
 
-                  <Notice tone="info" icon="sliders">
-                    <strong>Section 4 · Independent styles.</strong> Heading, Notes and Scriptural
-                    References each have independent typography, colour and alignment controls in{' '}
-                    <a href="#/settings">Settings → Notes → Notes section styles</a>. Changing one
-                    section never alters the other two.
-                  </Notice>
-
-                  {selectedIndex >= 0 && (
+                  {selectedIndex >= 0 && filtered.length > 1 && (
                     <span className="tiny dim">
-                      Note {selectedIndex + 1} of {filtered.length} in the current Preview queue.
-                      The outlined slide number updates as you move between notes.
+                      Note {selectedIndex + 1} of {filtered.length} in the Preview queue.
                     </span>
                   )}
                 </div>
@@ -406,12 +369,11 @@ export function NotesPage() {
             const preview = usePreviewStore.getState();
             if (preview.feature === 'notes') {
               const remaining = useAppStore.getState().data.notes;
-              if (remaining.length > 0) {
-                preview.updateSlides(notesToFullscreenSlides(remaining));
-              } else {
+              if (remaining.length > 0) previewNotes([remaining[0]], 0);
+              else {
                 preview.clearPreview();
+                syncPreviewOutput();
               }
-              syncPreviewToChannel();
             }
             toast('Note deleted.');
           }
