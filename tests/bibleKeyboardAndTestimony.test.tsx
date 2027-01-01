@@ -12,6 +12,7 @@ import { useBibleStore } from '../src/store/bibleStore';
 import { useLiveStore } from '../src/store/liveStore';
 import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewStore';
 import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
+import { projectSelected } from '../src/lib/live/previewBridge';
 import { resetAppStore, resetLiveStore } from './helpers';
 import type { Testimony } from '../src/types';
 
@@ -155,6 +156,92 @@ describe('Bible Space-bar reference workflow', () => {
     });
     expect(usePreviewStore.getState().slides[0]?.body).toContain('In the beginning');
     globalThis.fetch = originalFetch;
+  });
+
+  it('selecting a book alone never generates or publishes John 1:1', async () => {
+    const originalFetch = mockTranslationFetch();
+    try {
+      await useBibleStore.getState().init();
+      window.location.hash = '#/bible';
+      render(<App />);
+      const input = screen.getByLabelText('Bible reference') as HTMLInputElement;
+      await waitFor(() => {
+        expect(usePreviewStore.getState().slides[0]?.reference).toBe('John 3:16');
+      });
+      // Project the existing passage so any accidental publication is visible.
+      act(() => {
+        expect(projectSelected()).toBe(true);
+      });
+      const publishedBefore = useAudienceOutputStore.getState().lastMessage;
+      // Clear the internal preview; selecting a book must not regenerate 1:1.
+      act(() => {
+        usePreviewStore.getState().clearPreview();
+      });
+      expect(usePreviewStore.getState().slides).toHaveLength(0);
+
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: 'Joh' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(input.value).toBe('John ');
+      expect(document.querySelector('.ref-stage-chip.active')?.textContent).toContain('Chapter');
+      expect(usePreviewStore.getState().slides).toHaveLength(0);
+      expect(usePreviewStore.getState().slides[0]?.reference).not.toBe('John 1:1');
+      expect(useAudienceOutputStore.getState().lastMessage).toEqual(publishedBefore);
+      expect(useAudienceOutputStore.getState().publishedState?.slide?.reference).not.toBe(
+        'John 1:1',
+      );
+
+      // Pressing Enter with no chapter is incomplete and must not resolve.
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByRole('alert').textContent).toMatch(/chapter/i);
+      expect(usePreviewStore.getState().slides).toHaveLength(0);
+      expect(useAudienceOutputStore.getState().lastMessage).toEqual(publishedBefore);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  it('resolves chapter-only references and rejects invalid verses without preparing a passage', async () => {
+    const originalFetch = mockTranslationFetch();
+    try {
+      await useBibleStore.getState().init();
+      window.location.hash = '#/bible';
+      render(<App />);
+      const input = screen.getByLabelText('Bible reference') as HTMLInputElement;
+      await waitFor(() => {
+        expect(usePreviewStore.getState().slides[0]?.reference).toBe('John 3:16');
+      });
+      const before = usePreviewStore.getState().slides[0]?.reference;
+
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: 'Joh' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      // Invalid verse cannot resolve.
+      fireEvent.change(input, { target: { value: '3' } });
+      fireEvent.keyDown(input, { key: ' ' });
+      expect(input.value).toBe('John 3:');
+      fireEvent.change(input, { target: { value: '999' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByRole('alert').textContent).toMatch(/verse between 1 and/i);
+      expect(usePreviewStore.getState().slides[0]?.reference).toBe(before);
+
+      // Chapter-only reference resolves the whole chapter.
+      fireEvent.change(input, { target: { value: '3' } });
+      fireEvent.keyDown(input, { key: ' ' });
+      fireEvent.change(input, { target: { value: '' } });
+      // Return to chapter stage via Escape/reset and enter chapter only.
+      fireEvent.keyDown(input, { key: 'Escape' });
+      fireEvent.change(input, { target: { value: 'Joh' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      fireEvent.change(input, { target: { value: '3' } });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      await waitFor(() => {
+        expect(usePreviewStore.getState().slides[0]?.reference).toMatch(/^John 3/);
+      });
+      expect(usePreviewStore.getState().slides[0]?.body?.length ?? 0).toBeGreaterThan(100);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it('preserves normal spaces while typing numbered book names', () => {

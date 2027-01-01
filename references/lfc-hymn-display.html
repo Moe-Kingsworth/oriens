@@ -1,0 +1,150 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>LFC Otukpo · Hymn Display</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:#15100f;color:#f3ece3;font:14px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+h1{font:400 28px Anton,sans-serif;text-transform:uppercase;letter-spacing:.03em;margin:0 0 4px}
+.sub{color:#b3a89d;margin:0 0 16px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.bt{background:#372d28;color:#f3ece3;border:1px solid #4a3d37;border-radius:9px;padding:9px 14px;font:700 13px "Plus Jakarta Sans",sans-serif;cursor:pointer}
+.bt:hover{background:#4a3d37}.bt.pri{background:linear-gradient(90deg,#ff7a2f,#d41f2b);border:0;color:#fff}
+.bt.on{background:#ff7a2f;border-color:#ff7a2f;color:#1a0c0a}
+select,input[type=file]{background:#201817;color:#f3ece3;border:1px solid #4a3d37;border-radius:9px;padding:8px 10px;font:600 13px "Plus Jakarta Sans",sans-serif}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:#201817;border:1px solid #372d28;border-radius:14px;padding:14px;margin-bottom:12px}
+.card h4{margin:0 0 10px;font:700 11px "Space Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:#ff9a5c}
+.pk{display:grid;grid-template-columns:1fr 70px 56px auto;gap:6px;align-items:center;margin-bottom:6px;padding:6px 8px;background:#2c2320;border:1px solid #3d322d;border-radius:10px}
+.pk.act,.row.act{border-color:#d41f2b;background:#4a1a1d}
+.row{display:grid;grid-template-columns:28px 1fr;gap:8px;width:100%;text-align:left;background:#2c2320;color:#f3ece3;border:1px solid #3d322d;border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer;font:500 12.5px/1.4 "Plus Jakarta Sans",sans-serif}
+.row b{font:400 18px Anton,sans-serif;color:#ff9a5c}.row small{display:block;color:#b3a89d;font:700 10px "Space Mono",monospace}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.fsw{margin-top:6px}
+.fsw:fullscreen{background:#000;display:flex;align-items:center;justify-content:center;margin:0}
+.fsw:fullscreen .stg{width:min(100vw,calc(100vh*1.7778));border-radius:0;box-shadow:none}
+.stg{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;container-type:inline-size;box-shadow:0 0 0 1px rgba(255,122,47,.4),0 26px 60px rgba(212,31,43,.22);background:#000;color:#fff}
+.sd{position:absolute;inset:0;padding:5.5cqw 7cqw 7cqw;display:flex;flex-direction:column;justify-content:safe center;overflow:hidden;opacity:0;transition:opacity .45s;background:radial-gradient(40% 60% at 80% 30%,rgba(222,96,78,.5),transparent 70%),linear-gradient(135deg,#2a0608,#5a0a12)}
+.sd.b3{background:radial-gradient(40% 60% at 20% 90%,rgba(255,150,80,.35),transparent 70%),linear-gradient(160deg,#c2121f,#5a0a12)}
+.sd.on{opacity:1}
+.svl{font:700 calc(1.5cqw*var(--k,1)) "Space Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:#ffd24a;margin-bottom:1cqw}
+.tg{align-self:flex-start;background:#ffd24a;color:#1a0c0a;font:800 calc(3cqw*var(--k,1)) "Plus Jakarta Sans",sans-serif;padding:.6cqw 4.4cqw .6cqw 2.2cqw;clip-path:polygon(0 0,100% 0,95% 100%,0 100%);text-transform:uppercase}
+.sp{font-weight:800;font-size:calc(var(--fs,4.6)*1cqw*var(--k,1));line-height:1.26;margin:1.8cqw 0 2.2cqw;max-width:92%;letter-spacing:-.01em}
+.sc3{border-left:.7cqw solid #ff7a2f;padding-left:2.4cqw;max-width:92%}
+.rf{display:inline-block;background:#ffd24a;color:#1a0c0a;font:800 calc(1.7cqw*var(--k,1)) "Space Mono",monospace;letter-spacing:.08em;text-transform:uppercase;padding:.35cqw 1.2cqw;border-radius:999px;margin-bottom:.9cqw}
+.sc3 q{display:block;quotes:none;font-weight:600;font-size:calc(var(--fv,2.6)*1cqw*var(--k,1));line-height:1.4}
+.caps .sp,.caps .sc3 q{text-transform:uppercase}
+.sa{position:absolute;top:50%;transform:translateY(-50%);z-index:6;width:4.2cqw;height:4.2cqw;min-width:34px;min-height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.7);background:rgba(30,12,10,.45);color:#fff;font-size:2.2cqw;cursor:pointer}
+.sa.l{left:2cqw}.sa.r{right:2cqw}.sa:disabled{opacity:.25}
+.cnt{position:absolute;right:3cqw;bottom:1.6cqw;font:700 1.1cqw "Space Mono",monospace;color:#fff;opacity:.8;z-index:6}
+.hint{color:#b3a89d;font-size:12px;margin:8px 0 0}
+.imr{font-size:12px;color:#ffd78a;white-space:pre-line;margin-top:6px}
+.ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+
+.sd.lyr{align-items:center;text-align:center}
+.lbl{font:700 calc(1.5cqw*var(--k,1)) "Space Mono",monospace;letter-spacing:.18em;text-transform:uppercase;color:#ffd24a;margin-bottom:1.4cqw}
+.ttl{font:400 calc(7cqw*var(--k,1))/1.05 Anton,Impact,sans-serif;text-transform:uppercase;margin:0 0 2cqw}
+.auth{font:700 calc(1.6cqw*var(--k,1)) "Space Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:#ffd78a;margin:0}
+.tg2{background:#ffd24a;color:#1a0c0a;font:800 calc(2cqw*var(--k,1)) "Plus Jakarta Sans",sans-serif;padding:.5cqw 3.4cqw .5cqw 1.8cqw;clip-path:polygon(0 0,100% 0,95% 100%,0 100%);text-transform:uppercase;margin-bottom:2.4cqw}
+.tg2.rt{background:linear-gradient(90deg,#ff7a2f,#d41f2b);color:#fff}
+.ly{font-weight:800;font-size:calc(var(--fs,4.4)*1cqw*var(--k,1));line-height:1.5}
+.ly.rfr{font-style:italic;color:#ffd78a;border-left:.7cqw solid #ff7a2f;padding-left:3cqw;text-align:left}
+.ft{position:absolute;bottom:3.6cqw;font:700 1.3cqw "Space Mono",monospace;letter-spacing:.14em;text-transform:uppercase;color:#ffd24a}
+.caps .ly{text-transform:uppercase}
+.sd{background:radial-gradient(40% 60% at 80% 30%,rgba(222,96,78,.5),transparent 70%),linear-gradient(135deg,#2a0608,#5a0a12)}
+textarea,input[type=text]{width:100%;background:#15100f;color:#f3ece3;border:1px solid #4a3d37;border-radius:9px;padding:8px 10px;font:500 13px "Plus Jakarta Sans",sans-serif;margin-bottom:6px}
+textarea{min-height:130px;resize:vertical}
+.fr{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.fr .bt.act{background:#4a1a1d;border-color:#d41f2b}
+</style></head><body><div class="wrap">
+<h1>Hymn Display</h1><p class="sub">Living Faith Church Otukpo · Congregational hymns, verse by verse. Order: title, Verse 1, Refrain, then the other verses.</p>
+<div class="bar"><button class="bt pri" data-a="full">Full screen (F)</button></div>
+<div class="grid"><div>
+<div class="fsw" id="fsw"><div class="stg" id="stg"><div id="sls"></div><button class="sa l" id="pv" data-a="pv" aria-label="Previous">‹</button><button class="sa r" id="nx" data-a="nx" aria-label="Next">›</button><span class="cnt" id="cnt"></span></div></div>
+<div class="ctl"><button class="bt" data-a="pv">‹ Previous</button><button class="bt" data-a="nx">Next ›</button><button class="bt" data-a="fm">A−</button><button class="bt" data-a="fp">A+</button><input type="range" id="fs" min="2.2" max="7" step=".1" style="width:130px"><label><input type="checkbox" id="cp"> Capital letters</label><label><input type="checkbox" id="ea"> Refrain after every verse</label></div>
+<p class="hint">← → keys or Space move between parts. Long verses shrink automatically to fit.</p>
+<div class="card" style="margin-top:12px"><h4>Parts of this hymn</h4><div class="fr" id="fr"></div></div></div>
+<div><div class="card"><h4>Hymns and songs</h4><input type="text" id="hq" placeholder="Search…"><div id="hl"></div><button class="bt" data-a="del" style="margin-top:6px">Delete selected</button></div>
+<div class="card"><h4>Upload lyrics</h4><select id="uk"><option value="hymn">Hymn (refrain shown once)</option><option value="song">Song (parts kept as written)</option></select><input type="file" id="up" accept=".docx,.txt" multiple style="margin-top:6px;font-size:12px"><p class="hint">Use a Word (.docx) or text file. Put “Verse 1”, “Refrain” and so on on their own lines.</p></div>
+<div class="card"><h4>Add by typing</h4><input type="text" id="nt" placeholder="Title"><input type="text" id="na" placeholder="Author (optional)"><select id="nk"><option value="hymn">Hymn</option><option value="song">Song</option></select><textarea id="nl" placeholder="Paste the lyrics. Use label lines (Verse 1, Refrain) or leave a blank line between parts." style="margin-top:6px"></textarea><button class="bt pri" data-a="add">Save hymn</button><div class="imr" id="imr"></div></div></div></div></div>
+<script>
+(function(){
+function J(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
+function W(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function br(s){return esc(s).replace(/\n/g,"<br>")}
+function $(s){return document.querySelector(s)}
+function tcase(s){var sm=" a an and as at but by for in of on or the to up ";return s===s.toUpperCase()?s.toLowerCase().replace(/(^|\s)([a-z]+)/g,function(m,a,w,i){return(i>0&&sm.indexOf(" "+w+" ")>=0)?a+w:a+w.charAt(0).toUpperCase()+w.slice(1)}):s}
+/* ---------- reading uploaded files ---------- */
+function unzipDoc(buf){var u=new Uint8Array(buf),dv=new DataView(buf),i=u.length-22;while(i>=0&&dv.getUint32(i,true)!==0x06054b50)i--;if(i<0)return Promise.resolve(null);
+var n=dv.getUint16(i+10,true),p=dv.getUint32(i+16,true);
+for(var k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)break;var meth=dv.getUint16(p+10,true),csz=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true),name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));
+if(name==="word/document.xml"){var st=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),data=u.subarray(st,st+csz);
+if(meth===0)return Promise.resolve(new TextDecoder().decode(data));
+var ds=new DecompressionStream("deflate-raw"),w=ds.writable.getWriter();w.write(data);w.close();return new Response(ds.readable).text()}
+p+=46+nl+el+cl}
+return Promise.resolve(null)}
+function docxLines(buf){return unzipDoc(buf).then(function(xml){if(!xml)throw new Error("This Word file could not be read.");var x=new DOMParser().parseFromString(xml,"application/xml"),ps=x.getElementsByTagName("w:p"),out=[];
+for(var i=0;i<ps.length;i++){var t="",ns=ps[i].getElementsByTagName("*");for(var j=0;j<ns.length;j++){var nn=ns[j].nodeName;if(nn==="w:t")t+=ns[j].textContent;else if(nn==="w:tab")t+=" ";else if(nn==="w:br")t+="\n"}out.push(t)}
+return out.join("\n").split("\n")})}
+function readFile(f){if(/\.docx$/i.test(f.name))return f.arrayBuffer().then(docxLines);
+if(/\.(txt|md|text)$/i.test(f.name)||f.type==="text/plain")return f.text().then(function(t){return t.split(/\r?\n/)});
+return Promise.reject(new Error(f.name+": please save it as .docx or .txt first."))}
+function parseSong(L,kind){var LAB=/^(?:(verse|stanza|v)\s*(\d*)|(refrain|chorus|bridge|pre-?chorus|tag|outro|intro|interlude)\s*(\d*))\s*[:.]?$/i;
+var ls=L.map(function(l){return l.replace(/\s+$/,"")}),i=0,title="";while(i<ls.length&&!ls[i].trim())i++;
+if(i<ls.length&&!LAB.test(ls[i].trim())){var nx=ls[i+1];if(nx===undefined||!nx.trim()||LAB.test(nx.trim())){title=tcase(ls[i].trim());i++}}
+var secs=[],lab=null,buf=[],vn=0;
+function flush(){if(buf.length){var l=lab;if(!l){vn++;l="Verse "+vn}secs.push({l:l,t:buf.join("\n")})}buf=[];lab=null}
+function nl(m){if(m[1]){var n=m[2]||String(vn+1);vn=+n;return"Verse "+n}var w=m[3].replace(/^./,function(c){return c.toUpperCase()});return w+(m[4]?" "+m[4]:"")}
+for(;i<ls.length;i++){var t=ls[i].trim(),m=t&&t.match(LAB);if(m){flush();lab=nl(m)}else if(!t){if(buf.length)flush()}else buf.push(t)}
+flush();
+if(kind!=="song"){var seen=null;secs=secs.filter(function(s){if(/^(refrain|chorus)/i.test(s.l)){if(seen===null){seen=s.t;return true}return s.t!==seen}return true})}
+return{t:title,secs:secs}}
+
+var SEED=[{t:"I Am So Glad That Our Father in Heaven",a:"Philip P. Bliss",kind:"hymn",secs:[
+{l:"Verse 1",t:"I am so glad that our Father in heaven,\nTells of His love in the Book He has given;\nWonderful things in the Bible I see,\nThis is the dearest, that Jesus loves me."},
+{l:"Refrain",t:"I am so glad that Jesus loves me,\nJesus loves me, Jesus loves me;\nI am so glad that Jesus loves me,\nJesus loves even me."},
+{l:"Verse 2",t:"Though I forget Him and wander away,\nStill He doth love me wherever I stray;\nBack to His dear loving arms would I flee,\nWhen I remember that Jesus loves me."},
+{l:"Verse 3",t:"Oh, if there’s only one song I can sing,\nWhen in His beauty I see the great King;\nThis shall my song in eternity be:\n“Oh, what a wonder that Jesus loves me!”"}]}];
+var H=J("lfc_hd_h",null)||SEED,UI=Object.assign({hy:0,fs:4.4,caps:false,each:false,q:""},J("lfc_hd_ui",{}));
+var F=[],fi=0;
+function sv(){W("lfc_hd_h",H);W("lfc_hd_ui",UI)}
+function clip(n,a,b){return Math.max(a,Math.min(b,n))}
+var stg=$("#stg"),sls=$("#sls");
+function frames(h){var F=[{k:"t",label:"Title"}],ref=null;h.secs.forEach(function(s){if(!ref&&/^(refrain|chorus)/i.test(s.l))ref=s});
+var list=[];h.secs.forEach(function(s,i){list.push(s);if(UI.each&&h.kind!=="song"&&ref&&!/^(refrain|chorus)/i.test(s.l)){var n=h.secs[i+1];if(!(n&&/^(refrain|chorus)/i.test(n.l)))list.push(ref)}});
+list.forEach(function(s){var isR=/^(refrain|chorus)/i.test(s.l),vm=s.l.match(/\d+/);F.push({k:isR?"r":"v",label:s.l,lines:s.t,foot:(!isR&&ref&&h.kind!=="song"&&!UI.each&&vm&&+vm[0]>1)?"↻ Then sing the refrain":""})});return F}
+function render(){var h=H[UI.hy],f=F[fi];if(!h||!f){sls.innerHTML='<div class="sd lyr on"><span class="lbl">Add or upload a hymn</span></div>';$("#cnt").textContent="";return}
+var inner;if(f.k==="t")inner='<span class="lbl">'+(h.kind==="song"?"Song":"Hymn")+" "+(UI.hy+1)+'</span><h2 class="ttl">'+esc(h.t)+'</h2>'+(h.a?'<p class="auth">'+esc(h.a)+'</p>':'');
+else inner='<span class="tg2'+(f.k==="r"?" rt":"")+'">'+esc(f.label)+'</span><div class="ly'+(f.k==="r"?" rfr":"")+'">'+br(f.lines)+'</div>'+(f.foot?'<span class="ft">'+esc(f.foot)+'</span>':"");
+sls.innerHTML='<div class="sd lyr on">'+inner+'</div>';$("#cnt").textContent=(fi+1)+" / "+F.length;$("#pv").disabled=fi===0;$("#nx").disabled=fi===F.length-1;
+stg.style.setProperty("--fs",UI.fs);stg.classList.toggle("caps",UI.caps);fitS();Array.prototype.forEach.call(document.querySelectorAll("[data-f]"),function(e){e.classList.toggle("act",+e.dataset.f===fi)})}
+function fitS(){var sd=sls.firstChild;if(!sd||!sd.classList)return;sd.style.setProperty("--k",1);var k=1,n=0;while(sd.scrollHeight>sd.clientHeight+2&&k>.4&&n<45){k-=.03;sd.style.setProperty("--k",k.toFixed(2));n++}}
+function go(n){fi=clip(n,0,F.length-1);render()}
+function draw(){UI.hy=clip(UI.hy,0,Math.max(0,H.length-1));var q=UI.q.toLowerCase();
+$("#hl").innerHTML=H.map(function(x,i){return(!q||x.t.toLowerCase().indexOf(q)>=0)?'<button class="row'+(i===UI.hy?" act":"")+'" data-a="hy" data-n="'+i+'"><b>'+(i+1)+'</b><span>'+esc(x.t)+'<small>'+(x.kind==="song"?"Song":"Hymn")+(x.a?" · "+esc(x.a):"")+'</small></span></button>':""}).join("");
+var h=H[UI.hy];F=h?frames(h):[];fi=clip(fi,0,Math.max(0,F.length-1));
+$("#fr").innerHTML=F.map(function(f,i){return'<button class="bt" data-a="fr" data-f="'+i+'">'+esc(f.label)+'</button>'}).join("");
+$("#fs").value=UI.fs;$("#cp").checked=UI.caps;$("#ea").checked=UI.each;render()}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-a]");if(!b)return;var a=b.dataset.a;
+if(a==="hy"){UI.hy=+b.dataset.n;fi=0;sv();draw()}
+else if(a==="fr")go(+b.dataset.f);else if(a==="pv")go(fi-1);else if(a==="nx")go(fi+1);
+else if(a==="full"){var f=$("#fsw");try{if(document.fullscreenElement)document.exitFullscreen();else f.requestFullscreen()}catch(er){}}
+else if(a==="fm"){UI.fs=clip(+(UI.fs-.3).toFixed(1),2.2,7);sv();render();$("#fs").value=UI.fs}else if(a==="fp"){UI.fs=clip(+(UI.fs+.3).toFixed(1),2.2,7);sv();render();$("#fs").value=UI.fs}
+else if(a==="add"){var t=$("#nt").value.trim(),k=$("#nk").value,r=parseSong(("\n"+$("#nl").value).split(/\r?\n/),k);if(!t||!r.secs.length){$("#imr").textContent="Add a title and the lyrics first.";return}
+H.push({t:t,a:$("#na").value.trim(),kind:k,secs:r.secs});UI.hy=H.length-1;fi=0;sv();draw();$("#nt").value="";$("#na").value="";$("#nl").value="";$("#imr").textContent="Saved."}
+else if(a==="del"){if(b.dataset.arm){H.splice(UI.hy,1);UI.hy=0;fi=0;sv();draw()}else{b.dataset.arm=1;b.textContent="Sure?";setTimeout(function(){delete b.dataset.arm;b.textContent="Delete selected"},2500)}}});
+document.addEventListener("change",function(e){var t=e.target;
+if(t.id==="cp"){UI.caps=t.checked;sv();render()}else if(t.id==="ea"){UI.each=t.checked;sv();draw()}
+else if(t.id==="up"){var fs=t.files,r=$("#imr"),k=$("#uk").value;if(!fs.length)return;r.textContent="Reading…";
+Promise.all(Array.prototype.map.call(fs,function(f){return readFile(f).then(function(L){var s=parseSong(L,k),n=f.name.replace(/\.[^.]+$/,"");return{t:s.t||tcase(n),secs:s.secs}})})).then(function(rs){var m=[];rs.forEach(function(x){if(x.secs.length){H.push({t:x.t,a:"",kind:k,secs:x.secs});UI.hy=H.length-1;m.push(x.t+": "+x.secs.map(function(s){return s.l}).join(", "))}else m.push(x.t+": no lyrics found")});fi=0;sv();draw();r.textContent=m.join("\n")}).catch(function(er){r.textContent=er.message});t.value=""}});
+$("#fs").addEventListener("input",function(e){UI.fs=+e.target.value;sv();render()});
+$("#hq").addEventListener("input",function(e){UI.q=e.target.value;draw()});
+document.addEventListener("keydown",function(e){if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=="range")return;if(e.key==="ArrowRight"||(e.key===" "&&document.fullscreenElement)){e.preventDefault();go(fi+1)}else if(e.key==="ArrowLeft")go(fi-1);else if(e.key==="f"||e.key==="F")document.querySelector("[data-a=full]").click()});
+document.addEventListener("fullscreenchange",function(){setTimeout(fitS,120)});
+if(window.ResizeObserver)new ResizeObserver(fitS).observe(stg);
+draw();
+})();
+
+</script></body></html>

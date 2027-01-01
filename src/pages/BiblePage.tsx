@@ -417,12 +417,10 @@ export function BiblePage() {
   );
 
   const selectBookForEntry = (suggestion: BibleBook) => {
-    // Move to chapter entry. Space advances to verse without inserting a space.
+    // Stage the book and wait for chapter entry. Do NOT assign chapter 1 /
+    // verse 1 here: an incomplete reference must never generate or prepare a
+    // passage (previously this silently selected John 1:1, Genesis 1:1, ...).
     patchWs({
-      bookId: suggestion.id,
-      chapter: 1,
-      verseStart: 1,
-      verseEnd: 1,
       stagedBookId: suggestion.id,
       stage: 'chapter',
       chapterDigits: '',
@@ -430,8 +428,6 @@ export function BiblePage() {
       endDigits: '',
       bookQuery: '',
       refInput: `${suggestion.name} `,
-      activeReference: null,
-      previewPageIndex: 0,
     });
     setStageError(null);
     setSuggestionIndex(-1);

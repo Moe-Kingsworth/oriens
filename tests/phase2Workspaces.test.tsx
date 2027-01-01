@@ -17,7 +17,7 @@ import { useAppStore } from '../src/store/appStore';
 import { syncPreviewOutput } from '../src/lib/live/previewBridge';
 import { defaultNoteSectionStyles, makeFeatureStyle } from '../src/lib/features';
 import { createSlide } from '../src/lib/slides/generate';
-import { resetAppStore, resetLiveStore } from './helpers';
+import { lfcCounterText, resetAppStore, resetLiveStore } from './helpers';
 
 function seedProgram() {
   act(() => {
@@ -221,7 +221,7 @@ describe('Phase 2 Prayers workspace', () => {
     const settings = useAppStore.getState().data.settings;
     const state = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
     const { container } = render(<PresentationStage state={state} variant="preview" />);
-    expect(container.querySelector('.part-indicator')?.textContent).toBe('1/4');
+    expect(lfcCounterText(container)).toBe('1 / 4');
 
     // Operator navigates parts; every change updates OBS Preview only.
     act(() => {
@@ -234,7 +234,7 @@ describe('Phase 2 Prayers workspace', () => {
     ).toEqual({ index: 2, total: 4 });
     const nextState = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
     const second = render(<PresentationStage state={nextState} variant="preview" />);
-    expect(second.container.querySelector('.part-indicator')?.textContent).toBe('2/4');
+    expect(lfcCounterText(second.container)).toBe('2 / 4');
     expect(useLiveStore.getState().queue).toHaveLength(program.queue);
     expectProgramUnchanged(program);
 
@@ -308,7 +308,7 @@ describe('Phase 2 Announcements workspace', () => {
     expect(state.ticker.enabled).toBe(true);
     expect(state.ticker.text).toContain('Thanksgiving service Sunday at 8 AM and 10 AM');
     const { container } = render(<PresentationStage state={state} variant="preview" />);
-    expect(container.querySelector('.part-indicator')?.textContent).toBe('1/3');
+    expect(lfcCounterText(container)).toBe('1 / 3');
     expect(container.querySelector('.ticker-item')?.textContent).toContain(
       'Thanksgiving service Sunday',
     );
@@ -398,7 +398,7 @@ describe('Phase 2 Hymns/Songs workspace', () => {
     const { container } = render(<PresentationStage state={state} variant="preview" />);
     // Title + 4 lyric sections = 5 parts; the indicator reflects the current part.
     expect(usePreviewStore.getState().slides).toHaveLength(5);
-    expect(container.querySelector('.part-indicator')?.textContent).toBe('1/5');
+    expect(lfcCounterText(container)).toBe('1 / 5');
 
     act(() => {
       usePreviewStore.getState().goTo(2);
@@ -412,7 +412,7 @@ describe('Phase 2 Hymns/Songs workspace', () => {
     ).toEqual({ index: 3, total: 5 });
     const chorusState = buildPreviewPresentation(usePreviewStore.getState(), settings, [], null);
     const chorus = render(<PresentationStage state={chorusState} variant="preview" />);
-    expect(chorus.container.querySelector('.part-indicator')?.textContent).toBe('3/5');
+    expect(lfcCounterText(chorus.container)).toBe('3 / 5');
     expectProgramUnchanged(program);
 
     // Hymns with a single part show no part indicator.

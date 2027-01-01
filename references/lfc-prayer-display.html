@@ -1,0 +1,167 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>LFC Otukpo · Prayer Display</title><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Space+Mono:wght@400;700&display=swap">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:#15100f;color:#f3ece3;font:14px/1.5 "Plus Jakarta Sans",system-ui,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:18px}
+h1{font:400 28px Anton,sans-serif;text-transform:uppercase;letter-spacing:.03em;margin:0 0 4px}
+.sub{color:#b3a89d;margin:0 0 16px}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.bt{background:#372d28;color:#f3ece3;border:1px solid #4a3d37;border-radius:9px;padding:9px 14px;font:700 13px "Plus Jakarta Sans",sans-serif;cursor:pointer}
+.bt:hover{background:#4a3d37}.bt.pri{background:linear-gradient(90deg,#ff7a2f,#d41f2b);border:0;color:#fff}
+.bt.on{background:#ff7a2f;border-color:#ff7a2f;color:#1a0c0a}
+select,input[type=file]{background:#201817;color:#f3ece3;border:1px solid #4a3d37;border-radius:9px;padding:8px 10px;font:600 13px "Plus Jakarta Sans",sans-serif}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:18px;align-items:start}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:#201817;border:1px solid #372d28;border-radius:14px;padding:14px;margin-bottom:12px}
+.card h4{margin:0 0 10px;font:700 11px "Space Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:#ff9a5c}
+.pk{display:grid;grid-template-columns:1fr 70px 56px auto;gap:6px;align-items:center;margin-bottom:6px;padding:6px 8px;background:#2c2320;border:1px solid #3d322d;border-radius:10px}
+.pk.act,.row.act{border-color:#d41f2b;background:#4a1a1d}
+.row{display:grid;grid-template-columns:28px 1fr;gap:8px;width:100%;text-align:left;background:#2c2320;color:#f3ece3;border:1px solid #3d322d;border-radius:10px;padding:8px 10px;margin-bottom:6px;cursor:pointer;font:500 12.5px/1.4 "Plus Jakarta Sans",sans-serif}
+.row b{font:400 18px Anton,sans-serif;color:#ff9a5c}.row small{display:block;color:#b3a89d;font:700 10px "Space Mono",monospace}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.fsw{margin-top:6px}
+.fsw:fullscreen{background:#000;display:flex;align-items:center;justify-content:center;margin:0}
+.fsw:fullscreen .stg{width:min(100vw,calc(100vh*1.7778));border-radius:0;box-shadow:none}
+.stg{position:relative;aspect-ratio:16/9;border-radius:20px;overflow:hidden;container-type:inline-size;box-shadow:0 0 0 1px rgba(255,122,47,.4),0 26px 60px rgba(212,31,43,.22);background:#000;color:#fff}
+.sd{position:absolute;inset:0;padding:5.5cqw 7cqw 7cqw;display:flex;flex-direction:column;justify-content:safe center;overflow:hidden;opacity:0;transition:opacity .45s;background:radial-gradient(40% 60% at 80% 30%,rgba(222,96,78,.5),transparent 70%),linear-gradient(135deg,#2a0608,#5a0a12)}
+.sd.b3{background:radial-gradient(40% 60% at 20% 90%,rgba(255,150,80,.35),transparent 70%),linear-gradient(160deg,#c2121f,#5a0a12)}
+.sd.on{opacity:1}
+.svl{font:700 calc(1.5cqw*var(--k,1)) "Space Mono",monospace;letter-spacing:.16em;text-transform:uppercase;color:#ffd24a;margin-bottom:1cqw}
+.tg{align-self:flex-start;background:#ffd24a;color:#1a0c0a;font:800 calc(3cqw*var(--k,1)) "Plus Jakarta Sans",sans-serif;padding:.6cqw 4.4cqw .6cqw 2.2cqw;clip-path:polygon(0 0,100% 0,95% 100%,0 100%);text-transform:uppercase}
+.sp{font-weight:800;font-size:calc(var(--fs,4.6)*1cqw*var(--k,1));line-height:1.26;margin:1.8cqw 0 2.2cqw;max-width:92%;letter-spacing:-.01em}
+.sc3{border-left:.7cqw solid #ff7a2f;padding-left:2.4cqw;max-width:92%}
+.rf{display:inline-block;background:#ffd24a;color:#1a0c0a;font:800 calc(1.7cqw*var(--k,1)) "Space Mono",monospace;letter-spacing:.08em;text-transform:uppercase;padding:.35cqw 1.2cqw;border-radius:999px;margin-bottom:.9cqw}
+.sc3 q{display:block;quotes:none;font-weight:600;font-size:calc(var(--fv,2.6)*1cqw*var(--k,1));line-height:1.4}
+.caps .sp,.caps .sc3 q{text-transform:uppercase}
+.sa{position:absolute;top:50%;transform:translateY(-50%);z-index:6;width:4.2cqw;height:4.2cqw;min-width:34px;min-height:34px;border-radius:50%;border:1px solid rgba(255,255,255,.7);background:rgba(30,12,10,.45);color:#fff;font-size:2.2cqw;cursor:pointer}
+.sa.l{left:2cqw}.sa.r{right:2cqw}.sa:disabled{opacity:.25}
+.cnt{position:absolute;right:3cqw;bottom:1.6cqw;font:700 1.1cqw "Space Mono",monospace;color:#fff;opacity:.8;z-index:6}
+.hint{color:#b3a89d;font-size:12px;margin:8px 0 0}
+.imr{font-size:12px;color:#ffd78a;white-space:pre-line;margin-top:6px}
+.ctl{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px}
+</style></head><body><div class="wrap">
+<h1>Prayer Display</h1><p class="sub">Living Faith Church Otukpo · Covenant Hour of Prayers. Pick an intercession, press Full screen, and use the arrow keys.</p>
+<div class="bar"><select id="set" aria-label="Prayer set"></select><label class="bt" style="cursor:pointer">Upload prayers (.docx or .txt)<input type="file" id="up" accept=".docx,.txt" multiple hidden></label><button class="bt pri" data-a="full">Full screen (F)</button></div>
+<div class="imr" id="imr"></div>
+<div class="grid"><div>
+<div class="fsw" id="fsw"><div class="stg" id="stg"><div id="sls"></div><button class="sa l" id="pv" data-a="pv" aria-label="Previous">‹</button><button class="sa r" id="nx" data-a="nx" aria-label="Next">›</button><span class="cnt" id="cnt"></span></div></div>
+<div class="ctl"><button class="bt" data-a="pv">‹ Previous</button><button class="bt" data-a="nx">Next ›</button><button class="bt" data-a="fm">A−</button><button class="bt" data-a="fp">A+</button><input type="range" id="fs" min="2.4" max="7" step=".1" style="width:130px"><label><input type="checkbox" id="cp"> Capital letters</label><label><input type="checkbox" id="sl"> Show service name</label></div>
+<p class="hint">← → keys or Space move between prayers. The text shrinks automatically if a prayer and verse are long.</p></div>
+<div><div class="card"><h4>Service picks</h4><div id="picks"></div></div><div class="card"><h4>All intercessions</h4><div id="days"></div></div></div></div></div>
+<script>
+(function(){
+function J(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
+function W(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+function br(s){return esc(s).replace(/\n/g,"<br>")}
+function $(s){return document.querySelector(s)}
+var B=[
+{d:"Monday",n:14,th:"Thanksgiving and new births",it:[
+["Father, thank You for gathering great multitude into our 2026 Shiloh Special Thanksgiving Services and for granting every worshipper the balance of their Shiloh blessings via the mystery of thanksgiving and praise","Psa. 118:23","This is the Lord's doing; it is marvellous in our eyes."],
+["Father, thank You for ushering every participant into the realms of Far Above via diverse encounters with Your Word at Shiloh 2026","Isa. 55:11","So shall my word be that goeth forth out of my mouth: it shall not return unto me void, but it shall accomplish that which I please, and it shall prosper in the thing whereto I sent it."],
+["Father, thank You for the hitch-free transmission and reception from Canaanland to all our viewing centers across the globe all through Shiloh 2026","Psa. 147:15","He sendeth forth his commandment upon earth: his word runneth very swiftly."],
+["Father, thank You for the multitudes of new births witnessed at Shiloh 2026","John 6:44","No man can come to me, except the Father which hath sent me draw him: and I will raise him up at the last day."],
+["Father, thank You for perfect weather conditions and hitch-free movement of worshippers all through Shiloh 2026","Phil. 2:10","That at the name of Jesus every knee should bow, of things in heaven, and things in earth, and things under the earth;"]]},
+{d:"Tuesday",n:15,th:"Far Above encounters and dominion",it:[
+["Father, thank You for making Shiloh 2026 - Far Above answer to its name in the life of every participant","Eph. 2:6","And hath raised us up together, and made us sit together in heavenly places in Christ Jesus:"],
+["Father, thank You for confirming Your Word again at Shiloh 2026 with diverse appearances and Far Above encounters","1 Sam. 3:21","And the Lord appeared again in Shiloh: for the Lord revealed himself to Samuel in Shiloh by the word of the Lord."],
+["Father, thank You for filling the entire Canaanland and all our viewing centres around the world with Your cloud of glory all through Shiloh 2026","Exo. 24:15-16","And Moses went up into the mount, and a cloud covered the mount. And the glory of the Lord abode upon mount Sinai, and the cloud covered it six days: and the seventh day he called unto Moses out of the midst of the cloud."],
+["Father, thank You for doors of utterance granted to all that ministered at Shiloh 2026, both at the main sessions and the specialized classes","Col. 4:3","Withal praying also for us, that God would open unto us a door of utterance, to speak the mystery of Christ, for which I am also in bonds:"],
+["Father, thank You for ushering this commission into new dimensions of territorial dominion by the grace for Far Above unleashed at Shiloh 2026","Deut. 2:36","From Aroer, which is by the brink of the river of Arnon, and from the city that is by the river, even unto Gilead, there was not one city too strong for us: the Lord our God delivered all unto us:"]]},
+{d:"Wednesday",n:16,th:"Peace, the Word and answered prayer",it:[
+["Father, thank You for peace and serenity experienced at Canaanland, and across all our viewing centres around the world all through Shiloh 2026","John 14:27","Peace I leave with you, my peace I give unto you: not as the world giveth, give I unto you. Let not your heart be troubled, neither let it be afraid."],
+["Father, thank You for making Shiloh 2026, a mountain of voices indeed as the Spirit of God ministered to the needs of all participants","Ezek. 2:2","And the spirit entered into me when he spake unto me, and set me upon my feet, that I heard him that spake unto me."],
+["Father, thank You for the gift of the Word we enjoyed all through Shiloh 2026, resulting in ear-tingling testimonies for all participants","Psa. 68:11","The Lord gave the word: great was the company of those that published it."],
+["Father, thank You for instant answers to prayers at Shiloh 2026 prayer hour","Psa. 65:2","O thou that hearest prayer, unto thee shall all flesh come."],
+["Father, thank You for the life-transforming encounters awaiting every worshipper at our Mid-week Communion Service tonight","Psa. 118:27","God is the Lord, which hath shewed us light: bind the sacrifice with cords, even unto the horns of the altar."]]},
+{d:"Thursday",n:17,th:"Divine protection and global impact",it:[
+["Father, thank You for giving Your angels charge over the movement of all worshippers at Shiloh 2026 against all forms of mishaps","Psa. 91:11","For he shall give his angels charge over thee, to keep thee in all thy ways."],
+["Father, thank You for turnaround testimonies, diverse healings, and deliverances that characterized Shiloh 2026 events","Obad. 17","But upon mount Zion shall be deliverance, and there shall be holiness; and the house of Jacob shall possess their possessions."],
+["Father, thank You for launching this Commission into higher realms of global impact from Shiloh 2026","Matt. 5:14","Ye are the light of the world. A city that is set on an hill cannot be hid."],
+["Father, thank You for the strange testimonies that have continued to revalidate Shiloh as a divine mandate","Acts 14:17","Nevertheless he left not himself without witness, in that he did good, and gave us rain from heaven, and fruitful seasons, filling our hearts with food and gladness."],
+["Father, thank You for silencing every operation of principalities and powers against the invasion of multitudes into this church this coming Sunday","Isa. 8:9-10","Associate yourselves, O ye people, and ye shall be broken in pieces… Take counsel together, and it shall come to nought; speak the word, and it shall not stand: for God is with us."]]},
+{d:"Friday",n:18,th:"Covering, light and the rain of the Word",it:[
+["Father, thank You for the seal of divine covering placed upon all worshippers at Shiloh 2026","Ezek. 9:6","Slay utterly old and young, both maids, and little children, and women: but come not near any man upon whom is the mark; and begin at my sanctuary. Then they began at the ancient men which were before the house."],
+["Father, thank You for the bright lights released in every session at Shiloh 2026, that has resulted in the change of story for every participant","Isa. 60:1,3","Arise, shine; for thy light is come, and the glory of the Lord is risen upon thee. And the Gentiles shall come to thy light, and kings to the brightness of thy rising."],
+["Father, thank You for causing an army of world changers to emerge from this Commission through diverse encounters at Shiloh 2026","Obad. 21","And saviours shall come up on mount Zion to judge the mount of Esau; and the kingdom shall be the Lord's."],
+["Father, thank You for the fresh anointing released upon the Apostle over this Commission, which impacted the world all through Shiloh 2026","Isa. 45:1-3","Thus saith the Lord to his anointed, to Cyrus, whose right hand I have holden, to subdue nations before him… to open before him the two leaved gates… I will go before thee, and make the crooked places straight… And I will give thee the treasures of darkness…"],
+["Father, thank you for the rain of Your word all through Shiloh 2026, resulting in ear tingling testimonies","Deut. 32:2","My doctrine shall drop as the rain, my speech shall distil as the dew, as the small rain upon the tender herb, and as the showers upon the grass:"]]},
+{d:"Saturday",n:19,th:"Judgment, presence and Sunday’s service",it:[
+["Father, thank You for executing divine judgment over every contrary situation in the lives of all participants at Shiloh 2026","Isa. 49:25-26","But thus saith the Lord… the prey of the terrible shall be delivered: for I will contend with him that contendeth with thee… And I will feed them that oppress thee with their own flesh; and they shall be drunken with their own blood…"],
+["Father, thank you for your manifest presence that was evident all through Shiloh 2026","Zeph. 3:17","The Lord thy God in the midst of thee is mighty; he will save, he will rejoice over thee with joy; he will rest in his love, he will joy over thee with singing."],
+["Father, thank You for sending us Your life transforming Word at Shiloh 2026, resulting in the opening of new chapters in the lives of all participants","2 Cor. 3:18","But we all, with open face beholding as in a glass the glory of the Lord, are changed into the same image from glory to glory, even as by the Spirit of the Lord."],
+["Father, thank You for granting perfect weather conditions and hitch-free movement of worshippers in and out of this church tomorrow Sunday","Phil. 2:10","That at the name of Jesus every knee should bow, of things in heaven, and things in earth, and things under the earth;"],
+["Father, thank You for gathering great and abiding multitudes into our Service(s) tomorrow Sunday, as You minister to every worshiper’s need by Your Word and Holy communion","John 6:55,58","For my flesh is meat indeed, and my blood is drink indeed. … This is that bread which came down from heaven: not as your fathers did eat manna, and are dead: he that eateth of this bread shall live for ever."]]}
+];
+
+/* ---------- reading uploaded files ---------- */
+function unzipDoc(buf){var u=new Uint8Array(buf),dv=new DataView(buf),i=u.length-22;while(i>=0&&dv.getUint32(i,true)!==0x06054b50)i--;if(i<0)return Promise.resolve(null);
+var n=dv.getUint16(i+10,true),p=dv.getUint32(i+16,true);
+for(var k=0;k<n;k++){if(dv.getUint32(p,true)!==0x02014b50)break;var meth=dv.getUint16(p+10,true),csz=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lo=dv.getUint32(p+42,true),name=new TextDecoder().decode(u.subarray(p+46,p+46+nl));
+if(name==="word/document.xml"){var st=lo+30+dv.getUint16(lo+26,true)+dv.getUint16(lo+28,true),data=u.subarray(st,st+csz);
+if(meth===0)return Promise.resolve(new TextDecoder().decode(data));
+var ds=new DecompressionStream("deflate-raw"),w=ds.writable.getWriter();w.write(data);w.close();return new Response(ds.readable).text()}
+p+=46+nl+el+cl}
+return Promise.resolve(null)}
+function docxLines(buf){return unzipDoc(buf).then(function(xml){if(!xml)throw new Error("This Word file could not be read.");var x=new DOMParser().parseFromString(xml,"application/xml"),ps=x.getElementsByTagName("w:p"),out=[];
+for(var i=0;i<ps.length;i++){var t="",ns=ps[i].getElementsByTagName("*");for(var j=0;j<ns.length;j++){var nn=ns[j].nodeName;if(nn==="w:t")t+=ns[j].textContent;else if(nn==="w:tab")t+=" ";else if(nn==="w:br")t+="\n"}out.push(t)}
+return out.join("\n").split("\n")})}
+function readFile(f){if(/\.docx$/i.test(f.name))return f.arrayBuffer().then(docxLines);
+if(/\.(txt|md|text)$/i.test(f.name)||f.type==="text/plain")return f.text().then(function(t){return t.split(/\r?\n/)});
+return Promise.reject(new Error(f.name+": please save it as .docx or .txt first."))}
+/* ---------- parsers ---------- */
+var REFLINE=/^(?:[1-3]\s?)?[A-Za-z]{2,}\.?\s*\d+(?:\s*[:.]\s*\d+)?(?:\s*[-–,]\s*\d+)*$/;
+function parsePrayers(L){var days=[],day=null,it=null,DR=/^(mon|tues|wednes|thurs|fri|satur|sun)day\b/i;
+for(var i=0;i<L.length;i++){var l=L[i].replace(/\s+/g," ").trim();if(!l)continue;
+var m=l.match(/^Intercession\s*\d*\s*[:.\-–]?\s*(.*)$/i);
+if(m){if(!day){day={title:"Day "+(days.length+1),it:[]};days.push(day)}var pr=m[1],ref="",r=pr.match(/\s*[–—-]\s*((?:[1-3]\s?)?[A-Za-z]+\.?\s*\d+\s*[:.]?\s*\d+(?:\s*[-–,]\s*\d+)*)\s*$/);if(r){ref=r[1].replace(/\s+/g," ");pr=pr.slice(0,r.index)}it=[pr.trim(),ref,"",0];day.it.push(it);continue}
+if(DR.test(l)&&l.length<70&&!/^(sat|sun|mon)\w*day,?\s+\w+\s+\d+\w*\s*[–-]/i.test(l)){day={title:l,it:[]};days.push(day);it=null;continue}
+if(it){if(!it[3]&&REFLINE.test(l)){it[1]=l;it[3]=1;continue}var v=l.replace(/(^|\s)\d{1,3}\s+(?=\S)/g,"$1").trim();it[2]=(it[2]?it[2]+" ":"")+v}}
+return days.filter(function(d){return d.it.length}).map(function(d){return{title:d.title,it:d.it.map(function(x){return[x[0],x[1],x[2]]})}})}
+
+var SETS=J("lfc_pd_sets",null)||[{name:"CHOP · Dec 14–19, 2026",days:B.map(function(b){return{title:b.d+", "+b.n+"th December 2026",it:b.it}})}];
+var UI=Object.assign({set:0,day:0,fs:4.6,caps:false,showlab:false,pick:[{n:"First Service",d:3,i:2},{n:"Second Service",d:4,i:4},{n:"Midweek 1",d:2,i:1},{n:"Midweek 2",d:2,i:2},{n:"Midweek 3",d:2,i:3}]},J("lfc_pd_ui",{}));
+var PL=[],pi=0;
+function sv(){W("lfc_pd_sets",SETS);W("lfc_pd_ui",UI)}
+function dl(d){return String(d.title).split(/[,\s]/)[0].slice(0,3)}
+function clip(n,a,b){return Math.max(a,Math.min(b,n))}
+var stg=$("#stg"),sls=$("#sls");
+function item(si,d,i){var s=SETS[si],dy=s&&s.days[d],x=dy&&dy.it[i-1];return x?{x:x,i:i,d:d}:null}
+function setPL(list,idx){PL=list.filter(Boolean);pi=clip(idx,0,Math.max(0,PL.length-1));render()}
+function render(){var p=PL[pi];if(!p){sls.innerHTML='<div class="sd on"><span class="svl">Choose an intercession</span></div>';$("#cnt").textContent="";return}
+var x=p.x,cls="sd on"+(p.d%2?" b3":"");
+sls.innerHTML='<div class="'+cls+'">'+(UI.showlab&&p.lab?'<span class="svl">'+esc(p.lab)+'</span>':'')+'<span class="tg">Intercession '+p.i+'</span><p class="sp">'+br(x[0])+'</p><div class="sc3"><span class="rf">'+esc(x[1])+'</span><q>'+br(x[2])+'</q></div></div>';
+$("#cnt").textContent=(pi+1)+" / "+PL.length;$("#pv").disabled=pi===0;$("#nx").disabled=pi===PL.length-1;stg.style.setProperty("--fs",UI.fs);stg.style.setProperty("--fv",+(UI.fs*.565).toFixed(2));stg.classList.toggle("caps",UI.caps);fitS();mark()}
+function fitS(){var sd=sls.firstChild;if(!sd||!sd.classList)return;sd.style.setProperty("--k",1);var k=1,n=0;while(sd.scrollHeight>sd.clientHeight+2&&k>.4&&n<45){k-=.03;sd.style.setProperty("--k",k.toFixed(2));n++}}
+function mark(){var p=PL[pi];Array.prototype.forEach.call(document.querySelectorAll("[data-k]"),function(e){e.classList.toggle("act",!!p&&e.dataset.k===p.key)})}
+function draw(){var s=SETS[UI.set];UI.set=clip(UI.set,0,SETS.length-1);s=SETS[UI.set];
+$("#set").innerHTML=SETS.map(function(x,i){return'<option value="'+i+'"'+(i===UI.set?" selected":"")+'>'+esc(x.name)+'</option>'}).join("");
+if(!s){$("#picks").innerHTML="<p class='hint'>No prayers yet. Upload a document.</p>";$("#days").innerHTML="";return}
+UI.day=clip(UI.day,0,s.days.length-1);
+$("#picks").innerHTML=UI.pick.map(function(p,n){var dd=clip(p.d,0,s.days.length-1);return'<div class="pk" data-k="pk'+n+'"><b>'+esc(p.n)+'</b><select data-pk="'+n+'" data-f="d">'+s.days.map(function(d,i){return'<option value="'+i+'"'+(i===dd?" selected":"")+'>'+esc(dl(d))+'</option>'}).join("")+'</select><select data-pk="'+n+'" data-f="i">'+[1,2,3,4,5].map(function(v){return'<option value="'+(v)+'"'+(v===p.i?" selected":"")+'>I'+v+'</option>'}).join("")+'</select><button class="bt pri" data-a="pk" data-n="'+n+'">Show</button></div>'}).join("");
+$("#days").innerHTML='<div class="chips">'+s.days.map(function(d,i){return'<button class="bt'+(i===UI.day?" on":"")+'" data-a="day" data-d="'+i+'">'+esc(dl(d))+'</button>'}).join("")+'</div>'+s.days[UI.day].it.map(function(x,k){return'<button class="row" data-a="pr" data-i="'+(k+1)+'" data-k="p'+UI.day+'_'+(k+1)+'"><b>'+(k+1)+'</b><span>'+esc(x[0].slice(0,100))+'…<small>'+esc(x[1])+'</small></span></button>'}).join("");
+$("#fs").value=UI.fs;$("#cp").checked=UI.caps;$("#sl").checked=UI.showlab;mark()}
+function dayList(){var s=SETS[UI.set];return s.days[UI.day].it.map(function(x,k){return{x:x,i:k+1,d:UI.day,key:"p"+UI.day+"_"+(k+1)}})}
+function pickList(){var s=SETS[UI.set];return UI.pick.map(function(p,n){var d=clip(p.d,0,s.days.length-1),x=s.days[d].it[p.i-1];return x?{x:x,i:p.i,d:d,lab:p.n,key:"pk"+n}:null})}
+document.addEventListener("click",function(e){var b=e.target.closest("[data-a]");if(!b)return;var a=b.dataset.a;
+if(a==="day"){UI.day=+b.dataset.d;sv();draw()}
+else if(a==="pr"){var L=dayList();setPL(L,+b.dataset.i-1)}
+else if(a==="pk"){var L2=pickList(),n=+b.dataset.n;setPL(L2,L2.slice(0,n).filter(Boolean).length)}
+else if(a==="pv")setPL(PL,pi-1);else if(a==="nx")setPL(PL,pi+1);
+else if(a==="full"){var f=$("#fsw");try{if(document.fullscreenElement)document.exitFullscreen();else f.requestFullscreen()}catch(er){}}
+else if(a==="fm"){UI.fs=clip(+(UI.fs-.3).toFixed(1),2.4,7);sv();render();$("#fs").value=UI.fs}else if(a==="fp"){UI.fs=clip(+(UI.fs+.3).toFixed(1),2.4,7);sv();render();$("#fs").value=UI.fs}});
+document.addEventListener("change",function(e){var t=e.target;
+if(t.id==="set"){UI.set=+t.value;UI.day=0;PL=[];sv();draw();render()}
+else if(t.dataset&&t.dataset.pk!==undefined){var p=UI.pick[+t.dataset.pk];p[t.dataset.f]=+t.value;sv()}
+else if(t.id==="cp"){UI.caps=t.checked;sv();render()}else if(t.id==="sl"){UI.showlab=t.checked;sv();render()}
+else if(t.id==="up"){var fs=t.files,r=$("#imr");if(!fs.length)return;r.textContent="Reading…";Promise.all(Array.prototype.map.call(fs,function(f){return readFile(f).then(function(L){return{n:f.name.replace(/\.[^.]+$/,""),d:parsePrayers(L)}})})).then(function(rs){var msg=[];rs.forEach(function(x){if(x.d.length){SETS.push({name:x.n,days:x.d});UI.set=SETS.length-1;UI.day=0;msg.push(x.n+": "+x.d.length+" day(s), "+x.d.reduce(function(a,d){return a+d.it.length},0)+" prayers")}else msg.push(x.n+": no “Intercession” lines found")});sv();PL=[];draw();render();r.textContent=msg.join("\n")}).catch(function(er){r.textContent=er.message});t.value=""}});
+$("#fs").addEventListener("input",function(e){UI.fs=+e.target.value;sv();render()});
+document.addEventListener("keydown",function(e){if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=="range")return;if(e.key==="ArrowRight"||(e.key===" "&&document.fullscreenElement)){e.preventDefault();setPL(PL,pi+1)}else if(e.key==="ArrowLeft")setPL(PL,pi-1);else if(e.key==="f"||e.key==="F")document.querySelector('[data-a=full]').click()});
+document.addEventListener("fullscreenchange",function(){setTimeout(fitS,120)});
+if(window.ResizeObserver)new ResizeObserver(fitS).observe(stg);
+draw();render();
+})();
+
+</script></body></html>

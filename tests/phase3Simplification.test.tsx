@@ -21,7 +21,7 @@ import {
 } from '../src/lib/live/presentationRouting';
 import { initPreviewChannelBridge } from '../src/lib/live/previewBridge';
 import { buildUrgentAnnouncementSlide } from '../src/lib/live/urgentAnnouncement';
-import { resetAppStore, resetLiveStore } from './helpers';
+import { lfcTemplateRoot, resetAppStore, resetLiveStore } from './helpers';
 import type { Announcement, ChoirLyrics } from '../src/types';
 
 function mockTranslationFetch(): typeof fetch {
@@ -185,6 +185,33 @@ describe('Phase 3 Choir Lyrics audience output', () => {
     // Not a feature-lower-third card wrapper.
     expect(container.querySelector('.feature-lt-panel')).toBeNull();
   });
+
+  it('forces bottom positioning even when saved feature settings still say centre', () => {
+    const choir: ChoirLyrics = {
+      id: 'c1',
+      title: 'Choir Song',
+      lines: ['Line one', 'Line two'],
+      createdAt: '',
+      updatedAt: '',
+    };
+    const slide = choirLyricsToSlides(choir)[0];
+    const savedStyle = makeFeatureStyle('choir', { contentVertical: 'center' });
+    expect(savedStyle.contentVertical).toBe('bottom');
+    const { container } = render(
+      <FeatureSlide
+        slide={{ ...slide, featureStyle: savedStyle }}
+        feature="choir"
+        style={savedStyle}
+        mediaTypes={{}}
+      />,
+    );
+    const content = container.querySelector('.feature-content') as HTMLElement;
+    expect(content).toBeTruthy();
+    expect(content.style.justifyContent).toBe('flex-end');
+    const root = container.querySelector('.slide.feature-choir-liner') as HTMLElement;
+    expect(root.className).toContain('feature-transparent-host');
+    expect(container.querySelector('.choir-liner')).toBeTruthy();
+  });
 });
 
 describe('Phase 3 Urgent Announcement lower third', () => {
@@ -207,7 +234,11 @@ describe('Phase 3 Urgent Announcement lower third', () => {
     const style = makeFeatureStyle('announcements');
     const { container } = render(
       <SlideRenderer
-        slide={{ ...slide, featureStyle: style }}
+        slide={{
+          ...slide,
+          source: { ...(slide.source ?? { kind: 'announcement' }), refId: 'urgent-scroll' },
+          featureStyle: style,
+        }}
         theme={makeTheme()}
         mediaTypes={{ img1: 'image/png' }}
       />,
@@ -225,7 +256,11 @@ describe('Phase 3 Urgent Announcement lower third', () => {
     const style = makeFeatureStyle('announcements');
     const { container } = render(
       <SlideRenderer
-        slide={{ ...slide, featureStyle: style }}
+        slide={{
+          ...slide,
+          source: { ...(slide.source ?? { kind: 'announcement' }), refId: 'urgent-scroll' },
+          featureStyle: style,
+        }}
         theme={makeTheme()}
         mediaTypes={{}}
       />,
@@ -234,6 +269,23 @@ describe('Phase 3 Urgent Announcement lower third', () => {
     expect(container.querySelector('.urgent-lt-indicator')).toBeTruthy();
     expect(container.querySelector('.urgent-lt-image')).toBeNull();
     expect(container.querySelector('.ref-sd')).toBeNull();
+  });
+
+  it('renders a regular urgent announcement with the original announcement template', () => {
+    const slide = announcementToFeatureSlides(announcement({ urgent: true }))[0];
+    const style = makeFeatureStyle('announcements');
+    const { container } = render(
+      <SlideRenderer
+        slide={{ ...slide, featureStyle: style }}
+        theme={makeTheme()}
+        mediaTypes={{}}
+      />,
+    );
+    expect(container.querySelector('.feature-urgent-announcement')).toBeNull();
+    const template = lfcTemplateRoot(container)!;
+    expect(template.querySelector('.sd.ct')).toBeTruthy();
+    expect(template.querySelector('h2')?.textContent).toBe('Urgent Notice');
+    expect(template.querySelector('.bd')?.textContent).toContain('Service starts at 10 AM');
   });
 
   it('builds urgent lower third from urgent announcements with scrolling text', () => {

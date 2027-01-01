@@ -23,7 +23,7 @@ import { buildPreviewPresentation, usePreviewStore } from '../src/store/previewS
 import { useAudienceOutputStore } from '../src/store/audienceOutputStore';
 import { projectSelected } from '../src/lib/live/previewBridge';
 import { syncPreviewOutput } from '../src/lib/live/previewBridge';
-import { resetAppStore, resetLiveStore } from './helpers';
+import { lfcCounterText, lfcTemplateRoot, resetAppStore, resetLiveStore } from './helpers';
 import type { Announcement, Hymn, Note, Prayer } from '../src/types';
 
 const announcement: Announcement = {
@@ -84,14 +84,19 @@ beforeEach(async () => {
 });
 
 describe('reference presentation renderers', () => {
-  it('renders the announcement bulletin slide and outlined slide number', () => {
+  it('renders the announcement bulletin slide from the original HTML template', () => {
     const settings = defaultSettings();
     const slides = snapshotSlidesForLive(
       announcementsToFeatureSlides([announcement]),
       settings.featureStyles,
     );
     const { container, rerender } = render(
-      <SlideRenderer slide={slides[0]} theme={makeTheme()} mediaTypes={{}} />,
+      <SlideRenderer
+        slide={slides[0]}
+        theme={makeTheme()}
+        mediaTypes={{}}
+        deckTotal={slides.length}
+      />,
     );
     const root = container.querySelector('.slide.feature-announcements') as HTMLElement;
     expect(root).toBeTruthy();
@@ -101,23 +106,33 @@ describe('reference presentation renderers', () => {
     expect(root.style.getPropertyValue('--num-size')).toBe('22cqw');
     expect(root.style.getPropertyValue('--num-outline')).toBe('rgba(255, 255, 255, 0.13)');
     expect(root.style.getPropertyValue('--num-outline-width')).toBe('2px');
-    expect(container.querySelector('.ref-lb')?.textContent).toBe('This Week');
-    expect(container.querySelector('.ref-h2')?.textContent).toBe('Thanksgiving Service');
-    expect(container.querySelector('.ref-h2 .ref-em')?.textContent).toBe('Service');
-    expect(container.querySelectorAll('.ref-it2')).toHaveLength(2);
-    expect(container.querySelector('.ref-p.ref-sb2')?.textContent).toBe('All are welcome');
+    const template = lfcTemplateRoot(container)!;
+    expect(template).toBeTruthy();
+    // Original reference markup and CSS are preserved inside the template.
+    expect(template.querySelector('.sd.ct.on')).toBeTruthy();
+    expect(template.querySelector('.lbl')?.textContent).toBe('This Week');
+    expect(template.querySelector('h2')?.textContent).toBe('Thanksgiving Service');
+    expect(template.querySelector('h2 em')?.textContent).toBe('Service');
+    expect(template.querySelectorAll('.it2')).toHaveLength(2);
+    const bodyLines = [...template.querySelectorAll('.bd')].map((el) => el.textContent);
+    expect(bodyLines[0]).toContain('Join us next Sunday');
+    expect(bodyLines.at(-1)).toBe('All are welcome');
+    expect(template.querySelector('.sd')?.getAttribute('data-n')).toBe('01');
+    expect(lfcCounterText(container)).toBe('1 / 1');
+    expect(template.querySelector('style')?.textContent).toContain('.sd.ct');
 
     rerender(
       <SlideRenderer
         slide={{ ...slides[0], id: 'second', slideNumber: '02' }}
         theme={makeTheme()}
         mediaTypes={{}}
+        deckTotal={2}
       />,
     );
     expect(container.querySelector('.slide')?.getAttribute('data-n')).toBe('02');
   });
 
-  it('renders hymns in the reference order and structure', () => {
+  it('renders hymns in the reference order and structure from the original HTML template', () => {
     const slides = snapshotSlidesForLive(
       hymnToFeatureSlides(hymn, { hymnNumber: 1 }),
       defaultSettings().featureStyles,
@@ -126,28 +141,61 @@ describe('reference presentation renderers', () => {
     expect(slides.map((s) => s.slideNumber)).toEqual(['01', '02', '03', '04']);
 
     const titleRender = render(
-      <SlideRenderer slide={slides[0]} theme={makeTheme()} mediaTypes={{}} />,
+      <SlideRenderer
+        slide={slides[0]}
+        theme={makeTheme()}
+        mediaTypes={{}}
+        deckTotal={slides.length}
+      />,
     );
-    expect(titleRender.container.querySelector('.ref-hf-title')?.textContent).toBe('Amazing Grace');
-    expect(titleRender.container.querySelector('.ref-lb')?.textContent).toBe('Hymn 1');
+    const title = lfcTemplateRoot(titleRender.container)!;
+    expect(title.querySelector('.ttl')?.textContent).toBe('Amazing Grace');
+    expect(title.querySelector('.lbl')?.textContent).toBe('Hymn 1');
+    expect(title.querySelector('.auth')?.textContent).toContain('John Newton');
+    expect(lfcCounterText(titleRender.container)).toBe('1 / 4');
     titleRender.unmount();
 
-    const verse1 = render(<SlideRenderer slide={slides[1]} theme={makeTheme()} mediaTypes={{}} />);
-    expect(verse1.container.querySelector('.ref-tag')?.textContent).toBe('Verse 1');
-    expect(verse1.container.querySelector('.ref-ly')?.textContent).toBe('Verse one line');
-    expect(verse1.container.querySelector('.ref-ft2')).toBeNull();
+    const verse1 = render(
+      <SlideRenderer
+        slide={slides[1]}
+        theme={makeTheme()}
+        mediaTypes={{}}
+        deckTotal={slides.length}
+      />,
+    );
+    const verseOne = lfcTemplateRoot(verse1.container)!;
+    expect(verseOne.querySelector('.tg2')?.textContent).toBe('Verse 1');
+    expect(verseOne.querySelector('.ly')?.textContent).toBe('Verse one line');
+    expect(verseOne.querySelector('.ft')).toBeNull();
+    expect(lfcCounterText(verse1.container)).toBe('2 / 4');
     verse1.unmount();
 
-    const refrain = render(<SlideRenderer slide={slides[2]} theme={makeTheme()} mediaTypes={{}} />);
-    expect(refrain.container.querySelector('.ref-tag-rt')?.textContent).toBe('Refrain');
-    expect(refrain.container.querySelector('.ref-ly-rf')?.textContent).toBe('Refrain line');
+    const refrain = render(
+      <SlideRenderer
+        slide={slides[2]}
+        theme={makeTheme()}
+        mediaTypes={{}}
+        deckTotal={slides.length}
+      />,
+    );
+    const refrainRoot = lfcTemplateRoot(refrain.container)!;
+    expect(refrainRoot.querySelector('.tg2.rt')?.textContent).toBe('Refrain');
+    expect(refrainRoot.querySelector('.ly.rfr')?.textContent).toBe('Refrain line');
+    expect(lfcCounterText(refrain.container)).toBe('3 / 4');
     refrain.unmount();
 
-    const verse2 = render(<SlideRenderer slide={slides[3]} theme={makeTheme()} mediaTypes={{}} />);
-    expect(verse2.container.querySelector('.ref-ft2')?.textContent).toContain(
-      'Then sing the refrain',
+    const verse2 = render(
+      <SlideRenderer
+        slide={slides[3]}
+        theme={makeTheme()}
+        mediaTypes={{}}
+        deckTotal={slides.length}
+      />,
     );
+    const verseTwo = lfcTemplateRoot(verse2.container)!;
+    expect(verseTwo.querySelector('.ft')?.textContent).toContain('Then sing the refrain');
     expect(verse2.container.querySelector('.slide')?.getAttribute('data-n')).toBe('04');
+    expect(lfcCounterText(verse2.container)).toBe('4 / 4');
   });
 
   it('renders prayer and Bible slides with configurable reference appearance', () => {
@@ -157,23 +205,20 @@ describe('reference presentation renderers', () => {
       styles,
     )[0];
     const prayerRender = render(
-      <SlideRenderer slide={prayerSlide} theme={makeTheme()} mediaTypes={{}} />,
+      <SlideRenderer slide={prayerSlide} theme={makeTheme()} mediaTypes={{}} deckTotal={1} />,
     );
-    expect(prayerRender.container.querySelector('.ref-prayer-title')?.textContent).toBe(
-      'For the Church',
-    );
-    expect(prayerRender.container.querySelector('.ref-prayer-text')?.textContent).toContain(
-      'Father, we pray',
-    );
-    expect(prayerRender.container.querySelector('.ref-sv .ref-q')?.textContent).toContain(
-      'Walk worthy',
-    );
-    expect(prayerRender.container.querySelector('.feature-reference.ref-hl-bar')).toBeTruthy();
-    const sv = prayerRender.container.querySelector('.ref-sv');
-    const bodyText = prayerRender.container.querySelector('.ref-prayer-text');
+    const prayerRoot = lfcTemplateRoot(prayerRender.container)!;
+    expect(prayerRoot.querySelector('.svl')?.textContent).toBe('For the Church');
+    expect(prayerRoot.querySelector('.tg')?.textContent).toBe('Intercession 1');
+    expect(prayerRoot.querySelector('.sp')?.textContent).toContain('Father, we pray');
+    expect(prayerRoot.querySelector('.sc3 .rf')?.textContent).toBe('Ephesians 4:1-3');
+    expect(prayerRoot.querySelector('.sc3 q')?.textContent).toContain('Walk worthy');
+    const tag = prayerRoot.querySelector('.tg');
+    const bodyText = prayerRoot.querySelector('.sp');
     expect(
-      sv && bodyText && sv.compareDocumentPosition(bodyText) & Node.DOCUMENT_POSITION_FOLLOWING,
+      tag && bodyText && tag.compareDocumentPosition(bodyText) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+    expect(lfcCounterText(prayerRender.container)).toBe('1 / 1');
     prayerRender.unmount();
 
     const bibleSlides = biblePassageToFeatureSlides({

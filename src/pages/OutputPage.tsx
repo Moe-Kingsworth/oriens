@@ -59,6 +59,13 @@ export function OutputPage() {
   useEffect(() => {
     const previousTitle = document.title;
     document.title = 'ORIENS Output';
+    // The audience output page is a transparent OBS browser source: keep the
+    // document itself transparent so hidden / lower-third / choir liner output
+    // composites over cameras and scenes instead of showing the operator theme.
+    const previousHtmlBg = document.documentElement.style.background;
+    const previousBodyBg = document.body.style.background;
+    document.documentElement.style.background = 'transparent';
+    document.body.style.background = 'transparent';
     const unsubscribe = client.subscribe((next) => setState(next));
     const unsubscribeOutput = client.onOutput((next) => setState(next));
     client.requestState();
@@ -108,6 +115,8 @@ export function OutputPage() {
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('message', onMessage);
       document.title = previousTitle;
+      document.documentElement.style.background = previousHtmlBg;
+      document.body.style.background = previousBodyBg;
     };
   }, [client, toggleFullscreen, isObsBrowser]);
 
@@ -125,6 +134,7 @@ export function OutputPage() {
       data-mode={state.mode}
       data-output="audience"
       data-presentation={state.presentationMode ?? 'fullscreen'}
+      data-feature={state.slide?.feature ?? state.slide?.source?.kind ?? undefined}
       onDoubleClick={() => void toggleFullscreen()}
     >
       <PresentationStage state={state} variant="output" />

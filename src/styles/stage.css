@@ -50,7 +50,8 @@
 
 /* Lower Third mode with no fullscreen slide keeps the canvas transparent so
    an OBS Browser Source composites cleanly over cameras and scenes. */
-.stage-canvas.stage-canvas-lower-third {
+.stage-canvas.stage-canvas-lower-third,
+.stage-canvas.stage-canvas-choir {
   background: transparent;
 }
 
@@ -2207,4 +2208,40 @@
   .bible-lt-panel {
     animation: none !important;
   }
+}
+
+/* ==========================================================================
+   Original LFC HTML template integration (Announcements / Prayers / Hymns)
+   The reference CSS is injected verbatim inside each template's shadow root;
+   these rules only position that isolated container on the ORIENS stage.
+   ========================================================================== */
+
+.slide.feature-template-slide {
+  display: block;
+  padding: 0;
+}
+
+.slide.feature-template-slide.show-slide-number::after {
+  content: none;
+}
+
+.feature-template-host {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.feature-template-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Choir Lyrics must always be anchored to the bottom of the audience screen. */
+.slide.feature-choir-liner .feature-content {
+  justify-content: flex-end !important;
 }
