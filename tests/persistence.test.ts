@@ -33,6 +33,23 @@ describe('repository persistence', () => {
     expect(loaded?.settings.featureStyles.bible.backgroundType).toBe('broadcast');
   });
 
+  it('migrates legacy centre-aligned choir settings to bottom without losing customizations', () => {
+    const legacy = defaultData();
+    legacy.settings.featureStyles.choir = {
+      ...legacy.settings.featureStyles.choir,
+      contentVertical: 'center',
+      fontSize: 77,
+      backgroundColor: '#123456',
+      contentHorizontal: 'right',
+    };
+    const normalized = normalizeAppData(legacy);
+    expect(normalized.settings.featureStyles.choir.contentVertical).toBe('bottom');
+    // Unrelated saved user customizations are preserved.
+    expect(normalized.settings.featureStyles.choir.fontSize).toBe(77);
+    expect(normalized.settings.featureStyles.choir.backgroundColor).toBe('#123456');
+    expect(normalized.settings.featureStyles.choir.contentHorizontal).toBe('right');
+  });
+
   it('round-trips media blobs and translations through IndexedDB', async () => {
     const repo = new IndexedDbRepository();
     const blob = new Blob(['hello media'], { type: 'text/plain' });

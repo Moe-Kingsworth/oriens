@@ -331,7 +331,7 @@ export function makeFeatureStyle(
     ...defaultAnimation(),
     ...(overrides.animation ?? {}),
   };
-  return {
+  const style: FeatureStyleSettings = {
     ...FEATURE_BASE,
     ...defaults,
     ...overrides,
@@ -341,6 +341,9 @@ export function makeFeatureStyle(
       overrides.noteSections ?? (feature === 'notes' ? defaultNoteSectionStyles() : undefined),
     ),
   };
+  // Choir Lyrics are always a bottom-screen lyric liner.
+  if (feature === 'choir') style.contentVertical = 'bottom';
+  return style;
 }
 
 export function normalizeFeatureStyle(feature: FeatureKey, raw: unknown): FeatureStyleSettings {
@@ -408,6 +411,12 @@ export function normalizeFeatureStyle(feature: FeatureKey, raw: unknown): Featur
   merged.lowerThirdPadding = clampNumber(merged.lowerThirdPadding, 8, 80, 28);
   merged.lowerThirdRadius = clampNumber(merged.lowerThirdRadius, 0, 48, 14);
   merged.animation.durationMs = clampNumber(merged.animation.durationMs, 0, 3000, 550);
+  // Choir Lyrics are a bottom-screen lyric liner. Existing installations may
+  // have saved the old centre vertical alignment; migrate only that field so
+  // unrelated user customizations are preserved.
+  if (feature === 'choir') {
+    merged.contentVertical = 'bottom';
+  }
   return merged;
 }
 

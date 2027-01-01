@@ -69,3 +69,14 @@ export function resetLiveStore(): void {
   resetControlPanelRestore();
   void useAudienceOutputStore.getState();
 }
+
+/** Access the open shadow root of an integrated LFC presentation template. */
+export function lfcTemplateRoot(container: ParentNode): ShadowRoot | null {
+  const host = container.querySelector('.feature-template-host') as HTMLElement | null;
+  return host?.shadowRoot ?? null;
+}
+
+/** Part/counter indicator rendered by an integrated LFC template. */
+export function lfcCounterText(container: ParentNode): string | undefined {
+  return lfcTemplateRoot(container)?.querySelector('.cnt')?.textContent?.trim() ?? undefined;
+}

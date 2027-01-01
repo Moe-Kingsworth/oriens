@@ -2197,7 +2197,8 @@ pre {
 
 /* Lower Third mode leaves the browser source transparent so it composites
    over cameras and scenes in OBS Studio. */
-.output-root[data-presentation='lower-third'] {
+.output-root[data-presentation='lower-third'],
+.output-root[data-feature='choir'] {
   background: transparent;
 }
 

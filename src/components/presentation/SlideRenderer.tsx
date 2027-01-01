@@ -112,6 +112,8 @@ interface SlideRendererProps {
   mediaTypes?: Record<string, string>;
   /** Disable entry animation (e.g. content-change mode on slide navigation). */
   disableAnimation?: boolean;
+  /** Total slides in the active deck (used by the reference template counters). */
+  deckTotal?: number;
 }
 
 /**
@@ -123,6 +125,7 @@ export function SlideRenderer({
   theme,
   mediaTypes = {},
   disableAnimation = false,
+  deckTotal,
 }: SlideRendererProps) {
   if (slide.feature && slide.featureStyle) {
     return (
@@ -132,6 +135,7 @@ export function SlideRenderer({
         style={slide.featureStyle}
         mediaTypes={mediaTypes}
         disableAnimation={disableAnimation}
+        deckTotal={deckTotal}
       />
     );
   }

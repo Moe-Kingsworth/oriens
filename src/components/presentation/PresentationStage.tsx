@@ -83,6 +83,8 @@ export function PresentationStage({
             (state.presentationMode ?? 'fullscreen') === 'lower-third' &&
               !state.slide &&
               'stage-canvas-lower-third',
+            (state.slide?.feature === 'choir' || state.slide?.source?.kind === 'choir') &&
+              'stage-canvas-choir',
           )}
           data-presentation={state.presentationMode ?? 'fullscreen'}
           style={
@@ -106,6 +108,7 @@ export function PresentationStage({
               theme={state.theme}
               mediaTypes={state.mediaTypes}
               disableAnimation={shouldDisableAnimation(state, isNewContent)}
+              deckTotal={state.total}
             />
           )}
           {state.mode !== 'blank' && <Ticker ticker={state.ticker} />}

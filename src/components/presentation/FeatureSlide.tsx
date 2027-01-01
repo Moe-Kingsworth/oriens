@@ -1,16 +1,11 @@
 import { Fragment, type CSSProperties, type ReactNode } from 'react';
-import type {
-  AnnouncementItem,
-  FeatureKey,
-  FeatureStyleSettings,
-  NoteSectionStyle,
-  Slide,
-} from '../../types';
+import type { FeatureKey, FeatureStyleSettings, NoteSectionStyle, Slide } from '../../types';
 import { defaultNoteSectionStyles } from '../../lib/features';
 import { hexToRgba } from '../../lib/color';
 import { cx } from '../../lib/cx';
 import { FeatureBackground } from './FeatureBackground';
 import { MediaVisual } from './MediaVisual';
+import { LfcTemplateSlide } from './LfcTemplateSlide';
 
 const BASE_FONT_BY_FEATURE: Record<FeatureKey, number> = {
   bible: 62,
@@ -28,6 +23,7 @@ export interface FeatureSlideProps {
   style: FeatureStyleSettings;
   mediaTypes: Record<string, string>;
   disableAnimation?: boolean;
+  deckTotal?: number;
 }
 
 function parseEmphasis(text: string): ReactNode[] {
@@ -112,91 +108,6 @@ function ReferenceBadge({
     >
       {text}
     </span>
-  );
-}
-
-function AnnouncementBody({ slide, style }: { slide: Slide; style: FeatureStyleSettings }) {
-  const centered = slide.slideType === 'title' || slide.slideType === 'close';
-  const items: AnnouncementItem[] = slide.items ?? [];
-  return (
-    <div className={cx('ref-sd', centered && style.textAlign === 'left' && 'ref-sd-center')}>
-      {slide.kicker && <span className="ref-lb">{slide.kicker}</span>}
-      {slide.title && <h2 className="ref-h2">{parseEmphasis(slide.title)}</h2>}
-      {slide.body && <p className="ref-p">{slide.body}</p>}
-      {items.length > 0 && (
-        <div className="ref-its2">
-          {items.map((item, index) => (
-            <div className="ref-it2" key={index}>
-              <b>{item.label}</b>
-              <span>{item.description}</span>
-            </div>
-          ))}
-        </div>
-      )}
-      {slide.subtitle && <p className="ref-p ref-sb2">{slide.subtitle}</p>}
-    </div>
-  );
-}
-
-function HymnBody({ slide, style }: { slide: Slide; style: FeatureStyleSettings }) {
-  const frame =
-    slide.hymn?.frame ??
-    (slide.layout === 'title'
-      ? 'title'
-      : slide.footer?.toLowerCase().startsWith('refrain')
-        ? 'refrain'
-        : 'verse');
-  if (frame === 'title') {
-    const creditLines = (slide.body ?? '').split('\n').filter(Boolean);
-    return (
-      <div className="ref-hf">
-        <span className="ref-lb">{slide.kicker || 'Hymn'}</span>
-        <h2 className="ref-hf-title">{slide.title}</h2>
-        {creditLines.length > 0 && (
-          <div className="ref-hf-credits">
-            {creditLines.map((line, index) => (
-              <span key={index}>{line}</span>
-            ))}
-          </div>
-        )}
-      </div>
-    );
-  }
-  const isRefrain = frame === 'refrain';
-  const showRefrainNote =
-    !isRefrain &&
-    Boolean(slide.hymn?.hasRefrain) &&
-    (slide.hymn?.verseNumber ?? 1) > 1 &&
-    style.textAlign !== 'right';
-  return (
-    <>
-      <div className="ref-hymn-frame">
-        <span className={cx('ref-tag', isRefrain && 'ref-tag-rt')}>
-          {slide.footer || (isRefrain ? 'Refrain' : 'Verse')}
-        </span>
-        <div className={cx('ref-ly', isRefrain && 'ref-ly-rf')}>{slide.body}</div>
-      </div>
-      {showRefrainNote && <div className="ref-ft2">↻ Then sing the refrain</div>}
-    </>
-  );
-}
-
-function PrayerBody({ slide, style }: { slide: Slide; style: FeatureStyleSettings }) {
-  const referenceBlock =
-    slide.reference || slide.scripture ? (
-      <div className="ref-sv">
-        {slide.reference && <ReferenceBadge text={slide.reference} style={style} />}
-        {slide.scripture && <blockquote className="ref-q">{slide.scripture}</blockquote>}
-      </div>
-    ) : null;
-  const referenceAbove = style.referencePosition === 'top';
-  return (
-    <div className="ref-prayer">
-      {slide.title && <div className="ref-prayer-title">{slide.title}</div>}
-      {referenceAbove && referenceBlock}
-      {slide.body && <p className="ref-prayer-text">{slide.body}</p>}
-      {!referenceAbove && referenceBlock}
-    </div>
   );
 }
 
@@ -396,6 +307,7 @@ export function FeatureSlide({
   style,
   mediaTypes,
   disableAnimation = false,
+  deckTotal,
 }: FeatureSlideProps) {
   const light = isLightBackground(slide, style);
   const broadcast = style.backgroundType === 'broadcast';
@@ -414,13 +326,24 @@ export function FeatureSlide({
       ? 'center'
       : style.textAlign;
   const horizontal = style.contentHorizontal;
-  const vertical = feature === 'announcements' && slide.urgent ? 'bottom' : style.contentVertical;
   const baseFont = BASE_FONT_BY_FEATURE[feature] ?? 62;
   const scale = style.fontSize / baseFont;
-  const showPartIndicator =
+  const isUrgentAnnouncement = feature === 'announcements' && slide.urgent === true;
+  // The dedicated "Urgent Announcements" scrolling lower third keeps the
+  // broadcast urgent-lt design; ordinary announcements (even if marked urgent)
+  // use the original announcement HTML template.
+  const isUrgentLowerThird = isUrgentAnnouncement && slide.source?.refId === 'urgent-scroll';
+  const vertical =
+    feature === 'choir' ? 'bottom' : isUrgentLowerThird ? 'bottom' : style.contentVertical;
+  const useLfcTemplate =
+    (feature === 'announcements' && !isUrgentLowerThird) ||
+    feature === 'prayers' ||
+    feature === 'hymns';
+  const partFeature =
     Boolean(slide.part) &&
     (feature === 'prayers' || feature === 'announcements' || feature === 'hymns');
-  const showNumber = style.slideNumberEnabled && Boolean(slide.slideNumber) && !showPartIndicator;
+  const showPartIndicator = partFeature && !useLfcTemplate;
+  const showNumber = style.slideNumberEnabled && Boolean(slide.slideNumber) && !partFeature;
   const animation = slide.animation ?? style.animation;
   const animationAttr = disableAnimation || animation.type === 'none' ? 'none' : animation.type;
 
@@ -430,7 +353,6 @@ export function FeatureSlide({
     style.slideNumberLightOutlineOpacity,
   );
 
-  const isUrgentAnnouncement = feature === 'announcements' && slide.urgent === true;
   const isChoir = feature === 'choir';
   const vars = {
     '--urgent-bar-width': `${style.urgentBarWidth ?? 86}%`,
@@ -462,13 +384,14 @@ export function FeatureSlide({
   const rootClassName = cx(
     'slide',
     'feature-slide',
-    (isChoir || isUrgentAnnouncement) && 'feature-transparent-host',
+    (isChoir || isUrgentLowerThird) && 'feature-transparent-host',
     `feature-${feature}`,
     `slide-layout-${slide.layout}`,
     broadcastClass,
     light && 'slide-light',
     showNumber && 'show-slide-number',
-    isUrgentAnnouncement && 'feature-urgent-announcement',
+    useLfcTemplate && 'feature-template-slide',
+    isUrgentLowerThird && 'feature-urgent-announcement',
     isChoir && 'feature-choir-liner',
     alignment === 'center' && 'slide-align-center',
     alignment === 'right' && 'slide-align-right',
@@ -493,6 +416,40 @@ export function FeatureSlide({
     marginRight: horizontal === 'right' ? 0 : 'auto',
   };
 
+  if (useLfcTemplate) {
+    const templateKind = feature as 'announcements' | 'prayers' | 'hymns';
+    const transparentBackground = style.backgroundType !== 'broadcast';
+    return (
+      <div
+        className={rootClassName}
+        style={{ ...vars, color: textColor }}
+        data-n={slide.slideNumber}
+        data-animation={animationAttr}
+        data-feature={feature}
+      >
+        {transparentBackground && (
+          <FeatureBackground style={style} mediaTypes={mediaTypes} kind="slide" />
+        )}
+        <LfcTemplateSlide
+          feature={templateKind}
+          slide={slide}
+          style={style}
+          deckTotal={deckTotal}
+          transparentBackground={transparentBackground}
+          light={light}
+          showNumber={showNumber}
+        />
+        {!transparentBackground && style.overlayOpacity > 0 && (
+          <div
+            className="feature-template-overlay"
+            aria-hidden="true"
+            style={{ backgroundColor: style.overlayColor, opacity: style.overlayOpacity }}
+          />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       className={rootClassName}
@@ -500,11 +457,9 @@ export function FeatureSlide({
       data-n={slide.slideNumber}
       data-animation={animationAttr}
       data-feature={feature}
-      data-urgent-position={
-        isUrgentAnnouncement ? (style.urgentBarPosition ?? 'bottom') : undefined
-      }
+      data-urgent-position={isUrgentLowerThird ? (style.urgentBarPosition ?? 'bottom') : undefined}
     >
-      {!isChoir && !isUrgentAnnouncement && (
+      {!isChoir && !isUrgentLowerThird && (
         <FeatureBackground style={style} mediaTypes={mediaTypes} kind="slide" />
       )}
 
@@ -548,14 +503,9 @@ export function FeatureSlide({
 
       <div className="feature-content" style={contentStyle}>
         <div className="feature-inner" style={innerStyle}>
-          {feature === 'announcements' &&
-            (slide.urgent ? (
-              <UrgentAnnouncementBody slide={slide} style={style} mediaTypes={mediaTypes} />
-            ) : (
-              <AnnouncementBody slide={slide} style={style} />
-            ))}
-          {feature === 'hymns' && <HymnBody slide={slide} style={style} />}
-          {feature === 'prayers' && <PrayerBody slide={slide} style={style} />}
+          {feature === 'announcements' && (
+            <UrgentAnnouncementBody slide={slide} style={style} mediaTypes={mediaTypes} />
+          )}
           {feature === 'bible' && <BibleBody slide={slide} style={style} />}
           {feature === 'notes' && <NotesBody slide={slide} style={style} />}
           {feature === 'testimony' && <TestimonyBody slide={slide} style={style} />}
